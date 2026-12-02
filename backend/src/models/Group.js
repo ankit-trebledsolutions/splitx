@@ -36,6 +36,10 @@ const groupSchema = new mongoose.Schema(
     admin: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     // Members who silenced this group's push notifications.
     mutedBy: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+    // Simplify debts: show the group's balances as the fewest payments that
+    // settle everyone (utils/debts.js) rather than person by person. One
+    // setting for the whole group, which any member can switch.
+    simplifyDebts: { type: Boolean, default: false },
     members: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true }],
     inviteCode: { type: String, unique: true, index: true },
   },

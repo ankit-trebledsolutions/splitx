@@ -85,6 +85,21 @@ const muteGroupSchema = {
   body: z.object({ muted: z.boolean() }),
 };
 
+const simplifyDebtsSchema = {
+  params: z.object({ groupId: objectId }),
+  body: z.object({ enabled: z.boolean() }),
+};
+
+// "X paid Y": either of them records it. A missing side is the caller.
+const recordPaymentSchema = {
+  params: z.object({ groupId: objectId }),
+  body: z.object({
+    from: objectId.optional(),
+    to: objectId.optional(),
+    amount: moneyAmount.positive('Amount must be greater than 0'),
+  }),
+};
+
 const createExpenseSchema = {
   params: z.object({ groupId: objectId }),
   body: z.object({
@@ -315,6 +330,8 @@ router.post('/:groupId/leave', validate(leaveGroupSchema), groupController.leave
 router.delete('/:groupId/members/:memberId', validate(removeMemberSchema), groupController.removeMember);
 router.put('/:groupId/mute', validate(muteGroupSchema), groupController.setMuted);
 router.get('/:groupId/balances', validate(groupParams), groupController.getBalances);
+router.put('/:groupId/simplify', validate(simplifyDebtsSchema), groupController.setSimplifyDebts);
+router.post('/:groupId/payments', validate(recordPaymentSchema), groupController.recordPayment);
 router.get('/:groupId/contributions', validate(groupParams), groupController.getContributions);
 
 router.post('/:groupId/expenses', validate(createExpenseSchema), expenseController.createExpense);

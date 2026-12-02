@@ -15,7 +15,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import DarkScreen from '../components/DarkScreen';
 import Avatar from '../components/Avatar';
-import { fetchGroup, leaveGroup, deleteGroup, setGroupMuted } from '../api/groups.api';
+import { fetchGroup, leaveGroup, deleteGroup, setGroupMuted, setSimplifyDebts } from '../api/groups.api';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketProvider';
 import { radius, spacing, useStyles, useTheme } from '../theme';
@@ -36,6 +36,7 @@ const GroupDetailScreen = ({ route, navigation }) => {
   const [group, setGroup] = useState(null);
   const [loading, setLoading] = useState(true);
   const [muted, setMuted] = useState(false);
+  const [simplify, setSimplify] = useState(false);
   const [pickingAdmin, setPickingAdmin] = useState(false);
   const [newAdminId, setNewAdminId] = useState(null);
   const [leaving, setLeaving] = useState(false);
@@ -59,6 +60,7 @@ const GroupDetailScreen = ({ route, navigation }) => {
           if (!active) return;
           setGroup(data);
           setMuted((data.mutedBy ?? []).includes(currentUserId));
+          setSimplify(Boolean(data.simplifyDebts));
         } catch (err) {
           AppAlert.alert('Could not load group', err.message);
         } finally {
@@ -146,6 +148,28 @@ const GroupDetailScreen = ({ route, navigation }) => {
       AppAlert.alert('Could not update notifications', err.message);
     }
   };
+
+  // For the whole group, like Splitwise's: any member may switch it, and the
+  // chat says who did. Optimistic, like the mute switch.
+  const toggleSimplify = async (next) => {
+    setSimplify(next);
+    try {
+      await setSimplifyDebts(groupId, next);
+    } catch (err) {
+      setSimplify(!next);
+      AppAlert.alert('Could not update Simplify debts', err.message);
+    }
+  };
+
+  const explainSimplify = () =>
+    AppAlert.alert(
+      'Simplify debts',
+      'Settles the group in fewer payments. Nobody owes more or less overall, ' +
+        'but you may be asked to pay someone other than the person who paid for you.\n\n' +
+        'Example: Bob lends Ana $10 and Charlie lends Bob $10. With Simplify debts on, ' +
+        'Ana pays Charlie $10 and Bob does nothing: one payment instead of two.\n\n' +
+        'This changes it for everyone in the group.'
+    );
 
   const doLeave = async (adminSuccessorId) => {
     setLeaving(true);
@@ -307,6 +331,28 @@ const GroupDetailScreen = ({ route, navigation }) => {
               thumbColor="#FFFFFF"
             />
           </View>
+
+          {/* Absent on a server from before the setting: no switch. */}
+          {group && 'simplifyDebts' in group ? (
+            <View style={[styles.prefRow, styles.prefRowBorder]}>
+              <View style={styles.prefIcon}>
+                <Ionicons name="git-merge-outline" size={16} color={theme.textMuted} />
+              </View>
+              <TouchableOpacity style={styles.prefTextBlock} activeOpacity={0.7} onPress={explainSimplify}>
+                <View style={styles.prefTitleRow}>
+                  <Text style={styles.prefTitle}>Simplify debts</Text>
+                  <Ionicons name="information-circle-outline" size={15} color={theme.textMuted} />
+                </View>
+                <Text style={styles.prefHint}>Fewer payments to settle the group</Text>
+              </TouchableOpacity>
+              <Switch
+                value={simplify}
+                onValueChange={toggleSimplify}
+                trackColor={{ false: theme.overlayStrong, true: '#22C55E' }}
+                thumbColor="#FFFFFF"
+              />
+            </View>
+          ) : null}
 
           <TouchableOpacity
             style={[styles.prefRow, styles.prefRowBorder]}
@@ -637,6 +683,10 @@ const makeStyles = (theme) => StyleSheet.create({
   leaveIcon: { backgroundColor: 'rgba(249,115,98,0.12)' },
   prefText: { flex: 1, color: theme.text, fontSize: 14, fontWeight: '600', marginLeft: spacing.sm + 4 },
   leaveText: { color: theme.coral },
+  prefTextBlock: { flex: 1, marginLeft: spacing.sm + 4, marginRight: spacing.sm },
+  prefTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  prefTitle: { color: theme.text, fontSize: 14, fontWeight: '600' },
+  prefHint: { color: theme.textMuted, fontSize: 11, marginTop: 2 },
 
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.65)', justifyContent: 'flex-end' },
   sheet: {

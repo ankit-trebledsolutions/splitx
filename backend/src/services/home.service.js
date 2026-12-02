@@ -1,6 +1,8 @@
 const Group = require('../models/Group');
 const Expense = require('../models/Expense');
 const Task = require('../models/Task');
+const balanceService = require('./balance.service');
+const { shareOf } = require('../utils/debts');
 
 const RECENT_LIMIT = 5;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -8,35 +10,26 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const round2 = (n) => Math.round(n * 100) / 100;
 
 /**
- * What is still outstanding for the user across every group they belong to.
- * Mirrors the per-group totals on the Expenses tab: only unsettled splits count.
+ * What is still outstanding for the user across every group they belong to:
+ * the sum of what each group's Balances card says (balance.service), so Home,
+ * the Groups tab and the Expenses tab always agree.
  */
-const computeBalance = async (userId, groupIds) => {
-  const expenses = await Expense.find({ group: { $in: groupIds }, 'splits.settled': false })
-    .select('group paidBy splits')
-    .lean();
-
+const computeBalance = async (userId, groups) => {
+  const debts = await balanceService.debtsForGroups(groups);
   let youOwe = 0;
   let owedToYou = 0;
-  const activeGroups = new Set();
-
-  for (const expense of expenses) {
-    const iPaid = expense.paidBy.equals(userId);
-    for (const split of expense.splits) {
-      if (split.settled) continue;
-      const mine = split.user.equals(userId);
-      if (iPaid && !mine) owedToYou += split.amount;
-      else if (!iPaid && mine) youOwe += split.amount;
-      else continue;
-      activeGroups.add(expense.group.toString());
-    }
+  let groupCount = 0;
+  for (const groupDebts of debts.values()) {
+    const share = shareOf(groupDebts, userId);
+    youOwe += share.youOwe;
+    owedToYou += share.owedToYou;
+    if (share.youOwe || share.owedToYou) groupCount += 1;
   }
-
   return {
     net: round2(owedToYou - youOwe),
     youOwe: round2(youOwe),
     owedToYou: round2(owedToYou),
-    groupCount: activeGroups.size,
+    groupCount,
   };
 };
 
@@ -106,12 +99,12 @@ const recentTasks = (groupIds) =>
 
 const getHome = async (userId) => {
   const groups = await Group.find({ members: userId })
-    .select('name groupType totalDays startDate location destination members')
+    .select('name groupType totalDays startDate location destination members simplifyDebts')
     .lean();
   const groupIds = groups.map((g) => g._id);
 
   const [balance, tasks, expenses] = await Promise.all([
-    computeBalance(userId, groupIds),
+    computeBalance(userId, groups),
     recentTasks(groupIds),
     recentExpenses(userId, groupIds),
   ]);

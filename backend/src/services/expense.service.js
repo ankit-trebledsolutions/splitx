@@ -3,6 +3,7 @@ const Expense = require('../models/Expense');
 const User = require('../models/User');
 const ApiError = require('../utils/ApiError');
 const groupService = require('./group.service');
+const balanceService = require('./balance.service');
 const messageService = require('./message.service');
 const notificationService = require('./notification.service');
 
@@ -129,6 +130,7 @@ const settleSplit = async (expenseId, userId, targetUserId) => {
   split.settled = true;
   split.settledAt = new Date();
   await expense.save();
+  await balanceService.reconcile(expense.group);
 
   return expense.populate([
     { path: 'paidBy', select: 'name email' },
@@ -168,43 +170,27 @@ const withPeople = (expense, people) => {
 };
 
 /**
- * The Expenses tab's three tiles for one member, over the whole group: the
- * sums the app used to add up itself from the full list (the rule is
- * group.service's outstandingShares), done by the database so a list read a
- * page at a time can still show them.
+ * The Expenses tab's header for one member, over the whole group: the total
+ * spent (summed by the database, so a list read a page at a time can still
+ * show it), what they owe and are owed, and the Balances card's who-owes-whom
+ * with the group's Simplify debts setting (group.service balanceSheet). The
+ * tiles and the card come from the same debts, so they always agree.
  */
-const expenseTotals = async (groupId, userId) => {
-  const me = new mongoose.Types.ObjectId(String(userId));
-  const [result] = await Expense.aggregate([
-    { $match: { group: new mongoose.Types.ObjectId(String(groupId)) } },
-    {
-      $facet: {
-        spent: [{ $group: { _id: null, sum: { $sum: '$amount' }, count: { $sum: 1 } } }],
-        open: [
-          { $unwind: '$splits' },
-          { $match: { 'splits.settled': { $ne: true } } },
-          {
-            $group: {
-              _id: null,
-              youOwe: {
-                $sum: { $cond: [{ $and: [{ $ne: ['$paidBy', me] }, { $eq: ['$splits.user', me] }] }, '$splits.amount', 0] },
-              },
-              owedYou: {
-                $sum: { $cond: [{ $and: [{ $eq: ['$paidBy', me] }, { $ne: ['$splits.user', me] }] }, '$splits.amount', 0] },
-              },
-            },
-          },
-        ],
-      },
-    },
+const expenseTotals = async (group, userId) => {
+  const [[spent = { sum: 0, count: 0 }], sheet] = await Promise.all([
+    Expense.aggregate([
+      { $match: { group: new mongoose.Types.ObjectId(String(group._id)) } },
+      { $group: { _id: null, sum: { $sum: '$amount' }, count: { $sum: 1 } } },
+    ]),
+    groupService.balanceSheet(group, userId),
   ]);
-  const spent = result.spent[0] ?? { sum: 0, count: 0 };
-  const open = result.open[0] ?? { youOwe: 0, owedYou: 0 };
   return {
     count: spent.count,
     spent: round2(spent.sum),
-    youOwe: round2(open.youOwe),
-    owedYou: round2(open.owedYou),
+    youOwe: sheet.you.youOwe,
+    owedYou: sheet.you.owedToYou,
+    simplifyDebts: sheet.simplifyDebts,
+    debts: sheet.debts,
   };
 };
 
@@ -223,12 +209,12 @@ const expenseTotals = async (groupId, userId) => {
  * waited meanwhile.
  */
 const listExpenses = async (groupId, userId, { limit, offset = 0 } = {}) => {
-  await groupService.getGroupForMember(groupId, userId);
+  const group = await groupService.getGroupForMember(groupId, userId);
 
   const query = Expense.find({ group: groupId }).sort(NEWEST_FIRST).lean();
   if (limit) query.skip(offset).limit(limit + 1);
   const withTotals = Boolean(limit) && offset === 0;
-  const [found, totals] = await Promise.all([query, withTotals ? expenseTotals(groupId, userId) : null]);
+  const [found, totals] = await Promise.all([query, withTotals ? expenseTotals(group, userId) : null]);
   const page = limit ? found.slice(0, limit) : found;
 
   const people = await peopleById(page.flatMap((e) => [e.paidBy, ...(e.splits ?? []).map((s) => s.user)]));
@@ -246,6 +232,7 @@ const deleteExpense = async (expenseId, userId) => {
   }
   await messageService.deleteForEntity('expense', expense._id);
   await expense.deleteOne();
+  await balanceService.reconcile(expense.group);
 };
 
 module.exports = {

@@ -59,6 +59,16 @@ const getBalances = asyncHandler(async (req, res) => {
   res.json({ success: true, data });
 });
 
+const setSimplifyDebts = asyncHandler(async (req, res) => {
+  const data = await groupService.setSimplifyDebts(req.params.groupId, req.user._id, req.body.enabled);
+  res.json({ success: true, data });
+});
+
+const recordPayment = asyncHandler(async (req, res) => {
+  const data = await groupService.recordPayment(req.params.groupId, req.user._id, req.body);
+  res.status(201).json({ success: true, data });
+});
+
 const getContributions = asyncHandler(async (req, res) => {
   const data = await groupService.getContributions(req.params.groupId, req.user._id);
   res.json({ success: true, data });
@@ -76,5 +86,7 @@ module.exports = {
   setMuted,
   setDestination,
   getBalances,
+  setSimplifyDebts,
+  recordPayment,
   getContributions,
 };

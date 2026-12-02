@@ -65,6 +65,21 @@ export const fetchBalances = async (groupId) => {
   return data.data;
 };
 
+// Simplify debts, for the whole group: any member may switch it. Resolves to
+// the new setting.
+export const setSimplifyDebts = async (groupId, enabled) => {
+  const { data } = await client.put(`/groups/${groupId}/simplify`, { enabled });
+  return data.data.simplifyDebts;
+};
+
+// "from paid to this much", recorded by either of them (Settle up on the
+// Balances card). Resolves to the group's balances after it:
+// { simplifyDebts, debts: [{ from, to, amount }], you }.
+export const recordPayment = async (groupId, { from, to, amount }) => {
+  const { data } = await client.post(`/groups/${groupId}/payments`, { from, to, amount });
+  return data.data;
+};
+
 export const fetchContributions = async (groupId) => {
   const { data } = await client.get(`/groups/${groupId}/contributions`);
   return data.data;

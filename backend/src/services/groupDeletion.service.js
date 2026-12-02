@@ -1,5 +1,6 @@
 const Group = require('../models/Group');
 const Expense = require('../models/Expense');
+const Payment = require('../models/Payment');
 const Task = require('../models/Task');
 const Reminder = require('../models/Reminder');
 const Message = require('../models/Message');
@@ -21,6 +22,7 @@ const realtime = require('../realtime/socket');
 // Everything that belongs to a group and has no life outside it.
 const CHILD_MODELS = [
   Expense,
+  Payment,
   Task,
   Reminder,
   Message,

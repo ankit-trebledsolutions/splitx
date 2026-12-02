@@ -1,6 +1,9 @@
 const User = require('../models/User');
 const Group = require('../models/Group');
 const Expense = require('../models/Expense');
+const Payment = require('../models/Payment');
+const balanceService = require('./balance.service');
+const { shareOf } = require('../utils/debts');
 const Task = require('../models/Task');
 const Photo = require('../models/Photo');
 const Face = require('../models/Face');
@@ -87,11 +90,18 @@ const planDeletion = async (userId) => {
   const user = await User.findById(userId);
   if (!user) throw ApiError.notFound('User not found');
 
-  const groups = await Group.find({ members: userId }).select('name members').lean();
+  const groups = await Group.find({ members: userId }).select('name members simplifyDebts').lean();
   const soleMember = groups.filter((g) => g.members.length <= 1);
   const shared = groups.filter((g) => g.members.length > 1);
 
   const counts = await financialBlockers(userId, shared.map((g) => g._id));
+  // Payments recorded from the Balances card can leave someone owing or owed
+  // with no unsettled share of their own (they paid more than they owed).
+  const debts = await balanceService.debtsForGroups(shared);
+  for (const [groupId, groupDebts] of debts) {
+    const { youOwe, owedToYou } = shareOf(groupDebts, userId);
+    if ((youOwe || owedToYou) && !counts.get(groupId)) counts.set(groupId, 1);
+  }
   const blocked = shared
     .filter((g) => counts.get(String(g._id)))
     .map((g) => ({ id: g._id, name: g.name, expenses: counts.get(String(g._id)) }));
@@ -153,6 +163,9 @@ const deleteUser = async (userId) => {
   //                      by it, which keeps the "splits must sum to amount"
   //                      rule true. The expense stays for the other members.
   await Expense.deleteMany({ paidBy: userId });
+  // Their payments, likewise: nothing is outstanding, so none of them still
+  // counts towards anyone's balance.
+  await Payment.deleteMany({ $or: [{ from: userId }, { to: userId }, { createdBy: userId }] });
 
   const shares = await Expense.find({ 'splits.user': userId });
   for (const expense of shares) {

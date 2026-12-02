@@ -37,7 +37,13 @@ import useAiItinerary from '../hooks/useAiItinerary';
 import useReminderActions from '../hooks/useReminderActions';
 import usePlaceSuggestions from '../hooks/usePlaceSuggestions';
 import usePlaceSearch from '../hooks/usePlaceSearch';
-import { fetchGroup, fetchExpensePage, appendExpenses, setGroupDestination } from '../api/groups.api';
+import {
+  fetchGroup,
+  fetchExpensePage,
+  appendExpenses,
+  setGroupDestination,
+  recordPayment,
+} from '../api/groups.api';
 import { fetchMessages, sendMessage, sendAttachment, deleteMessage } from '../api/chat.api';
 import { fetchTasks, createTask, updateTask } from '../api/tasks.api';
 import { fetchReminders } from '../api/reminders.api';
@@ -54,6 +60,7 @@ import { detectTask } from '../utils/taskDetect';
 import { AI_ALERTS, replaceConfirmMessage } from '../constants/aiItineraryOptions';
 import { radius, spacing, useStyles, useTheme } from '../theme';
 import AppAlert from '../components/AppAlert';
+import { usd } from '../utils/format';
 import { useTour } from '../tour/TourProvider';
 import useTourTarget, { measureView } from '../tour/useTourTarget';
 import { CHAPTERS, extraTabsFor } from '../tour/steps';
@@ -154,6 +161,7 @@ const GroupChatScreen = ({ route, navigation }) => {
   const [expenseTotals, setExpenseTotals] = useState(null);
   const [expensesHasMore, setExpensesHasMore] = useState(false);
   const [loadingMoreExpenses, setLoadingMoreExpenses] = useState(false);
+  const [recordingPayment, setRecordingPayment] = useState(false);
   const fetchingMoreExpenses = useRef(false);
   const [tasks, setTasks] = useState([]);
   const [reminders, setReminders] = useState([]);
@@ -1095,6 +1103,38 @@ const GroupChatScreen = ({ route, navigation }) => {
     navigation.navigate('AddExpense', { groupId, members: group?.members ?? [] });
   };
 
+  // Settle up / Received on the Balances card: asks first, then records that
+  // the payment happened (the money itself moves outside the app) and reloads
+  // the tab, whose debts come back with the first page.
+  const settleDebt = (debt) => {
+    const from = debt.from?._id;
+    const to = debt.to?._id;
+    if (!from || !to || recordingPayment) return;
+    const iPay = from === currentUserId;
+    const other = iPay ? debt.to : debt.from;
+    const record = async () => {
+      setRecordingPayment(true);
+      try {
+        await recordPayment(groupId, { from, to, amount: debt.amount });
+        await refreshList('expenses', fetchExpensePage, showExpensePage);
+      } catch (err) {
+        AppAlert.alert('Could not record the payment', err.message);
+      } finally {
+        if (mounted.current) setRecordingPayment(false);
+      }
+    };
+    AppAlert.alert(
+      iPay ? `Settle up with ${other.name}?` : `Did ${other.name} pay you?`,
+      iPay
+        ? `This records that you paid ${other.name} ${usd(debt.amount)}. Pay them first, in cash or any app you like.`
+        : `This records that ${other.name} paid you ${usd(debt.amount)}.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: iPay ? 'I paid' : 'Yes, received', onPress: record },
+      ]
+    );
+  };
+
   const openExpense = (expense) => {
     navigation.navigate('ExpenseDetail', { expenseId: expense._id, groupName: group?.name });
   };
@@ -1500,6 +1540,8 @@ const GroupChatScreen = ({ route, navigation }) => {
           loading={loading}
           currentUserId={currentUserId}
           onOpenExpense={openExpense}
+          onSettle={settleDebt}
+          settling={recordingPayment}
         />
       )}
 

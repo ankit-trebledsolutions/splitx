@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { View, Text, FlatList, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Avatar from '../../components/Avatar';
@@ -22,6 +22,94 @@ const CATEGORY_LABEL = {
   other: 'Other',
 };
 
+const idOf = (person) => person?._id ?? person;
+const OWE_COLOR = '#F5883C';
+
+/**
+ * Who owes whom in the group (`totals.debts`, from the server, as the group's
+ * Simplify debts setting shows it). The current user's own debts come first,
+ * each with a button: "Settle up" records that they paid, "Received" that
+ * they were paid. Everyone else's debts sit behind a toggle. Nothing here is a
+ * transfer of money: people pay each other however they like, and this only
+ * records it.
+ */
+const BalancesCard = ({ debts, simplified, currentUserId, onSettle, settling }) => {
+  const theme = useTheme();
+  const styles = useStyles(makeStyles);
+  const [showAll, setShowAll] = useState(false);
+  const mine = debts.filter((d) => idOf(d.from) === currentUserId || idOf(d.to) === currentUserId);
+  const others = debts.filter((d) => !mine.includes(d));
+
+  return (
+    <View style={styles.balanceCard}>
+      <View style={styles.balanceHead}>
+        <Text style={styles.balanceTitle}>Balances</Text>
+        {simplified ? (
+          <View style={styles.simplifiedChip}>
+            <Ionicons name="git-merge-outline" size={11} color={theme.accentGreen} />
+            <Text style={styles.simplifiedText}>Simplified</Text>
+          </View>
+        ) : null}
+      </View>
+
+      {mine.length === 0 ? (
+        <Text style={styles.balanceEmpty}>
+          {debts.length ? 'You are settled up in this group.' : 'Everyone is settled up.'}
+        </Text>
+      ) : (
+        mine.map((debt) => {
+          const iOwe = idOf(debt.from) === currentUserId;
+          const other = iOwe ? debt.to : debt.from;
+          return (
+            <View key={`${idOf(debt.from)}-${idOf(debt.to)}`} style={styles.debtRow}>
+              <Avatar name={other?.name} size={30} solid />
+              <View style={styles.debtText}>
+                <Text style={styles.debtLine} numberOfLines={1}>
+                  {iOwe ? `You owe ${other?.name}` : `${other?.name} owes you`}
+                </Text>
+                <Text style={[styles.debtAmount, { color: iOwe ? OWE_COLOR : theme.accentGreen }]}>
+                  {usd(debt.amount)}
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={[styles.settleButton, iOwe ? styles.settlePay : styles.settleReceive]}
+                activeOpacity={0.8}
+                disabled={settling}
+                onPress={() => onSettle?.(debt)}
+              >
+                <Text style={[styles.settleText, !iOwe && { color: theme.accentGreen }]}>
+                  {iOwe ? 'Settle up' : 'Received'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          );
+        })
+      )}
+
+      {others.length ? (
+        <>
+          <TouchableOpacity style={styles.othersToggle} activeOpacity={0.7} onPress={() => setShowAll((v) => !v)}>
+            <Text style={styles.othersToggleText}>
+              {showAll ? 'Hide' : 'Show'} everyone else's balances ({others.length})
+            </Text>
+            <Ionicons name={showAll ? 'chevron-up' : 'chevron-down'} size={14} color={theme.textMuted} />
+          </TouchableOpacity>
+          {showAll
+            ? others.map((debt) => (
+                <View key={`${idOf(debt.from)}-${idOf(debt.to)}`} style={styles.otherRow}>
+                  <Text style={styles.otherLine} numberOfLines={1}>
+                    {debt.from?.name} owes {debt.to?.name}
+                  </Text>
+                  <Text style={styles.otherAmount}>{usd(debt.amount)}</Text>
+                </View>
+              ))
+            : null}
+        </>
+      ) : null}
+    </View>
+  );
+};
+
 // `totals` are the server's sums over the whole group, since `expenses` may be
 // only the pages loaded so far. A server from before paging sends none, and
 // the whole list instead, so they are added up here.
@@ -34,6 +122,8 @@ const ExpensesTab = ({
   loading,
   currentUserId,
   onOpenExpense,
+  onSettle,
+  settling,
 }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
@@ -157,9 +247,19 @@ const ExpensesTab = ({
         <View>
           <View style={styles.statRow}>
             <StatTile value={usd(totals.spent)} label="Total Spent" />
-            <StatTile value={usd(totals.youOwe)} label="You Owe" color="#F5883C" />
+            <StatTile value={usd(totals.youOwe)} label="You Owe" color={OWE_COLOR} />
             <StatTile value={usd(totals.owedYou)} label="Owed You" color={theme.accentGreen} />
           </View>
+          {/* A server from before Simplify debts sends no debts: no card. */}
+          {Array.isArray(totals.debts) ? (
+            <BalancesCard
+              debts={totals.debts}
+              simplified={Boolean(totals.simplifyDebts)}
+              currentUserId={currentUserId}
+              onSettle={onSettle}
+              settling={settling}
+            />
+          ) : null}
           <Text style={styles.sectionLabel}>All Expenses</Text>
         </View>
       }
@@ -185,6 +285,55 @@ const makeStyles = (theme) => StyleSheet.create({
     marginBottom: spacing.sm,
   },
   empty: { color: theme.textMuted, fontSize: 13, textAlign: 'center', marginTop: spacing.xl },
+
+  balanceCard: {
+    backgroundColor: theme.surface,
+    borderWidth: 1,
+    borderColor: theme.border,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    marginTop: spacing.md,
+  },
+  balanceHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  balanceTitle: {
+    color: theme.textMuted,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+  },
+  simplifiedChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: theme.overlay,
+    borderRadius: 8,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
+  simplifiedText: { color: theme.accentGreen, fontSize: 10, fontWeight: '700' },
+  balanceEmpty: { color: theme.textMuted, fontSize: 13, marginTop: spacing.sm },
+  debtRow: { flexDirection: 'row', alignItems: 'center', marginTop: spacing.sm + 2, gap: spacing.sm },
+  debtText: { flex: 1 },
+  debtLine: { color: theme.text, fontSize: 14, fontWeight: '600' },
+  debtAmount: { fontSize: 14, fontWeight: '800', marginTop: 1 },
+  settleButton: { borderRadius: 16, paddingHorizontal: 12, paddingVertical: 7 },
+  settlePay: { backgroundColor: OWE_COLOR },
+  settleReceive: { borderWidth: 1, borderColor: theme.accentGreen },
+  settleText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
+  othersToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: spacing.md,
+    paddingTop: spacing.sm + 2,
+    borderTopWidth: 1,
+    borderTopColor: theme.border,
+  },
+  othersToggleText: { color: theme.textMuted, fontSize: 12, fontWeight: '600' },
+  otherRow: { flexDirection: 'row', alignItems: 'center', marginTop: spacing.sm, gap: spacing.sm },
+  otherLine: { flex: 1, color: theme.text, fontSize: 13 },
+  otherAmount: { color: theme.text, fontSize: 13, fontWeight: '700' },
 
   card: {
     backgroundColor: theme.surface,

@@ -2,10 +2,13 @@ const Group = require('../models/Group');
 const Expense = require('../models/Expense');
 const Task = require('../models/Task');
 const User = require('../models/User');
+const Payment = require('../models/Payment');
 const ApiError = require('../utils/ApiError');
 const notificationService = require('./notification.service');
 const reminderSync = require('./reminderSync.service');
 const regions = require('./regions.service');
+const balanceService = require('./balance.service');
+const { shareOf } = require('../utils/debts');
 
 const MEMBER_FIELDS = 'name email lastSeenAt';
 
@@ -41,9 +44,10 @@ const createGroup = async (userId, { name, description, groupType, totalDays, st
 
 /**
  * Every group the user belongs to, newest activity first. Each one carries
- * what the user still owes and is still owed in it (see outstandingShares),
- * found with a single expense query across all of their groups, so the
- * groups list can show a balance per group without a request per group.
+ * what the user still owes and is still owed in it, as that group's Simplify
+ * debts setting shows it (balance.service), found with one read across all of
+ * their groups, so the groups list can show a balance per group without a
+ * request per group.
  */
 const listGroupsForUser = async (userId) => {
   const groups = await Group.find({ members: userId })
@@ -51,23 +55,10 @@ const listGroupsForUser = async (userId) => {
     .sort({ updatedAt: -1 });
   if (!groups.length) return [];
 
-  const expenses = await Expense.find({
-    group: { $in: groups.map((g) => g._id) },
-    'splits.settled': false,
-  })
-    .select('group paidBy splits')
-    .lean();
-
-  const byGroup = new Map();
-  for (const expense of expenses) {
-    const key = expense.group.toString();
-    if (!byGroup.has(key)) byGroup.set(key, []);
-    byGroup.get(key).push(expense);
-  }
-
+  const debts = await balanceService.debtsForGroups(groups);
   return groups.map((group) => ({
     ...group.toJSON(),
-    balance: outstandingShares(byGroup.get(group._id.toString()) ?? [], userId),
+    balance: shareOf(debts.get(group._id.toString()) ?? [], userId),
   }));
 };
 
@@ -157,36 +148,13 @@ const sameId = (a, b) => a.toString() === b.toString();
 const round2 = (n) => Math.round(n * 100) / 100;
 
 /**
- * What a member still owes, and is still owed, across some expenses. Only
- * unsettled shares count: their share of someone else's expense is money they
- * owe, and another member's share of their expense is money owed to them.
- * Their own share of their own expense is neither. This is the same rule the
- * Home tab's net balance and the Expenses tab's tiles use.
- */
-const outstandingShares = (expenses, userId) => {
-  let youOwe = 0;
-  let owedToYou = 0;
-  for (const expense of expenses) {
-    const paid = sameId(expense.paidBy, userId);
-    for (const split of expense.splits) {
-      if (split.settled) continue;
-      const mine = sameId(split.user, userId);
-      if (paid && !mine) owedToYou += split.amount;
-      else if (!paid && mine) youOwe += split.amount;
-    }
-  }
-  return { youOwe: round2(youOwe), owedToYou: round2(owedToYou), net: round2(owedToYou - youOwe) };
-};
-
-/**
  * Everything a member still owes or is owed in a group, as one sum: the amount
- * that has to reach zero before they can leave or be removed.
+ * that has to reach zero before they can leave or be removed. Read the way the
+ * group shows it: with Simplify debts on, someone whose debts all pass through
+ * them (they owe one person what another owes them) is free to go.
  */
-const outstandingFor = async (groupId, userId) => {
-  const expenses = await Expense.find({ group: groupId, 'splits.settled': false })
-    .select('paidBy splits')
-    .lean();
-  const { youOwe, owedToYou } = outstandingShares(expenses, userId);
+const outstandingFor = async (group, userId) => {
+  const { youOwe, owedToYou } = shareOf(await balanceService.debtsForGroup(group), userId);
   return round2(youOwe + owedToYou);
 };
 
@@ -212,7 +180,7 @@ const postSystem = (groupId, text) => require('./message.service').postSystem(gr
  */
 const leaveGroup = async (groupId, userId, { newAdminId } = {}) => {
   const group = await getGroupForMember(groupId, userId);
-  if ((await outstandingFor(groupId, userId)) >= 0.01) {
+  if ((await outstandingFor(group, userId)) >= 0.01) {
     throw ApiError.badRequest('Settle your balance before leaving the group');
   }
 
@@ -258,7 +226,7 @@ const removeMember = async (groupId, adminId, memberId) => {
 
   const member = group.members.find((m) => sameId(m._id, memberId));
   if (!member) throw ApiError.notFound('That person is not a member of this group');
-  if ((await outstandingFor(groupId, memberId)) >= 0.01) {
+  if ((await outstandingFor(group, memberId)) >= 0.01) {
     throw ApiError.badRequest(`Settle ${member.name}'s balance before removing them`);
   }
 
@@ -387,10 +355,87 @@ const computeBalances = async (group) => {
   return Object.assign(balances, { settlements });
 };
 
+/**
+ * Who owes whom in a group right now, as its Simplify debts setting shows it:
+ * { simplifyDebts, debts: [{ from, to, amount }] with each person's name,
+ * you: { youOwe, owedToYou, net } }. Feeds the Balances card on the Expenses
+ * tab (through expenseTotals) and GET /groups/:id/balances.
+ */
+const balanceSheet = async (group, userId) => {
+  const debts = await balanceService.debtsForGroup(group);
+  const people = await peopleIn(group, [...new Set(debts.flatMap((d) => [d.from, d.to]))]);
+  const person = (id) => {
+    const p = people.get(id);
+    return p ? { _id: p._id, name: p.name } : null;
+  };
+  return {
+    simplifyDebts: Boolean(group.simplifyDebts),
+    debts: debts
+      .map((d) => ({ from: person(d.from), to: person(d.to), amount: d.amount }))
+      // Someone whose account is gone has nobody to show.
+      .filter((d) => d.from && d.to),
+    you: shareOf(debts, userId),
+  };
+};
+
 const getBalances = async (groupId, userId) => {
   const group = await getGroupForMember(groupId, userId);
-  const balances = await computeBalances(group);
-  return { balances: [...balances], settlements: balances.settlements };
+  const [balances, sheet] = await Promise.all([computeBalances(group), balanceSheet(group, userId)]);
+  return { balances: [...balances], settlements: balances.settlements, ...sheet };
+};
+
+/**
+ * Switches Simplify debts for the whole group. Any member may: it changes how
+ * balances are shown and paid, never how much anyone owes overall. The chat
+ * says who did it, so nobody is surprised by a new set of debts.
+ */
+const setSimplifyDebts = async (groupId, userId, enabled) => {
+  const group = await getGroupForMember(groupId, userId);
+  if (Boolean(group.simplifyDebts) === enabled) return { simplifyDebts: enabled };
+  group.simplifyDebts = enabled;
+  // Not activity in the group: it must not jump to the top of the list.
+  await group.save({ timestamps: false });
+  const me = group.members.find((m) => sameId(m._id, userId));
+  await postSystem(groupId, `${me?.name ?? 'Someone'} turned ${enabled ? 'on' : 'off'} Simplify debts`);
+  return { simplifyDebts: enabled };
+};
+
+/**
+ * "X paid Y this much", recorded by X or by Y: the Settle up button on the
+ * Balances card. Both must be members. Any positive amount is taken (the app
+ * sends what is owed); paying more than that leaves Y owing X the rest.
+ * Resolves to the group's balance sheet after it.
+ */
+const recordPayment = async (groupId, userId, { from, to, amount }) => {
+  const group = await getGroupForMember(groupId, userId);
+  const payerId = String(from ?? userId);
+  const receiverId = String(to ?? userId);
+  if (payerId === receiverId) throw ApiError.badRequest('A payment needs two different people');
+  if (payerId !== String(userId) && receiverId !== String(userId)) {
+    throw ApiError.forbidden('You can only record a payment you made or received');
+  }
+  const payer = group.members.find((m) => sameId(m._id, payerId));
+  const receiver = group.members.find((m) => sameId(m._id, receiverId));
+  if (!payer || !receiver) throw ApiError.badRequest('Both people must be members of this group');
+
+  const value = round2(amount);
+  if (value < 0.01) throw ApiError.badRequest('Amount must be greater than 0');
+
+  await Payment.create({ group: group._id, from: payer._id, to: receiver._id, amount: value, createdBy: userId });
+  await balanceService.reconcile(group._id);
+
+  const text = `${payer.name} paid ${receiver.name} $${value.toFixed(2)}`;
+  await postSystem(groupId, text);
+  const other = sameId(payer._id, userId) ? receiver : payer;
+  await notificationService.notifyUser({
+    userId: other._id,
+    groupId: group._id,
+    type: 'expense',
+    title: 'Payment recorded',
+    body: `${text} in "${group.name}".`,
+  });
+
+  return balanceSheet(group, userId);
 };
 
 // Ignore net differences under this when deciding contribution badges.
@@ -505,6 +550,8 @@ module.exports = {
   setDestination,
   destinationFields,
   getBalances,
+  balanceSheet,
+  setSimplifyDebts,
+  recordPayment,
   getContributions,
-  outstandingShares,
 };

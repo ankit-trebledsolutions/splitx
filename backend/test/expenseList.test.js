@@ -21,6 +21,7 @@ const app = require('../src/app');
 const User = require('../src/models/User');
 const Group = require('../src/models/Group');
 const Expense = require('../src/models/Expense');
+const Payment = require('../src/models/Payment');
 const Task = require('../src/models/Task');
 
 const id = (n) => new mongoose.Types.ObjectId(`65a0000000000000000000${String(n).padStart(2, '0')}`);
@@ -82,20 +83,21 @@ const EXPENSES = [
 const members = () => NAMES.slice(0, 3).map(selected(['name', 'email', 'lastSeenAt']));
 
 // Signs in as Jane, a member of GROUP, and serves the app.
-const serveAs = async (t, { expenses = EXPENSES, totals, tasks = [] } = {}, run) => {
+const serveAs = async (t, { expenses = EXPENSES, totals, tasks = [], payments = [] } = {}, run) => {
   t.mock.method(User, 'findById', async () => ({ _id: ME, isActive: true, role: 'user' }));
   t.mock.method(Group, 'findById', () => query({ _id: GROUP, members: members() }));
   const calls = {};
-  const find = t.mock.method(Expense, 'find', () => {
+  const find = t.mock.method(Expense, 'find', (filter) => {
+    // The balances read only what is still open (balance.service).
+    if (filter['splits.settled'] === false) return query(expenses);
     for (const key of Object.keys(calls)) delete calls[key];
     return query((c) => {
       const from = c.skip?.[0] ?? 0;
       return expenses.slice(from, c.limit ? from + c.limit[0] : undefined);
     }, calls);
   });
-  const aggregate = t.mock.method(Expense, 'aggregate', async () => [
-    totals ?? { spent: [{ sum: 91, count: 3 }], open: [{ youOwe: 30.5, owedYou: 10 }] },
-  ]);
+  const aggregate = t.mock.method(Expense, 'aggregate', async () => totals ?? [{ sum: 91, count: 3 }]);
+  t.mock.method(Payment, 'find', () => query(payments));
   const people = t.mock.method(User, 'find', (filter) => {
     const wanted = new Set(filter._id.$in.map(String));
     return query(PEOPLE.filter((p) => wanted.has(String(p._id))));
@@ -166,7 +168,19 @@ test('the first page carries hasMore and the group-wide totals', async (t) => {
     assert.equal(status, 200);
     assert.equal(body.data.expenses.length, 2);
     assert.equal(body.data.hasMore, true);
-    assert.deepEqual(body.data.totals, { count: 3, spent: 91, youOwe: 30.5, owedYou: 10 });
+    // Jane owes Ali 25.5 and Ali owes her 10: netted, she owes Ali 15.5.
+    // She also owes Gus 5, who has left (a former member is still named).
+    assert.deepEqual(body.data.totals, {
+      count: 3,
+      spent: 91,
+      youOwe: 20.5,
+      owedYou: 0,
+      simplifyDebts: false,
+      debts: [
+        { from: { _id: String(ME), name: 'Jane' }, to: { _id: String(ALI), name: 'Ali' }, amount: 15.5 },
+        { from: { _id: String(ME), name: 'Jane' }, to: { _id: String(GONE), name: 'Gus' }, amount: 5 },
+      ],
+    });
     // One extra is read to know whether there is a next page.
     assert.deepEqual(calls.skip, [0]);
     assert.deepEqual(calls.limit, [3]);
@@ -191,12 +205,12 @@ test('later pages leave the totals out, and the last one says there is no more',
 });
 
 test('an empty group has zero totals', async (t) => {
-  await serveAs(t, { expenses: [], totals: { spent: [], open: [] } }, async (get) => {
+  await serveAs(t, { expenses: [], totals: [] }, async (get) => {
     const { body } = await get(`${BASE}?limit=50`);
     assert.deepEqual(body.data, {
       expenses: [],
       hasMore: false,
-      totals: { count: 0, spent: 0, youOwe: 0, owedYou: 0 },
+      totals: { count: 0, spent: 0, youOwe: 0, owedYou: 0, simplifyDebts: false, debts: [] },
     });
   });
 });
@@ -252,10 +266,19 @@ test('balances use the members already loaded and look up only former members', 
       [['Jane', -10.5], ['Ali', 15.5], ['Bea', -10], ['Gus', 5]]
     );
     assert.deepEqual(body.data.balances[0].user, { ...JANE, lastSeenAt: null });
+    // Each read of the balances looks up only Gus, who has left.
+    assert.ok(people.mock.calls.length > 0);
+    for (const call of people.mock.calls) {
+      assert.deepEqual(call.arguments[0]._id.$in.map(String), [String(GONE)]);
+    }
+    // Who owes whom, as the Balances card shows it (simplify off: per pair,
+    // and Bea's share is settled).
+    assert.equal(body.data.simplifyDebts, false);
     assert.deepEqual(
-      people.mock.calls.map((c) => c.arguments[0]._id.$in.map(String)),
-      [[String(GONE)]]
+      body.data.debts.map((d) => [d.from.name, d.to.name, d.amount]),
+      [['Jane', 'Ali', 15.5], ['Jane', 'Gus', 5]]
     );
+    assert.deepEqual(body.data.you, { youOwe: 20.5, owedToYou: 0, net: -20.5 });
     const sent = body.data.settlements.reduce((sum, s) => sum + s.amount, 0);
     assert.equal(Math.round(sent * 100) / 100, 20.5);
   });
