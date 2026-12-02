@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from '../context/AuthContext';
 import usePushNotifications from '../hooks/usePushNotifications';
 import useReminderAlarms from '../hooks/useReminderAlarms';
@@ -7,6 +8,7 @@ import useIncomingCalls from '../hooks/useIncomingCalls';
 import { useTheme } from '../theme';
 import SplashScreen from '../screens/SplashScreen';
 import LoginScreen from '../screens/LoginScreen';
+import OnboardingScreen, { ONBOARDING_SEEN_KEY, markOnboardingSeen } from '../screens/OnboardingScreen';
 import RegisterScreen from '../screens/RegisterScreen';
 import ForgotPasswordScreen from '../screens/ForgotPasswordScreen';
 import EnterOtpScreen from '../screens/EnterOtpScreen';
@@ -52,11 +54,29 @@ const RootNavigator = () => {
   const theme = useTheme();
   const { user, isLoading } = useAuth();
   const [splashDone, setSplashDone] = useState(false);
+  // Whether this phone has seen the intro slides; null while that is read,
+  // which the splash screen covers. Storage that cannot be read counts as
+  // seen: better to miss the slides than to show them on every launch.
+  const [onboardingSeen, setOnboardingSeen] = useState(null);
 
   useEffect(() => {
     const timer = setTimeout(() => setSplashDone(true), MIN_SPLASH_MS);
     return () => clearTimeout(timer);
   }, []);
+
+  useEffect(() => {
+    AsyncStorage.getItem(ONBOARDING_SEEN_KEY)
+      .then((value) => setOnboardingSeen(value === '1'))
+      .catch(() => setOnboardingSeen(true));
+  }, []);
+
+  // Anyone signed in has no need of the intro: someone updating the app while
+  // signed in never sees it, and signing out later goes straight to Login.
+  useEffect(() => {
+    if (!user) return;
+    setOnboardingSeen(true);
+    markOnboardingSeen();
+  }, [user]);
 
   const ready = Boolean(user) && !isLoading && splashDone;
   usePushNotifications({ userId: user?._id, ready });
@@ -64,7 +84,7 @@ const RootNavigator = () => {
   useReminderAlarms({ userId: user?._id, ready });
   useIncomingCalls({ userId: user?._id, ready });
 
-  if (isLoading || !splashDone) {
+  if (isLoading || !splashDone || onboardingSeen === null) {
     return <SplashScreen />;
   }
 
@@ -235,6 +255,15 @@ const RootNavigator = () => {
         </>
       ) : (
         <>
+          {/* First launch only: the intro slides, then sign-in. Signing out
+              later lands on Login, as the slides are marked seen by then. */}
+          {!onboardingSeen ? (
+            <Stack.Screen
+              name="Onboarding"
+              component={OnboardingScreen}
+              options={{ headerShown: false, animation: 'fade' }}
+            />
+          ) : null}
           <Stack.Screen name="Login" component={LoginScreen} options={{ headerShown: false }} />
           <Stack.Screen name="Register" component={RegisterScreen} options={{ headerShown: false }} />
           <Stack.Screen
