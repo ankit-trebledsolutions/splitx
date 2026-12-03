@@ -1,14 +1,18 @@
 // Profile fields the backend user model does not carry yet. Merged over the
 // real logged-in user so the screen matches the design while still showing the
 // authenticated name/email when they exist.
+// Empty: what a person has not filled in shows as not added, never as someone
+// else's sample details.
 export const profileDefaults = {
-  name: 'Jane Doe',
-  username: 'janedoe',
-  email: 'jane.doe@outlook.com',
-  phone: '+1 (555) 019-2834',
-  tagline: 'Explorer',
-  bio: 'Explorer & developer. Always searching for the next breathtaking destination and seamless travel experience.',
+  name: '',
+  username: '',
+  email: '',
+  phone: '',
+  tagline: '',
+  bio: '',
 };
+
+export const NOT_ADDED = 'Not added';
 
 // Filled (solid) glyphs in teal, per the design.
 export const accountSettings = [
@@ -55,7 +59,7 @@ export const helpSupport = [
     key: 'tour',
     icon: 'compass',
     label: 'App tour',
-    value: 'See how Splix works, again',
+    value: 'See how Daizo works, again',
     action: 'tour',
   },
   {

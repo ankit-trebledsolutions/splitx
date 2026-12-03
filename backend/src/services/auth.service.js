@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const { OAuth2Client } = require('google-auth-library');
+const appleSignIn = require('./appleSignIn.service');
 const env = require('../config/env');
 const User = require('../models/User');
 const ApiError = require('../utils/ApiError');
@@ -228,7 +229,11 @@ const login = async ({ email, password }) => {
   const user = await User.findOne({ email: email.toLowerCase() }).select('+password +otp');
   // An account created with Google has no password to check.
   if (user && !user.password) {
-    throw ApiError.unauthorized('This account uses Google sign-in. Please continue with Google.');
+    throw ApiError.unauthorized(
+      user.appleId && !user.googleId
+        ? 'This account uses Sign in with Apple. Please continue with Apple.'
+        : 'This account uses Google sign-in. Please continue with Google.'
+    );
   }
   if (!user || !(await user.comparePassword(password))) {
     throw ApiError.unauthorized('Invalid email or password');
@@ -324,6 +329,65 @@ const loginWithGoogle = async (idToken) => {
       googleId,
       emailVerified: true,
       avatar: picture || null,
+    });
+  }
+
+  return completeLogin(user);
+};
+
+/**
+ * Sign in with Apple, for sign-up and sign-in alike, the way Google works
+ * above: the iPhone sends Apple's identity token, it is checked against
+ * Apple's public keys, and the matching account is found or made.
+ *
+ * `name` comes from the app: Apple hands the person's name to the app once,
+ * the first time, and never puts it in the token. The email may be one of
+ * Apple's private relay addresses ("...@privaterelay.appleid.com"), which
+ * works as an address but is not one the person will recognise.
+ */
+const loginWithApple = async ({ identityToken, name }) => {
+  let apple;
+  try {
+    apple = await appleSignIn.verifyIdentityToken(identityToken);
+  } catch {
+    // Bad signature, wrong app, expired, or not from Apple.
+    throw ApiError.unauthorized('Apple sign-in could not be verified. Please try again.');
+  }
+
+  // 1. Someone who has signed in with Apple before.
+  let user = await User.findOne({ appleId: apple.appleId });
+
+  // 2. The same address is registered already: one account, not two. Only on
+  //    Apple's word that the address is theirs.
+  if (!user && apple.email && apple.emailVerified) {
+    user = await User.findOne({ email: apple.email }).select('+password +otp');
+    if (user) {
+      // As with Google: an inbox nobody proved may have a password chosen by
+      // somebody else, so it goes, along with every session made with it.
+      const unproven = user.emailVerified === false || user.emailUnproven === true;
+      if (unproven) {
+        user.password = undefined;
+        user.otp = undefined;
+      }
+      user.appleId = apple.appleId;
+      user.emailVerified = true;
+      user.emailUnproven = undefined;
+      await user.save({ validateBeforeSave: false });
+      if (unproven) realtime.disconnectUser(user._id);
+    }
+  }
+
+  // 3. Somebody new.
+  if (!user) {
+    if (!apple.email || !apple.emailVerified) {
+      throw ApiError.unauthorized('Apple did not share an email address. Please try again.');
+    }
+    const cleanName = String(name ?? '').trim().slice(0, 60);
+    user = await User.create({
+      name: cleanName.length >= 2 ? cleanName : apple.email.split('@')[0].slice(0, 60),
+      email: apple.email,
+      appleId: apple.appleId,
+      emailVerified: true,
     });
   }
 
@@ -445,6 +509,7 @@ module.exports = {
   resendCode,
   login,
   loginWithGoogle,
+  loginWithApple,
   forgotPassword,
   verifyOtp,
   resetPassword,

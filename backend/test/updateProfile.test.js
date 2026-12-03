@@ -47,10 +47,10 @@ const patchMe = async (body) => {
   }
 };
 
-test('a new account is not complete until it has a username and a phone', () => {
+test('a new account is complete once it has a username; the phone is optional', () => {
   assert.equal(freshUser().toJSON().profileComplete, false);
-  assert.equal(freshUser({ username: 'jane' }).toJSON().profileComplete, false);
   assert.equal(freshUser({ phone: '+919876543210' }).toJSON().profileComplete, false);
+  assert.equal(freshUser({ username: 'jane' }).toJSON().profileComplete, true);
   assert.equal(
     freshUser({ username: 'jane', phone: '+919876543210' }).toJSON().profileComplete,
     true

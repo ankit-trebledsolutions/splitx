@@ -3,7 +3,7 @@ const Branding = require('../models/Branding');
 const ApiError = require('../utils/ApiError');
 const storage = require('../storage');
 
-const { DEFAULTS } = Branding;
+const { DEFAULTS, FORMER_NAME } = Branding;
 
 /**
  * The app's name and logo (General Settings > Branding). Read by every phone
@@ -19,8 +19,15 @@ const LOGO_FOLDER = 'splix/branding';
 // panel's sidebar). Anything larger than this is shrunk before it is stored.
 const LOGO_MAX_SIDE = 512;
 
+// "Splix" in the settings is the old default, stored when a logo was saved
+// before the rename, not a name anyone chose: it reads as today's default.
+const nameOf = (doc) => {
+  const name = (doc?.appName ?? '').trim();
+  return !name || name === FORMER_NAME ? DEFAULTS.appName : name;
+};
+
 const withDefaults = (doc) => ({
-  appName: (doc?.appName ?? '').trim() || DEFAULTS.appName,
+  appName: nameOf(doc),
   logo: doc?.logo?.url ? doc.logo : DEFAULTS.logo,
   updatedAt: doc?.updatedAt ?? null,
 });

@@ -103,7 +103,7 @@ Under `/admin/app-release`, owners only.
 
 ## Branding
 
-The app's name and logo, set by owners in the admin panel under General Settings → Branding. One settings document (`backend/src/models/Branding.js`); with nothing saved the app is **Splix** with the Splix logo. The app reads it on every start and keeps a copy for offline starts; the admin panel draws it in its sidebar and on its sign-in page.
+The app's name and logo, set by owners in the admin panel under General Settings → Branding. One settings document (`backend/src/models/Branding.js`); with nothing saved the app is **Daizo** with the built-in logo (a stored "Splix", the old default, also reads as Daizo). The app reads it on every start and keeps a copy for offline starts; the admin panel draws it in its sidebar and on its sign-in page.
 
 The name keeps the wordmark's look: the Splix wordmark is Poppins ExtraBold lettering with the "x" drawn as the logo's two chevrons, and an admin-set name is drawn the same way, every `x`/`X` in it as that mark (`mobile/src/components/BrandWordmark.js`). Changing the name here does not change the app's name under its icon on the phone, which is in the installed build (`expo.name` in `mobile/app.json`).
 
@@ -192,11 +192,17 @@ Always answers `200 { "sent": true, "retryAfter": 60 }` for unknown or already-v
 
 Body: `{ "idToken" }`. Signs up or logs in with Google; the account is verified from the start.
 
+### `POST /auth/apple`
+
+Sign in with Apple, for sign-up and sign-in alike. Body: `{ "identityToken": "<from Apple>", "name": "Anya Rao" }`. `name` is optional and only used when the account is created (Apple gives the name to the app once, and never puts it in the token). Answers like `/auth/google`: `{ user, token }`.
+
+The token is checked against Apple's public keys; its audience must be the app's bundle ID (`APPLE_CLIENT_IDS` on the server, `com.daizo.app` by default). An address already registered is linked to the same account. `401` when the token cannot be verified, `403` for a suspended account.
+
 ### `GET /auth/me` 🔒
 
 Returns the authenticated user: `{ "data": { "user": { ... } } }`
 
-Every user object the app gets about itself carries `username`, `phone`, `bio` and a computed `profileComplete` (true once both `username` and `phone` are set). The app keeps a new account on the Complete Profile screen until it is true. `phone` is never included when other users are shown.
+Every user object the app gets about itself carries `username`, `phone`, `bio` and a computed `profileComplete` (true once a `username` is set; the phone number is optional since Dec 2026). `phone` is never included when other users are shown.
 
 ### `PATCH /auth/me` 🔒
 
@@ -317,7 +323,8 @@ Create a group. The creator becomes `createdBy` (the group admin) and the first 
 | --- | --- | --- |
 | `name` | string | required, 2–80 chars |
 | `description` | string | optional, ≤300 chars |
-| `groupType` | enum | `trip` \| `home` \| `couple` \| `event` \| `other` (default `trip`) |
+| `groupType` | enum | `home` \| `trip` \| `work` \| `event` \| `family` \| `couple` \| `study` \| `habits` \| `other` (default `trip`; `other` is "Start blank") |
+| `lists` | string[] | optional. The lists the group's Tasks tab shows, in order, e.g. `["grocery","chore","bill"]`. 1–12 keys, each lower-case letters, digits and `_` (≤30 chars, starting with a letter), no key twice. Free strings, not an enum: `todo`, `grocery`, `chore`, `bill`, `repair`, `plant_pet`, `before_trip`, `packing`, `on_trip`, `work` are the ones the app uses today. Left out: `["todo"]` |
 | `totalDays` | int | optional, 1–365 (trip length) |
 | `startDate` | date | optional, trip groups only — first day of the trip |
 | `location` | string | optional, ≤120 chars, trip groups only (e.g. `"Bali, Indonesia"`). Typed text; older app builds send this |
@@ -367,14 +374,21 @@ A group's invite link is `https://<host>/join/<code>`, where `<host>` is the API
 
 | Address | Does |
 | --- | --- |
-| `GET /join/<code>` | An HTML page: the group, who invited them, how many are in, an **Open in Splix** button (an Android `intent://` link that opens the app on its Join screen when installed, and falls back to the APK link from App Updates otherwise) and the code to type into the app. `404` page for an unknown code. Rate limited per address. |
+| `GET /join/<code>` | An HTML page: the group, who invited them, how many are in, an **Open in Daizo** button (Android: an `intent://` link that opens the app on its Join screen when installed; iPhone: `splix://join/<code>`), App Store and Google Play buttons for whichever of `APP_STORE_URL` / `PLAY_STORE_URL` is set (Android falls back to the APK link from App Updates), and the code to type into the app. A tap on a download button first copies the invite link, for "Paste to join". `404` page for an unknown code. Rate limited per address. |
 | `GET /.well-known/assetlinks.json` | Android App Links: names the app's package and the SHA-256 of its signing certificate (`ANDROID_PACKAGE`, `ANDROID_CERT_SHA256`), so a phone with the app opens the link in the app without asking. |
+| `GET /.well-known/apple-app-site-association` | iPhone Universal Links: names the apps (`IOS_APP_IDS`, `QRLU236DNK.com.daizo.app` by default) that open `/join/*` links directly. JSON, no redirect. |
 
 On a phone with the app installed, Android opens the link straight in the app (`mobile/app.json` `intentFilters`, `scheme: "splix"`); the app also accepts `splix://join/<code>`. Signed out, the code is kept until the person signs in or registers, and the Join screen opens then. Once the app is on the Play Store, the page's fallback becomes the store listing (`TODO(store launch)` in `backend/src/views/joinPage.js`).
 
 ### `GET /groups/:groupId`
 
 Group detail with populated members. `createdBy` is the admin's user id.
+
+### `PATCH /groups/:groupId`
+
+Body: `{ "lists": ["grocery", "chore", "bill"] }` (same rules as on create; nothing else can be changed here). **Admin only** (`403`, `code: "LISTS_FORBIDDEN"`). Changes which lists the Tasks tab shows and in what order. Tasks keep their `list`: taking a list off the tabs deletes nothing, adding it back shows its tasks again. Response: `{ "data": { "group" } }`. Every member's open app gets a `group:changed` socket event `{ groupId }`.
+
+Every group comes back with `lists`. A group made before lists existed returns `["todo"]`.
 
 ### `POST /groups/:groupId/leave`
 
@@ -667,9 +681,35 @@ Create body:
 | `priority` | enum | `high` \| `med` (default) \| `low` |
 | `assignees` | ObjectId[] | optional |
 | `dueAt` | date \| null | optional |
-| `subtasks` | `[{ title, done }]` | optional, ≤20 |
+| `subtasks` | `[{ _id?, title, done }]` | optional, ≤20. Each comes back with an `_id`; send it back on an edit and the subtask keeps it |
 | `links` | `[{ title?, url }]` | optional, ≤10 |
 | `source` | `{ message?, user?, text?, at? }` | optional — the chat message the task was created from |
+| `list` | string | optional, a list key (see `lists` on the group). Default `todo`; a task from before lists existed also reads as `todo` |
+| `quantity` | string | optional, ≤60, free text (`"2 kg"`) |
+| `section` | string | optional, a key like `list` (`vegetables`, `dairy`, `shared`, `personal`), or `""` |
+| `stage` | enum \| null | optional board column: `todo` \| `doing` \| `done`. A task on the `work` list starts in `todo` when none is sent; other lists start with `null` (not on a board) |
+| `amount` | number \| null | optional, ≥0. Bills: rupees, display only |
+| `alert` | object \| null | optional: `{ "kind": "timer", "minutes": 25 }` (1–600) or `null`. A reminder is not named here: create the task, then `POST /groups/:groupId/reminders` with `task`, and the server sets `alert` to `{ "kind": "reminder", "reminderId" }` itself |
+| `quiet` | boolean | optional, create only, not stored. `true` adds the task without a chat card or a notification: for the starter items of a new group |
+
+`GET /groups/:groupId/tasks?list=grocery` returns one list only (optional; `list=todo` includes tasks stored before lists existed).
+
+Lists that are ticked all day, `grocery` and `packing`, never post chat cards or notifications, on create or on tick. Every other list behaves as before.
+
+Task object, new fields: `list`, `quantity`, `section`, `stage`, `amount`, `alert`, `claimedBy` (`{ _id, name, email }` or `null`), `claimedAt`, `activeTimer` (`{ userId: { _id, name, email }, startedAt, minutes }` or `null`). "Ticked by Aman" is `completedBy.name` with `completedAt`, as before.
+
+### `GET /tasks/my-day?tz=Asia/Kolkata`
+
+My Day. Tasks from **all** the caller's groups that are due today in the time zone given (any status), or overdue and still open, **and** are assigned to the caller or to nobody. Sorted by `dueAt`, at most 300. `tz` is an IANA zone name; left out or unknown, `Asia/Kolkata` is used.
+
+```json
+{ "data": {
+    "tasks": [{ "...the task as everywhere else", "group": { "_id", "name", "groupType" } }],
+    "day": { "tz": "Asia/Kolkata", "start": "2026-12-02T18:30:00.000Z", "end": "2026-12-03T18:30:00.000Z" }
+} }
+```
+
+Ticking from My Day is the ordinary `PATCH /tasks/:taskId`.
 
 ### `GET /tasks/:taskId`
 
@@ -677,7 +717,20 @@ Single task detail.
 
 ### `PATCH /tasks/:taskId`
 
-Any subset of the create fields plus `status`: `open` \| `done`.
+Any subset of the create fields (except `quiet` and `source`) plus:
+
+| Body field | Meaning |
+| --- | --- |
+| `status` | `open` \| `done` |
+| `claimedBy` | "I'll bring it". The caller's own id to claim, `null` to give it back. Anyone in the group may claim a free item, only for themselves (`403 CLAIM_NOT_SELF`); an item someone else is bringing cannot be taken over (`409 CLAIM_TAKEN`, also when two phones tap at once); giving back is for the claimer, the task's creator or the group admin (`403 CLAIM_NOT_YOURS`). Sets and clears `claimedAt` |
+| `alert` | as on create, and also `{ "kind": "reminder", "reminderId" }`, which must be a reminder set on this task (`400` otherwise). Changing `alert` does not delete a reminder: `DELETE /reminders/:id` does, and clears `alert` |
+| `activeTimer` | `{ "minutes": 25 }` when a timer is started on the task, `null` when it is paused or stopped. The server fills in who (the caller) and `startedAt` (now). Cleared when the task is done; one that was never stopped is no longer returned five minutes after it should have ended |
+
+`stage` and `status` follow each other. `stage: "done"` marks the task done; `stage: "todo"` or `"doing"` opens it again. `status: "done"` on a board card moves it to `done`; `status: "open"` on a card in `done` puts it back in `todo`. Sent together, `stage` wins. A task with `stage: null` stays off the board.
+
+Marking a task done switches its reminders off (`enabled: false`, early ring included), so nothing rings for finished work. Reopening does not switch them back on: `PATCH /reminders/:id { "enabled": true }` does. Changing `assignees` moves a reminder that is for "the assignees" to the new people's phones.
+
+**Socket:** every create, change and delete emits `task:changed` to the group's members: `{ groupId, taskId, action: "created" | "updated" | "deleted", task }` (`task` is the full task object; absent on `deleted`, and on the update a reminder makes to `alert`, where the app should read the task again).
 
 Moving a task to `done` sets `completedAt` and `completedBy` (the caller, populated as `{ _id, name, email }`) and posts a `task_done` card to the chat; sending `done` for a task that is already done changes nothing. Moving it back to `open` clears both and deletes that card (`message:removed`). Any member may do either.
 
@@ -705,7 +758,10 @@ Reminder object, as returned by every endpoint here. It is written for the perso
 | `group`, `groupName` | the group's id and name; both `null` for a personal reminder |
 | `enabled` | `false` means switched off for everybody |
 | `muted` | the caller switched it off for themselves |
-| `rings` | whether it rings on the caller's phone: `enabled`, not `muted`, and not someone else's reminder in a group the caller has muted. The app sets an alarm only when this is `true` |
+| `rings` | whether it rings on the caller's phone: `enabled`, not `muted`, the caller is in its `audience`, and it is not someone else's reminder in a group the caller has muted. The app sets an alarm only when this is `true` |
+| `audience` | `me` \| `assignees` \| `everyone`: who hears it. `me` always goes with `scope: "me"`; the other two with `scope: "group"` (everyone in the group **sees** the reminder; with `assignees` only the linked task's assignees are rung, or its creator when nobody is assigned) |
+| `earlyMinutes` | "Also ring 1 hour before": minutes ahead of `remindAt` it rings as well, or `null` |
+| `earlyOf` | `null` on a normal reminder. The early ring is kept as a second reminder that copies the main one (same title, `subtitle` "In 1 hour", `remindAt` that much earlier) and carries the main one's id here. It appears only in `GET /reminders`, so phones set an alarm for it like any other; lists should show reminders with `earlyOf: null`. It cannot be edited (`400 EARLY_RING`): it follows the main reminder's time, audience, mute and on/off. Deleting it sets the main one's `earlyMinutes` to `null` |
 | `repeatUntil` | for a weekly reminder in a trip with a start date, the end of the trip's last day; otherwise `null` (no end) |
 | `firedAt` | when the server dealt with the current `remindAt`; `null` while it is still to come |
 
@@ -720,12 +776,16 @@ The group's shared reminders plus the caller's own private ones, soonest first.
 | `title` | string | required, ≤200 |
 | `subtitle` | string | optional, ≤200 |
 | `remindAt` | date | required, not in the past (`400` "Pick a time in the future for the reminder") |
-| `scope` | enum | `group` (default) \| `me` |
+| `audience` | enum | optional: `me` \| `assignees` \| `everyone`. `assignees` needs `task` (`400` otherwise) |
+| `scope` | enum | optional, the older way to say it: `group` (= everyone) \| `me`. `audience` wins when both are sent; with neither, everyone |
+| `earlyMinutes` | int \| null | optional, 1–10080. Also ring this many minutes before. No early ring is set when that moment has already passed |
 | `repeatWeekly` | boolean | optional |
 | `icon` | string | optional Ionicons name, ≤40 |
-| `task` | ObjectId | optional linked task; must be a task of this group |
+| `task` | ObjectId | optional linked task; must be a task of this group. The task's `alert` becomes `{ "kind": "reminder", "reminderId" }` |
 
-A shared reminder posts a card in the group chat and notifies the other members ("Reminder Set"). A private one does neither.
+A shared reminder (`everyone` or `assignees`) posts a card in the group chat and notifies the other members ("Reminder Set"). A private one does neither. The early ring never posts a card of its own.
+
+The group list (`GET /groups/:groupId/reminders`) leaves early rings out.
 
 ### `GET /reminders`
 
@@ -733,22 +793,22 @@ Every reminder that can ring for the caller, across all their groups, plus their
 
 ### `POST /reminders`
 
-Creates a **personal** reminder. Body: `title`, `subtitle`, `remindAt`, `repeatWeekly`, `icon` as above.
+Creates a **personal** reminder. Body: `title`, `subtitle`, `remindAt`, `earlyMinutes`, `repeatWeekly`, `icon` as above.
 
 ### `PATCH /reminders/:reminderId`
 
-Any subset of `title`, `subtitle`, `remindAt`, `scope`, `repeatWeekly`, `icon`, plus:
+Any subset of `title`, `subtitle`, `remindAt`, `audience`, `scope`, `earlyMinutes`, `repeatWeekly`, `icon`, plus:
 
 | Body field | Meaning |
 | --- | --- |
 | `muted` | boolean. The caller's own switch: off on their phone, still ringing for everyone else |
 | `enabled` | boolean. Off or on for everybody |
 
-Any member of the group may edit a shared reminder. Only its creator may change `scope` (`403` otherwise); making it private removes its chat card. A new `remindAt` must be in the future.
+Any member of the group may edit a shared reminder. Only its creator may change who it is for, `audience` or `scope` (`403` otherwise); making it private removes its chat card. A new `remindAt` must be in the future.
 
 ### `DELETE /reminders/:reminderId`
 
-The creator, or the group's admin (`403` "Only the reminder creator can delete it" otherwise). Deleting a task deletes its reminders too.
+The creator, or the group's admin (`403` "Only the reminder creator can delete it" otherwise). Deleting a task deletes its reminders too. Deleting a reminder removes its early ring and sets the linked task's `alert` back to `null`.
 
 ### `POST /reminders/armed`
 
@@ -1138,6 +1198,62 @@ Create body:
 Any subset of the create fields (used e.g. to cycle `status`).
 
 ### `DELETE /stays/:stayId`
+
+---
+
+## Finding people, adding them, and invites that wait (Dec 2026)
+
+Checked end to end by `npm run smoke:invites` (backend).
+
+### `GET /users/search?q=<text>`
+
+People whose **username starts with** the text (a leading `@` is ignored, two characters minimum, ten results). Never the asker, suspended accounts or panel staff. Usernames only: names, emails and phone numbers cannot be searched.
+
+```json
+{ "success": true, "data": { "users": [ { "_id": "...", "name": "Riya Shah", "username": "riyashah4821", "avatar": null } ] } }
+```
+
+### `POST /users/contacts`
+
+Which of the phone's contacts are on Daizo. Body: `{ "phones": ["+91 98765 43210", ...], "emails": ["a@b.c", ...] }` (up to 1000 each, either may be left out). Numbers are compared by their **last ten digits**, so the country code and spacing do not matter; an email matches only an account that has verified it. Nothing sent is stored.
+
+```json
+{ "success": true, "data": { "matches": [ { "contact": "+91-98111-22233", "user": { "_id": "...", "name": "Kabir Mehta", "username": "kabir.m", "avatar": null } } ] } }
+```
+
+`contact` is the string exactly as the app sent it. Limited to 20 calls per 15 minutes per person (429 after that).
+
+### `POST /groups/:groupId/members`
+
+Any member adds someone who is already on Daizo. Body: `{ "userId": "<id>" }`. `201` with `{ group }` (members populated). The person gets a push **"You were added to "Flat 302""** (`data.type: "member"`, `data.groupId`), the other members get the usual "joined" notification, and the group's room gets `group:changed`.
+
+- `409` they are already a member
+- `404` no such person (or suspended), or the caller is not in the group
+
+### `POST /groups/:groupId/invites`
+
+Invite contacts who may not be on Daizo yet. Body: `{ "contacts": [ { "name": "Tara", "phone": "+91 90000 11122" }, { "email": "x@y.z" } ] }` (1 to 50). One answer per contact, in the same order:
+
+| `status` | Meaning |
+| --- | --- |
+| `invited` | Remembered. Offered to them when they sign up with that number or address. Inviting again renews it. |
+| `on_app` | An account has that number or address: `user` says who. Add them with `POST /groups/:groupId/members`. |
+| `member` | That account is in the group already (`user` included). |
+| `invalid` | Neither a phone number nor an email address. |
+
+Invites are forgotten after 60 days. The server sends no SMS or email: the app still shares the invite link itself.
+
+### `GET /invites`
+
+The invites waiting for the signed-in person: sent to their phone number, or to their email once verified. Call it after sign-up, and again after a phone number is added in Edit Profile. Groups they are already in are left out; one invite per group.
+
+```json
+{ "success": true, "data": { "invites": [ { "_id": "...", "group": { "_id": "...", "name": "Flat 302", "groupType": "home", "memberCount": 2 }, "invitedBy": { "_id": "...", "name": "Kabir Mehta" }, "createdAt": "..." } ] } }
+```
+
+### `POST /invites/:inviteId/accept` · `DELETE /invites/:inviteId`
+
+Accept joins the group and answers `{ group }`; the inviter gets a push "Invite accepted". Delete dismisses it ("Not now"); it is not offered again unless someone invites them again. Both answer `404` for an invite that is not the caller's.
 
 ---
 

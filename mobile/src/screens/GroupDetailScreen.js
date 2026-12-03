@@ -15,7 +15,15 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import DarkScreen from '../components/DarkScreen';
 import Avatar from '../components/Avatar';
-import { fetchGroup, leaveGroup, deleteGroup, setGroupMuted, setSimplifyDebts } from '../api/groups.api';
+import {
+  fetchGroup,
+  leaveGroup,
+  deleteGroup,
+  setGroupMuted,
+  setSimplifyDebts,
+  updateGroupLists,
+} from '../api/groups.api';
+import { listMeta, listsForType } from '../utils/taskLists';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketProvider';
 import { radius, spacing, useStyles, useTheme } from '../theme';
@@ -117,6 +125,9 @@ const GroupDetailScreen = ({ route, navigation }) => {
 
   const adminId = group.admin ?? group.createdBy?._id ?? group.createdBy;
   const iAmAdmin = adminId === currentUserId;
+  // The lists this kind of group can have (a trip's and a work group's are fixed).
+  const typeLists = listsForType(group.groupType);
+  const listChoices = typeLists.fixed ? [] : typeLists.lists.map((item) => item.key);
   const others = group.members.filter((m) => m._id !== currentUserId);
   const memberCount = group.members?.length ?? 0;
   const tripLabel = group.totalDays
@@ -158,6 +169,25 @@ const GroupDetailScreen = ({ route, navigation }) => {
     } catch (err) {
       setSimplify(!next);
       AppAlert.alert('Could not update Simplify debts', err.message);
+    }
+  };
+
+  // The admin picks which lists the group's Tasks tab has. A list that is
+  // switched off keeps its tasks: it shows again while it still holds any.
+  const toggleList = async (key) => {
+    const current = group.lists ?? [];
+    const next = current.includes(key) ? current.filter((item) => item !== key) : [...current, key];
+    if (!next.length) {
+      AppAlert.alert('Keep one list', 'A group needs at least one list for its tasks.');
+      return;
+    }
+    setGroup({ ...group, lists: next });
+    try {
+      const updated = await updateGroupLists(groupId, next);
+      setGroup((prev) => ({ ...prev, lists: updated?.lists ?? next }));
+    } catch (err) {
+      setGroup((prev) => ({ ...prev, lists: current }));
+      AppAlert.alert('Could not update the lists', err.message);
     }
   };
 
@@ -315,6 +345,34 @@ const GroupDetailScreen = ({ route, navigation }) => {
             );
           })}
         </View>
+
+        {iAmAdmin && Array.isArray(group.lists) && listChoices.length > 1 ? (
+          <>
+            <Text style={[styles.sectionLabel, styles.prefsLabel]}>LISTS IN THIS GROUP</Text>
+            <View style={styles.card}>
+              {listChoices.map((key, index) => {
+                const meta = listMeta(key);
+                return (
+                  <View key={key} style={[styles.prefRow, index > 0 && styles.prefRowBorder]}>
+                    <View style={styles.prefIcon}>
+                      <Ionicons name={meta.icon} size={16} color={theme.textMuted} />
+                    </View>
+                    <View style={styles.prefTextBlock}>
+                      <Text style={styles.prefTitle}>{meta.label}</Text>
+                      {meta.hint ? <Text style={styles.prefHint}>{meta.hint}</Text> : null}
+                    </View>
+                    <Switch
+                      value={group.lists.includes(key)}
+                      onValueChange={() => toggleList(key)}
+                      trackColor={{ false: theme.overlayStrong, true: '#22C55E' }}
+                      thumbColor="#FFFFFF"
+                    />
+                  </View>
+                );
+              })}
+            </View>
+          </>
+        ) : null}
 
         <Text style={[styles.sectionLabel, styles.prefsLabel]}>PREFERENCES</Text>
 

@@ -48,7 +48,8 @@ const useReminderActions = ({ groupId = null, userId, adminId, setReminders, onC
       syncReminderAlarms();
       // Asked for now if still missing. The reminder is saved either way; this
       // only decides whether it rings or arrives as a plain notification.
-      ensureAlarmPermissions();
+      // Allowed just now: arm the reminder that was saved a moment ago.
+      ensureAlarmPermissions().then((allowed) => allowed && syncReminderAlarms());
     } catch (err) {
       AppAlert.alert(editing ? 'Could not update reminder' : 'Could not set reminder', err.message);
     }

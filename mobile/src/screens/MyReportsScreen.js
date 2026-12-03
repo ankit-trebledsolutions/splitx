@@ -77,7 +77,7 @@ const MyReportsScreen = ({ navigation }) => {
           {item.subject}
         </Text>
         <Text style={styles.snippet} numberOfLines={2}>
-          {reply ? `Splix: ${reply.body}` : item.message}
+          {reply ? `Daizo: ${reply.body}` : item.message}
         </Text>
         <View style={styles.cardBottom}>
           <Text style={styles.time}>{timeAgo(item.updatedAt ?? item.createdAt)}</Text>

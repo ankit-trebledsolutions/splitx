@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { DEFAULT_LIST, STAGES, timerRunning } = require('../utils/taskRules');
 
 const taskSchema = new mongoose.Schema(
   {
@@ -17,6 +18,49 @@ const taskSchema = new mongoose.Schema(
     completedAt: { type: Date, default: null },
     // Who marked it done: not necessarily an assignee. Cleared when reopened.
     completedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    // Which tab of the group's Tasks screen it is on ("grocery", "chore"...).
+    // A free string, like the group's own `lists`. Tasks from before lists
+    // existed have none and read as the plain list.
+    list: { type: String, trim: true, lowercase: true, maxlength: 30, default: DEFAULT_LIST },
+    // Free text: "2 kg", "1 dozen". Mostly groceries.
+    quantity: { type: String, trim: true, maxlength: 60, default: '' },
+    // A sub-group inside a list: the aisle for groceries, shared or personal
+    // for packing.
+    section: { type: String, trim: true, lowercase: true, maxlength: 40, default: '' },
+    // The board column of a work card. Null for a task that is on no board.
+    // 'done' here and status 'done' always go together (see task.service).
+    stage: { type: String, enum: [...STAGES, null], default: null },
+    // "I'll bring it" on a trip item. Not an assignee: anyone may claim.
+    claimedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    claimedAt: { type: Date, default: null },
+    // Bills: the amount in rupees. Shown, never added up or split.
+    amount: { type: Number, min: 0, default: null },
+    // What the creator picked under "Make sure it gets done":
+    //   { kind: 'reminder', reminderId } | { kind: 'timer', minutes } | null
+    alert: {
+      type: new mongoose.Schema(
+        {
+          kind: { type: String, enum: ['reminder', 'timer'], required: true },
+          reminderId: { type: mongoose.Schema.Types.ObjectId, ref: 'Reminder' },
+          minutes: { type: Number, min: 1, max: 600 },
+        },
+        { _id: false }
+      ),
+      default: null,
+    },
+    // Someone has a timer running on this task right now. The countdown is on
+    // their phone; this only lets the group see "Aman is working on this".
+    activeTimer: {
+      type: new mongoose.Schema(
+        {
+          userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+          startedAt: { type: Date, required: true },
+          minutes: { type: Number, min: 1, max: 600, required: true },
+        },
+        { _id: false }
+      ),
+      default: null,
+    },
     subtasks: [
       {
         title: { type: String, required: true, trim: true, maxlength: 200 },
@@ -41,5 +85,16 @@ const taskSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+// My Day: what is due in someone's groups, oldest first.
+taskSchema.index({ group: 1, dueAt: 1 });
+
+// A timer whose phone never said "stopped" is not shown for ever.
+taskSchema.set('toJSON', {
+  transform(_doc, ret) {
+    if (ret.activeTimer && !timerRunning(ret.activeTimer)) ret.activeTimer = null;
+    return ret;
+  },
+});
 
 module.exports = mongoose.model('Task', taskSchema);

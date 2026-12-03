@@ -9,7 +9,7 @@ export const formatDate = (value) =>
   });
 
 export const usd = (amount = 0) =>
-  `$${Math.abs(amount).toLocaleString('en-US', {
+  `₹${Math.abs(amount).toLocaleString('en-IN', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;

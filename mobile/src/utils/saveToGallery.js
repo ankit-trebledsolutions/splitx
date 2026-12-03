@@ -43,7 +43,7 @@ export const savePhotoToGallery = async (photoId, imageUri) => {
   // half for it. Check first: a failing require() is reported by Metro as a
   // fatal red screen and cannot be caught, so try/catch is not enough.
   if (!requireOptionalNativeModule('ExpoMediaLibrary')) {
-    throw new Error('Install the latest build of Splix to save photos to your phone.');
+    throw new Error('Install the latest build of Daizo to save photos to your phone.');
   }
   const MediaLibrary = require('expo-media-library');
 

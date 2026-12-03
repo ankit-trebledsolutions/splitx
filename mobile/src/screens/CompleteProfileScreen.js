@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Text, StyleSheet } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Text, View, ActivityIndicator, StyleSheet } from 'react-native';
 import { useAuth } from '../context/AuthContext';
 import AuthLayout from '../components/AuthLayout';
 import TextField from '../components/TextField';
@@ -24,6 +24,15 @@ import { spacing, useStyles } from '../theme';
  * Whatever is already known (name from the form or Google, phone typed at
  * sign-up) is filled in, so most people only need to pick a username.
  */
+// A username made from the person's name or email, with digits so it is
+// unlikely to be taken: "Riya Shah" -> "riyashah4821". Editable in Edit Profile.
+const autoUsername = (user) => {
+  const fromName = (user?.name ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const fromEmail = (user?.email ?? '').split('@')[0].toLowerCase().replace(/[^a-z0-9._]/g, '');
+  const base = (fromName || fromEmail || 'daizo').slice(0, 14).padEnd(3, '0');
+  return `${base}${Math.floor(1000 + Math.random() * 9000)}`;
+};
+
 const CompleteProfileScreen = () => {
   const styles = useStyles(makeStyles);
   const { user, updateProfile, logout } = useAuth();
@@ -35,6 +44,35 @@ const CompleteProfileScreen = () => {
   });
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
+  // Sign-up no longer stops here: a username is picked for the person and
+  // saved straight away (RootNavigator then opens the app). The form below is
+  // only the fallback when that save fails.
+  const [autoSaving, setAutoSaving] = useState(!user?.username);
+
+  useEffect(() => {
+    if (user?.username) return undefined;
+    let cancelled = false;
+    (async () => {
+      for (let attempt = 0; attempt < 3 && !cancelled; attempt += 1) {
+        try {
+          await updateProfile({
+            name: (user?.name ?? '').trim() || undefined,
+            username: autoUsername(user),
+            ...(user?.phone ? { phone: user.phone } : {}),
+          });
+          return;
+        } catch (err) {
+          if (err.status !== 409) break; // taken: try other digits
+        }
+      }
+      if (!cancelled) setAutoSaving(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Once, on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const setField = (key) => (value) => {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -68,6 +106,15 @@ const CompleteProfileScreen = () => {
       setSaving(false);
     }
   };
+
+  if (autoSaving) {
+    return (
+      <View style={styles.autoWrap}>
+        <ActivityIndicator size="large" />
+        <Text style={styles.autoText}>Setting up your account…</Text>
+      </View>
+    );
+  }
 
   return (
     <AuthLayout
@@ -132,6 +179,8 @@ const CompleteProfileScreen = () => {
 };
 
 const makeStyles = (theme) => StyleSheet.create({
+  autoWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.background },
+  autoText: { color: theme.textMuted, fontSize: 14, marginTop: spacing.md },
   bioField: { marginBottom: spacing.xs },
   bioInput: { height: 110, paddingTop: spacing.md },
   counter: {

@@ -9,7 +9,10 @@ const faceScanLimiter = require('../middleware/faceScanLimiter');
 const { inviteLimiter } = require('../middleware/guessLimiter');
 const { TIME_12H } = require('../utils/itineraryTime');
 const { INVITE_CODE_PATTERN } = require('../utils/inviteCode');
+const Group = require('../models/Group');
+const { listKey, listFields, timerAlert, subtasks } = require('./taskFields');
 const groupController = require('../controllers/group.controller');
+const inviteController = require('../controllers/invite.controller');
 const expenseController = require('../controllers/expense.controller');
 const messageController = require('../controllers/message.controller');
 const taskController = require('../controllers/task.controller');
@@ -42,11 +45,26 @@ const pickedDestination = z.object({
   stateCode: z.string().trim().max(24).optional(),
 });
 
+// The lists a group's Tasks tab shows ("grocery", "chore", "bill"...), in
+// order. Any short lower-case key is taken, so a new kind of list needs no
+// server release; the same key twice would be the same tab twice.
+const groupLists = z
+  .array(listKey)
+  .min(1, 'A group needs at least one list')
+  .max(12)
+  .refine((lists) => new Set(lists).size === lists.length, 'Each list can be there once');
+
+const updateGroupSchema = {
+  params: z.object({ groupId: objectId }),
+  body: z.object({ lists: groupLists }).strict(),
+};
+
 const createGroupSchema = {
   body: z.object({
     name: z.string().min(2, 'Group name must be at least 2 characters').max(80),
     description: z.string().max(300).optional(),
-    groupType: z.enum(['trip', 'home', 'couple', 'event', 'other']).default('trip'),
+    groupType: z.enum(Group.GROUP_TYPES).default('trip'),
+    lists: groupLists.optional(),
     totalDays: z.number().int().min(1).max(365).optional(),
     startDate: z.coerce.date().optional(),
     location: z.string().max(120).optional(),
@@ -76,6 +94,30 @@ const leaveGroupSchema = {
   params: z.object({ groupId: objectId }),
   // Only needed when the admin leaves a group of three or more.
   body: z.object({ newAdminId: objectId.optional() }).optional(),
+};
+
+const addMemberSchema = {
+  params: z.object({ groupId: objectId }),
+  body: z.object({ userId: objectId }).strict(),
+};
+
+// Contacts picked on the phone: each a phone number, an email, or both.
+const inviteContactsSchema = {
+  params: z.object({ groupId: objectId }),
+  body: z
+    .object({
+      contacts: z
+        .array(
+          z.object({
+            name: z.string().trim().max(80).optional(),
+            phone: z.string().trim().max(40).optional(),
+            email: z.string().trim().max(254).optional(),
+          })
+        )
+        .min(1, 'Pick at least one contact')
+        .max(50, 'Invite up to 50 people at a time'),
+    })
+    .strict(),
 };
 
 const removeMemberSchema = { params: z.object({ groupId: objectId, memberId: objectId }) };
@@ -146,10 +188,14 @@ const createTaskSchema = {
     priority: z.enum(['high', 'med', 'low']).default('med'),
     assignees: z.array(objectId).optional(),
     dueAt: z.coerce.date().nullish(),
-    subtasks: z
-      .array(z.object({ title: z.string().min(1).max(200), done: z.boolean().default(false) }))
-      .max(20)
-      .optional(),
+    subtasks: subtasks.optional(),
+    ...listFields,
+    // A reminder cannot be named yet: it is made after the task, and making
+    // it fills `alert` in.
+    alert: timerAlert.nullable().optional(),
+    // The starter items of a new group: added without a chat card or a
+    // notification for each one.
+    quiet: z.boolean().optional(),
     links: z
       // Web links only: every member's phone opens these with one tap.
       .array(z.object({ title: z.string().max(120).optional(), url: webLink }))
@@ -166,13 +212,23 @@ const createTaskSchema = {
   }),
 };
 
+const listTasksSchema = {
+  params: z.object({ groupId: objectId }),
+  query: z.object({ list: listKey.optional() }),
+};
+
 const createReminderSchema = {
   params: z.object({ groupId: objectId }),
   body: z.object({
     title: z.string().min(1, 'Reminder title is required').max(200),
     subtitle: z.string().max(200).optional(),
     remindAt: z.coerce.date(),
-    scope: z.enum(['group', 'me']).default('group'),
+    // Who hears it. `audience` is the full choice; `scope` is what apps from
+    // before it send ('group' = everyone). With neither, everyone.
+    scope: z.enum(['group', 'me']).optional(),
+    audience: z.enum(['me', 'assignees', 'everyone']).optional(),
+    // "Also ring 1 hour before": minutes ahead of `remindAt`, up to a week.
+    earlyMinutes: z.number().int().min(1).max(10080).nullable().optional(),
     repeatWeekly: z.boolean().optional(),
     icon: z.string().max(40).optional(),
     task: objectId.optional(),
@@ -325,8 +381,14 @@ router.post('/join', inviteLimiter, validate(joinGroupSchema), groupController.j
 // Ahead of /:groupId so "invites" is never read as a group id.
 router.get('/invites/:code', inviteLimiter, validate(invitePreviewSchema), groupController.previewInvite);
 router.get('/:groupId', validate(groupParams), groupController.getGroup);
+router.patch('/:groupId', validate(updateGroupSchema), groupController.updateGroup);
 router.delete('/:groupId', validate(groupParams), groupController.deleteGroup);
 router.post('/:groupId/leave', validate(leaveGroupSchema), groupController.leaveGroup);
+// Someone already on the app, added directly (found with GET /users/search
+// or POST /users/contacts). They get a push.
+router.post('/:groupId/members', validate(addMemberSchema), inviteController.addMember);
+// Contacts who are not on the app yet: remembered until they sign up.
+router.post('/:groupId/invites', validate(inviteContactsSchema), inviteController.inviteContacts);
 router.delete('/:groupId/members/:memberId', validate(removeMemberSchema), groupController.removeMember);
 router.put('/:groupId/mute', validate(muteGroupSchema), groupController.setMuted);
 router.get('/:groupId/balances', validate(groupParams), groupController.getBalances);
@@ -347,7 +409,7 @@ router.post(
 );
 router.delete('/:groupId/messages/:messageId', validate(messageParams), messageController.deleteMessage);
 
-router.get('/:groupId/tasks', validate(groupParams), taskController.listTasks);
+router.get('/:groupId/tasks', validate(listTasksSchema), taskController.listTasks);
 router.post('/:groupId/tasks', validate(createTaskSchema), taskController.createTask);
 
 router.get('/:groupId/reminders', validate(groupParams), reminderController.listReminders);

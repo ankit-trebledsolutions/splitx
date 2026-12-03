@@ -46,7 +46,7 @@ const VoiceRecorderBar = ({ onSend, onCancel, style }) => {
         if (!permission.granted) {
           AppAlert.alert(
             'Allow microphone access',
-            'Splix needs the microphone to record voice notes.',
+            'Daizo needs the microphone to record voice notes.',
             permission.canAskAgain
               ? [{ text: 'OK' }]
               : [

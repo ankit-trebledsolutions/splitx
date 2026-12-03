@@ -14,7 +14,7 @@ import Avatar, { avatarColor } from '../components/Avatar';
 import GradientButton from '../components/GradientButton';
 import { fetchGroups, removeMember } from '../api/groups.api';
 import { radius, spacing, useStyles, useTheme } from '../theme';
-import { presenceFrom, phoneFor } from '../utils/presence';
+import { presenceFrom } from '../utils/presence';
 import { useGroupPresence } from '../hooks/useGroupPresence';
 import { initials } from '../utils/format';
 import AppAlert from '../components/AppAlert';
@@ -124,7 +124,7 @@ const MemberProfileScreen = ({ route, navigation }) => {
             </View>
             <View style={styles.contactBody}>
               <Text style={styles.contactLabel}>Phone</Text>
-              <Text style={styles.contactValue}>{member.phone ?? phoneFor(member._id)}</Text>
+              <Text style={styles.contactValue}>{member.phone || 'Not added'}</Text>
             </View>
           </View>
           <View style={[styles.contactRow, styles.contactRowBorder]}>

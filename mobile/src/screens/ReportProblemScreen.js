@@ -28,7 +28,7 @@ const deviceLine = () => {
   const device = deviceInfo();
   const os = device.platform === 'ios' ? 'iOS' : 'Android';
   const osVersion = device.osVersion.replace(/\s*\(API.*\)$/, '');
-  return [`${os} ${osVersion}`.trim(), device.appVersion && `Splix ${device.appVersion}`]
+  return [`${os} ${osVersion}`.trim(), device.appVersion && `Daizo ${device.appVersion}`]
     .filter(Boolean)
     .join(' · ');
 };

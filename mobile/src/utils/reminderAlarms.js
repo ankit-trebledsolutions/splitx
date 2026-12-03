@@ -1,8 +1,10 @@
+import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import SplixAlarm from '../../modules/splix-alarm';
 import { hasToken } from '../api/sessionToken';
 import { fetchMyReminders, markRemindersArmed } from '../api/reminders.api';
 import { isServerId, serverIdOrNull } from './serverId';
+import { readTimer, stopTimer, timerAlarm } from './taskTimer';
 
 /**
  * Reminders that ring like an alarm.
@@ -15,8 +17,8 @@ import { isServerId, serverIdOrNull } from './serverId';
  *  - a silent push from the server sets, moves or drops one alarm while the
  *    app is closed (see reminderPushTask.js).
  *
- * iOS, and an Android build from before the alarm module existed, have no
- * alarm clock to hand reminders to. There they are scheduled as ordinary
+ * iPhones below iOS 26 (no AlarmKit), and an Android build from before the
+ * alarm module existed, have no alarm clock to hand reminders to. There they are scheduled as ordinary
  * notifications instead: no ringing screen, but they still arrive on time.
  */
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -29,6 +31,11 @@ const FALLBACK_LIMIT = 40;
 
 // True when this build can ring a reminder as a real alarm.
 export const alarmsSupported = Boolean(SplixAlarm);
+
+// True when reminders can be handed to the alarm clock right now. On iOS the
+// person can refuse alarms; their reminders then still arrive as notifications.
+const alarmsUsable = () =>
+  Boolean(SplixAlarm) && (Platform.OS !== 'ios' || SplixAlarm.getPermissions().alarmKit);
 
 /**
  * When a reminder next rings, in epoch ms: its own time while that is ahead,
@@ -83,9 +90,10 @@ const scheduleFallbackNotifications = async (reminders) => {
     await Notifications.scheduleNotificationAsync({
       identifier: `${FALLBACK_PREFIX}${reminder._id}`,
       content: {
-        title: reminder.title,
+        title: reminder.groupName ? `Reminder from ${reminder.groupName}: ${reminder.title}` : reminder.title,
         body: reminder.subtitle || reminder.groupName || 'Reminder',
-        sound: 'default',
+        // The Daizo tone, bundled by the alarm module's podspec (iOS).
+        sound: Platform.OS === 'ios' ? 'daizo_alarm_v2.caf' : 'default',
         // The same shape a push carries, so a tap is routed the same way.
         data: {
           type: 'reminder',
@@ -126,9 +134,27 @@ const syncOnce = async () => {
   // switched off, nor other people's in a group they muted.
   const ringing = reminders.filter((reminder) => reminder.rings);
 
-  const armed = SplixAlarm
-    ? await SplixAlarm.sync(ringing.map(toAlarm))
-    : await scheduleFallbackNotifications(ringing);
+  const usable = alarmsUsable();
+  let armed;
+  if (!usable) {
+    armed = await scheduleFallbackNotifications(ringing);
+  } else {
+    // "Hold exactly these" would drop a running task timer, which is an
+    // alarm too (see taskTimer.js), so it goes in with the reminders. It is
+    // not a reminder: the server is not told it is armed.
+    const timer = timerAlarm(await readTimer());
+    armed = await SplixAlarm.sync(timer ? [...ringing.map(toAlarm), timer] : ringing.map(toAlarm));
+    if (timer) armed = armed.filter((id) => String(id) !== timer.id);
+    if (Platform.OS === 'ios') {
+      // Backup: any reminder iOS would not take as an alarm still gets a
+      // plain notification, so it is never silently lost. With every one
+      // armed, the notifications they replace go.
+      const armedIds = new Set(armed.map(String));
+      const missed = ringing.filter((reminder) => !armedIds.has(String(reminder._id)));
+      if (missed.length) armed = armed.concat(await scheduleFallbackNotifications(missed));
+      else await cancelFallbackNotifications();
+    }
+  }
   // Tells the server this phone has them, so its backup push at reminder time
   // goes only to people whose phone does not. Best-effort.
   if (armed.length) markRemindersArmed(armed).catch(() => {});
@@ -166,8 +192,9 @@ export const syncReminderAlarms = () => {
 export const clearReminderAlarms = async () => {
   epoch += 1;
   try {
+    await stopTimer({ tell: false });
     if (SplixAlarm) await SplixAlarm.clear();
-    else await cancelFallbackNotifications();
+    if (!SplixAlarm || Platform.OS === 'ios') await cancelFallbackNotifications();
   } catch (err) {
     console.warn('Reminder alarms not cleared:', err.message);
   }
@@ -182,7 +209,7 @@ export const applyReminderPush = async (data) => {
   // A push that was already on its way when the person signed out.
   if (!(await signedIn())) return;
 
-  if (!SplixAlarm || data.action === 'refresh') {
+  if (!alarmsUsable() || data.action === 'refresh') {
     await syncReminderAlarms();
   } else if (data.action === 'upsert' && isServerId(data.reminder?._id)) {
     // The phone refuses an alarm whose group or task is not a server id too.
@@ -220,6 +247,23 @@ export const getAlarmPermissions = async () => {
       complete: notifications.granted,
     };
   }
+  if (Platform.OS === 'ios') {
+    // iOS has no exact-alarm or full-screen switches: AlarmKit's own "Allow
+    // alarms" covers both. Notifications are still asked for, for pushes.
+    const { alarmKit, alarmKitCanAsk } = SplixAlarm.getPermissions();
+    return {
+      alarms: true,
+      notifications: notifications.granted,
+      canAskNotifications: notifications.canAskAgain,
+      exactAlarm: true,
+      exactAlarmIsSetting: false,
+      fullScreen: true,
+      fullScreenIsSetting: false,
+      alarmKit,
+      alarmKitCanAsk,
+      complete: notifications.granted && alarmKit,
+    };
+  }
   const native = SplixAlarm.getPermissions();
   return {
     alarms: true,
@@ -227,6 +271,14 @@ export const getAlarmPermissions = async () => {
     canAskNotifications: notifications.canAskAgain,
     complete: native.notifications && native.exactAlarm && native.fullScreen,
   };
+};
+
+// iOS: shows "Allow alarms?" (once). Resolves to whether reminders may ring as alarms.
+export const requestAlarmAuthorization = async () => {
+  if (Platform.OS !== 'ios' || !SplixAlarm) return false;
+  const allowed = await SplixAlarm.requestAuthorization();
+  if (allowed) syncReminderAlarms();
+  return allowed;
 };
 
 // kind: 'exactAlarm' | 'fullScreen' | 'notifications' | 'app'
@@ -246,6 +298,11 @@ export const takeAlarmRoute = () => {
   if (!alarm) return null;
   const taskId = serverIdOrNull(alarm.taskId);
   const groupId = serverIdOrNull(alarm.groupId);
+  const id = serverIdOrNull(alarm.id);
+  // A task timer that ran out: its alarm carries the task's own id.
+  if (id && id === taskId) return ['TaskDetail', { taskId }];
+  // The branded reminder screen, which links on to the task or group.
+  if (id) return ['ReminderAlert', { alarm: { ...alarm, id, taskId, groupId } }];
   if (taskId) return ['TaskDetail', { taskId }];
   if (groupId) return ['GroupChat', { groupId, initialTab: 'reminders' }];
   return ['Reminders'];

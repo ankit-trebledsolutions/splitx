@@ -26,7 +26,7 @@ const applyNavigationBar = (theme) => {
 // light one, or whichever the phone is set to. Profile → Appearance sets it;
 // the choice is kept on the phone and read back on the next launch.
 export const THEME_MODES = [
-  { key: 'dark', label: 'Dark', hint: 'The original Splix look' },
+  { key: 'dark', label: 'Dark', hint: 'The original Daizo look' },
   { key: 'light', label: 'Light', hint: 'White cards on a soft grey base' },
   { key: 'system', label: 'Match system', hint: 'Follow the phone’s setting' },
 ];

@@ -284,7 +284,7 @@ class CallService : Service() {
     // Buzz for a second, pause for a second, for as long as it rings.
     private val VIBRATION = longArrayOf(0, 1000, 1000)
 
-    private val PLACEHOLDER = IncomingCall(groupId = "none", groupName = "Splix", callerName = "", at = 1)
+    private val PLACEHOLDER = IncomingCall(groupId = "none", groupName = "Daizo", callerName = "", at = 1)
 
     // The running service, for CallCenter to stop: both live in one process.
     @Volatile

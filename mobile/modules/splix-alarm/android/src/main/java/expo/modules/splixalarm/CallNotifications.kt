@@ -58,7 +58,7 @@ object CallNotifications {
     val ringtone = NotificationChannel(
       CHANNEL_RINGTONE, "Incoming group calls (notification sound)", NotificationManager.IMPORTANCE_HIGH
     ).apply {
-      description = "Used when Android does not let Splix ring by itself"
+      description = "Used when Android does not let Daizo ring by itself"
       setSound(
         Settings.System.DEFAULT_RINGTONE_URI,
         AudioAttributes.Builder()

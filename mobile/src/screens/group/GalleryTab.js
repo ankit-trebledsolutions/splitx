@@ -58,7 +58,7 @@ const describe = (items) => {
 const alertSavePermission = (err) =>
   AppAlert.alert(
     'Allow photo access',
-    'Splix needs permission to add photos to your gallery.',
+    'Daizo needs permission to add photos to your gallery.',
     err.canAskAgain
       ? [{ text: 'OK' }]
       : [

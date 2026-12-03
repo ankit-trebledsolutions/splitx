@@ -61,7 +61,7 @@ const offerOnce = async (verdict) => {
     // Could not remember it: better told twice than never.
   }
   if (!verdict.downloadUrl) return;
-  const label = verdict.latestVersion ? `Splix ${verdict.latestVersion}` : 'A newer version of Splix';
+  const label = verdict.latestVersion ? `Daizo ${verdict.latestVersion}` : 'A newer version of Daizo';
   AppAlert.alert(
     'Update available',
     `${label} is ready. You can keep using this version for now.`,
@@ -124,9 +124,9 @@ export const UpdateWallHost = () => {
           <View style={styles.badge}>
             <Ionicons name="cloud-download-outline" size={36} color={theme.accentGreen} />
           </View>
-          <Text style={styles.title}>Update Splix</Text>
+          <Text style={styles.title}>Update Daizo</Text>
           <Text style={styles.subtitle}>
-            This version of Splix is no longer supported. Install the latest version to keep using
+            This version of Daizo is no longer supported. Install the latest version to keep using
             it.
           </Text>
 
@@ -156,11 +156,11 @@ export const UpdateWallHost = () => {
           {release.downloadUrl ? (
             <GradientButton title="Update now" onPress={() => openLink(release.downloadUrl)} />
           ) : (
-            <Text style={styles.footnote}>Ask the Splix team for the latest version.</Text>
+            <Text style={styles.footnote}>Ask the Daizo team for the latest version.</Text>
           )}
           <Text style={styles.footnote}>
             Your groups, expenses and photos are kept. Once the new version is installed, open
-            Splix again.
+            Daizo again.
           </Text>
         </View>
       </View>

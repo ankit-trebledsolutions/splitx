@@ -11,11 +11,13 @@ const pushService = require('./push.service');
  * entityId: the expense/task the notification is about, so tapping the push can
  * open it directly.
  */
-const notifyGroup = async ({ groupId, actorId, type, title, body, amount = null, entityId = null }) => {
+const notifyGroup = async ({ groupId, actorId, type, title, body, amount = null, entityId = null, exceptIds = [] }) => {
   try {
     const group = await Group.findById(groupId).select('members mutedBy');
     if (!group) return;
-    const recipients = group.members.filter((m) => !m.equals(actorId));
+    // exceptIds: members told some other way (someone just added hears it directly).
+    const skip = new Set(exceptIds.map(String));
+    const recipients = group.members.filter((m) => !m.equals(actorId) && !skip.has(String(m)));
     if (!recipients.length) return;
     await Notification.insertMany(
       recipients.map((user) => ({ user, group: groupId, type, title, body, amount, entityId }))

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, ActivityIndicator, StyleSheet, Platform } from 'react-native';
+import { GOOGLE_SIGNIN_READY_IOS, COMING_SOON_TITLE, GOOGLE_COMING_SOON, APPLE_COMING_SOON } from '../config/google';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import AuthLayout from '../components/AuthLayout';
@@ -60,6 +61,10 @@ const LoginScreen = ({ navigation }) => {
   };
 
   const handleGoogle = async () => {
+    if (Platform.OS === 'ios' && !GOOGLE_SIGNIN_READY_IOS) {
+      AppAlert.alert(COMING_SOON_TITLE, GOOGLE_COMING_SOON);
+      return;
+    }
     setGoogleLoading(true);
     try {
       await loginWithGoogle();
@@ -72,13 +77,12 @@ const LoginScreen = ({ navigation }) => {
     }
   };
 
-  const socialComingSoon = (provider) =>
-    AppAlert.alert(provider, `${provider} sign-in is coming soon.`);
+  const socialComingSoon = () => AppAlert.alert(COMING_SOON_TITLE, APPLE_COMING_SOON);
 
   const busy = loading || googleLoading;
 
   return (
-    <AuthLayout title="Welcome back" subtitle="Sign in to access your splix">
+    <AuthLayout title="Welcome back" subtitle="Sign in to access your Daizo account">
       <InviteNotice action="Sign in" />
       <TextField
         label="Email"
@@ -151,11 +155,14 @@ const LoginScreen = ({ navigation }) => {
 const makeStyles = (theme) => StyleSheet.create({
   forgotWrap: { alignSelf: 'flex-end', marginBottom: spacing.lg },
   forgotText: { color: theme.textMuted, fontSize: 14, fontWeight: '600' },
-  loginBtn: { marginTop: 85, marginBottom: 30 },
+  // Small fixed gaps: on shorter phones (iPhone 13 and smaller) Sign Up has to
+  // fit on screen without scrolling. The footer's own marginTop: 'auto' pushes
+  // it to the bottom on taller phones.
+  loginBtn: { marginTop: spacing.xs },
   dividerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginVertical: spacing.xl,
+    marginVertical: spacing.lg,
     gap: spacing.md,
   },
   dividerLine: { flex: 1, height: 1, backgroundColor: theme.border },

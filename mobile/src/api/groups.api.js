@@ -15,6 +15,12 @@ export const createGroup = async (payload) => {
   return data.data.group;
 };
 
+// Admin only: which lists the group's Tasks tab shows, in order.
+export const updateGroupLists = async (groupId, lists) => {
+  const { data } = await client.patch(`/groups/${groupId}`, { lists });
+  return data.data.group;
+};
+
 export const joinGroup = async (inviteCode) => {
   const { data } = await client.post('/groups/join', { inviteCode });
   return data.data.group;

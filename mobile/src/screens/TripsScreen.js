@@ -97,7 +97,12 @@ const ProgressBar = ({ value, color, track }) => {
   );
 };
 
-const TripsScreen = ({ navigation }) => {
+// embedded: drawn inside the Groups tab under its own title, so no screen
+// frame and no page header of its own.
+const EmbeddedFrame = ({ children }) => <View style={{ flex: 1 }}>{children}</View>;
+
+const TripsScreen = ({ navigation, embedded = false }) => {
+  const Frame = embedded ? EmbeddedFrame : DarkScreen;
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const [data, setData] = useState(null);
@@ -153,11 +158,11 @@ const TripsScreen = ({ navigation }) => {
 
   if (!data && !error) {
     return (
-      <DarkScreen edges={TOP_ONLY}>
+      <Frame edges={TOP_ONLY}>
         <View style={styles.center}>
           <ActivityIndicator color={theme.accentGreen} />
         </View>
-      </DarkScreen>
+      </Frame>
     );
   }
 
@@ -357,14 +362,15 @@ const TripsScreen = ({ navigation }) => {
   const listed = filter === 'all' && featured ? visible.filter((t) => t._id !== featured._id) : visible;
 
   return (
-    <DarkScreen edges={TOP_ONLY}>
+    <Frame edges={TOP_ONLY}>
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, embedded && { paddingTop: spacing.md, paddingBottom: 120 }]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.accentGreen} />
         }
       >
+        {!embedded && (
         <View style={styles.header}>
           <View style={styles.headerBody}>
             <Text style={styles.heading}>Trips</Text>
@@ -380,6 +386,7 @@ const TripsScreen = ({ navigation }) => {
             <Ionicons name="add" size={22} color="#04121C" />
           </TouchableOpacity>
         </View>
+        )}
 
         {error && !trips.length ? (
           <View style={styles.empty}>
@@ -454,7 +461,7 @@ const TripsScreen = ({ navigation }) => {
           </>
         )}
       </ScrollView>
-    </DarkScreen>
+    </Frame>
   );
 };
 

@@ -54,6 +54,15 @@ const loginSchema = {
   }),
 };
 
+// `name` is what Apple gave the app the first time the person signed in; it
+// is not in the token, and is only used when the account is being made.
+const appleSchema = {
+  body: z.object({
+    identityToken: z.string().min(1, 'Apple identity token is required').max(8192),
+    name: z.string().trim().max(60).optional(),
+  }),
+};
+
 const googleSchema = {
   body: z.object({
     idToken: z.string().min(1, 'Google ID token is required'),
@@ -90,6 +99,7 @@ router.post('/verify-email', validate(verifyOtpSchema), controller.verifyEmail);
 router.post('/resend-code', validate(resendCodeSchema), controller.resendCode);
 router.post('/login', loginLimiter, validate(loginSchema), controller.login);
 router.post('/google', validate(googleSchema), controller.googleLogin);
+router.post('/apple', validate(appleSchema), controller.appleLogin);
 router.get('/me', protect, controller.me);
 router.patch('/me', protect, validate(updateMeSchema), controller.updateMe);
 router.get('/invite-code', protect, controller.inviteCode);

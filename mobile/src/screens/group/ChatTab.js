@@ -272,7 +272,7 @@ const ChatTab = ({
 
   const startRecording = () => {
     if (!VoiceRecorderBar) {
-      AppAlert.alert('Update needed', 'Install the latest build of Splix to send voice notes.');
+      AppAlert.alert('Update needed', 'Install the latest build of Daizo to send voice notes.');
       return;
     }
     setAttachOpen(false);
@@ -325,7 +325,7 @@ const ChatTab = ({
       if (err instanceof SavePermissionError) {
         AppAlert.alert(
           'Allow photo access',
-          'Splix needs permission to add photos to your gallery.',
+          'Daizo needs permission to add photos to your gallery.',
           err.canAskAgain
             ? [{ text: 'OK' }]
             : [

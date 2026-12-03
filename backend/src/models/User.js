@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 // hold up every other request while it works. Reads the $2a$ hashes the old
 // pure-JS bcryptjs wrote, so existing passwords keep working.
 const bcrypt = require('bcrypt');
+const { phoneKey } = require('../utils/contactKeys');
 const { ROLES, ROLE_LIST, ACCESS_LEVEL_LIST } = require('../config/permissions');
 
 const otpSchema = new mongoose.Schema(
@@ -41,10 +42,13 @@ const userSchema = new mongoose.Schema(
       minlength: 8,
       select: false,
       required: function requirePassword() {
-        return !this.googleId;
+        return !this.googleId && !this.appleId;
       },
     },
     googleId: { type: String, unique: true, sparse: true },
+    // Sign in with Apple: Apple's permanent id for the person (the identity
+    // token's `sub`). Like a Google account, it has no password.
+    appleId: { type: String, unique: true, sparse: true },
     avatar: { type: String, default: null },
     // Filled in on the Complete Profile screen right after sign-up. Username
     // is stored lowercase so "Jane" and "jane" can't both exist; sparse so the
@@ -60,6 +64,10 @@ const userSchema = new mongoose.Schema(
       maxlength: 20,
     },
     phone: { type: String, trim: true, maxlength: 20 },
+    // The phone number as contacts are matched against it: its last ten
+    // digits (utils/contactKeys). Kept in step with `phone` on every save;
+    // never sent to anyone.
+    phoneKey: { type: String, index: true, sparse: true },
     bio: { type: String, trim: true, maxlength: 160, default: '' },
     // Personal invite code shown on the Invite Friends screen, e.g. SPLIX-ALEX-482.
     // Created the first time it is asked for; sparse so users without one don't clash.
@@ -115,6 +123,11 @@ const userSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+userSchema.pre('save', function keepPhoneKey(next) {
+  if (this.isModified('phone')) this.phoneKey = phoneKey(this.phone) ?? undefined;
+  next();
+});
+
 userSchema.pre('save', async function hashPassword(next) {
   if (!this.isModified('password')) return next();
   // An existing account whose password changed, or was removed: every session
@@ -137,10 +150,13 @@ userSchema.methods.toJSON = function toJSON() {
   delete obj.otp;
   delete obj.emailUnproven;
   delete obj.sessionsResetAt;
+  delete obj.phoneKey;
   // Older accounts have no flag and are treated as verified everywhere.
   obj.emailVerified = obj.emailVerified !== false;
-  // The app holds new accounts on the Complete Profile screen until this is true.
-  obj.profileComplete = Boolean(obj.username && obj.phone);
+  // True once there is a username. The phone number is optional (the app
+  // makes a username by itself after sign-up; a number can be added later in
+  // Edit Profile), so it no longer counts.
+  obj.profileComplete = Boolean(obj.username);
   return obj;
 };
 

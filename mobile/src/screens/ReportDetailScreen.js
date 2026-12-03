@@ -46,7 +46,7 @@ const ReplyCard = ({ event }) => {
         <View style={styles.replyAvatar}>
           <Ionicons name="headset-outline" size={14} color={theme.accentGreen} />
         </View>
-        <Text style={styles.replyName}>Splix Support</Text>
+        <Text style={styles.replyName}>Daizo Support</Text>
         <Text style={styles.replyTime}>{formatDateTime(event.createdAt)}</Text>
       </View>
       <Text style={styles.replyBody}>{event.body}</Text>

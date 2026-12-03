@@ -1,7 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
-import Wordmark from '../assets/wordmark.svg';
 import { useBranding } from '../branding/BrandingProvider';
 
 /**
@@ -70,12 +69,7 @@ const ChevronX = ({ fontSize, color }) => {
 const pieces = (name) => name.split(/([xX])/).filter(Boolean);
 
 const BrandWordmark = ({ height = 56, color = '#FFFFFF', style }) => {
-  const { appName, isDefaultName, wordmarkFontReady } = useBranding();
-
-  if (isDefaultName) {
-    // The frame is 143.1 by 57; width follows height.
-    return <Wordmark width={(height * 143.1) / 57} height={height} style={style} />;
-  }
+  const { appName, wordmarkFontReady } = useBranding();
 
   const fontSize = height / (FRAME_PER_ASCENDER * ASCENDER_EM);
   const text = {

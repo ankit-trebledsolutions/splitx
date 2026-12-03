@@ -32,7 +32,7 @@ const AppearanceSheet = ({ visible, onClose }) => {
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
         <View style={[styles.sheet, { paddingBottom: sheetBottom }]}>
           <Text style={styles.title}>Appearance</Text>
-          <Text style={styles.hint}>How Splix looks on this phone.</Text>
+          <Text style={styles.hint}>How Daizo looks on this phone.</Text>
 
           {THEME_MODES.map((option, index) => {
             const selected = option.key === mode;

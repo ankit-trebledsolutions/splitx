@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Notifications from 'expo-notifications';
 import GradientButton from './GradientButton';
 import useSheetBottom from '../hooks/useSheetBottom';
-import { getAlarmPermissions, openAlarmSettings } from '../utils/reminderAlarms';
+import { getAlarmPermissions, openAlarmSettings, requestAlarmAuthorization } from '../utils/reminderAlarms';
 import { radius, spacing, useStyles, useTheme } from '../theme';
 
 /**
@@ -114,6 +114,19 @@ export const AlarmPermissionHost = () => {
       granted: state.notifications,
       onAllow: allowNotifications,
     },
+    state.alarmKit !== undefined && {
+      key: 'alarmKit',
+      icon: 'alarm-outline',
+      title: 'Alarms',
+      text: 'Rings a reminder like an alarm, even when your phone is on silent.',
+      how: state.alarmKitCanAsk ? undefined : 'iOS opens Settings: switch on Alarms, then come back.',
+      granted: state.alarmKit,
+      onAllow: async () => {
+        if (state.alarmKitCanAsk) await requestAlarmAuthorization();
+        else await openAlarmSettings('app');
+        refresh();
+      },
+    },
     state.exactAlarmIsSetting && {
       key: 'exactAlarm',
       icon: 'alarm-outline',
@@ -143,10 +156,13 @@ export const AlarmPermissionHost = () => {
           <View style={styles.badge}>
             <Ionicons name="alarm-outline" size={26} color={theme.accentGreen} />
           </View>
-          <Text style={styles.title}>Turn on alarms and calls</Text>
+          <Text style={styles.title}>
+            {Platform.OS === 'ios' ? 'Turn on reminder alarms' : 'Turn on alarms and calls'}
+          </Text>
           <Text style={styles.subtitle}>
-            Reminders ring like an alarm and group calls ring like a phone call, even when Splix
-            is closed or your phone is locked.
+            {Platform.OS === 'ios'
+              ? 'Reminders ring like an alarm, even when Daizo is closed, your phone is locked or on silent.'
+              : 'Reminders ring like an alarm and group calls ring like a phone call, even when Daizo is closed or your phone is locked.'}
           </Text>
 
           {rows.map((row) => (
@@ -178,7 +194,7 @@ export const AlarmPermissionHost = () => {
             >
               <Ionicons name="battery-charging-outline" size={16} color="#F5B342" />
               <Text style={styles.tipText}>
-                On this phone, also allow Splix to start by itself (Autostart) and set its battery
+                On this phone, also allow Daizo to start by itself (Autostart) and set its battery
                 use to “No restrictions”, or alarms and calls can be stopped once the app is
                 closed. Tap to open the app’s settings.
               </Text>

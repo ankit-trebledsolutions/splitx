@@ -15,6 +15,18 @@ const reminderSchema = new mongoose.Schema(
     remindAt: { type: Date, required: true },
     // 'group' rings for every member, 'me' only for the creator.
     scope: { type: String, enum: ['group', 'me'], default: 'group' },
+    // Who hears a shared one: 'everyone' in the group, or only the linked
+    // task's 'assignees'. 'me' goes with scope 'me' and nothing else: scope
+    // says who can see the reminder, audience who it rings for.
+    audience: { type: String, enum: ['me', 'assignees', 'everyone'], default: 'everyone' },
+    // The linked task's assignees, kept in step with the task so that ringing
+    // needs no second lookup. Only read while audience is 'assignees'.
+    assignees: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+    // "Also ring 1 hour before": this many minutes early as well. The early
+    // ring is a reminder of its own, linked back through `earlyOf`, so phones
+    // set it like any other alarm.
+    earlyMinutes: { type: Number, min: 1, max: 10080, default: null },
+    earlyOf: { type: mongoose.Schema.Types.ObjectId, ref: 'Reminder', default: null, index: true },
     // "Repeat weekly until trip ends" toggle on the New Reminder sheet.
     repeatWeekly: { type: Boolean, default: false },
     // Off for everybody. A member silencing it for themselves is `mutedBy`.
@@ -41,6 +53,8 @@ reminderSchema.index({ firedAt: 1, remindAt: 1 });
 
 reminderSchema.pre('validate', function personalIsPrivate(next) {
   if (!this.group) this.scope = 'me';
+  if (this.scope === 'me') this.audience = 'me';
+  else if (this.audience !== 'assignees') this.audience = 'everyone';
   next();
 });
 

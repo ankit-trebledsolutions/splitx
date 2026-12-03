@@ -31,7 +31,7 @@ const SECTIONS = [
   },
   {
     title: '7. Contact Information',
-    body: 'If you have questions or concerns about this policy or your personal data security, reach out to our privacy officer at privacy@splix.app or contact Support.',
+    body: 'If you have questions or concerns about this policy or your personal data security, reach out to our privacy officer at privacy@daizo.app or contact Support.',
   },
 ];
 
@@ -56,7 +56,7 @@ const PrivacyPolicyScreen = ({ navigation }) => {
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <Text style={styles.intro}>
-          This Privacy Policy describes how Splix collects, uses, and shares your personal
+          This Privacy Policy describes how Daizo collects, uses, and shares your personal
           information when you use our group expense splitting mobile application.
         </Text>
 

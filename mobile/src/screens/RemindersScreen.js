@@ -8,6 +8,7 @@ import ScreenHeader from '../components/ScreenHeader';
 import ReminderSheet from '../components/ReminderSheet';
 import AppAlert from '../components/AppAlert';
 import { ensureAlarmPermissions } from '../components/AlarmPermissionSheet';
+import AlarmsOffBanner from '../components/AlarmsOffBanner';
 import RemindersTab from './group/RemindersTab';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketProvider';
@@ -36,7 +37,9 @@ const RemindersScreen = ({ navigation }) => {
 
   const load = useCallback(async () => {
     try {
-      setReminders(await fetchMyReminders());
+      // An "also ring 1 hour before" is a second ring of the same reminder,
+      // not one more to list: it is switched and edited through its reminder.
+      setReminders((await fetchMyReminders()).filter((reminder) => !reminder.earlyOf));
     } catch (err) {
       AppAlert.alert('Could not load reminders', err.message);
     } finally {
@@ -79,15 +82,7 @@ const RemindersScreen = ({ navigation }) => {
     <DarkScreen>
       <ScreenHeader title="Reminders" onBack={() => navigation.goBack()} />
 
-      {permissions && !permissions.complete ? (
-        <TouchableOpacity style={styles.banner} activeOpacity={0.85} onPress={turnOnAlarms}>
-          <Ionicons name="alert-circle-outline" size={18} color={theme.warning} />
-          <Text style={styles.bannerText}>
-            Alarms are off, so reminders arrive as normal notifications.
-          </Text>
-          <Text style={styles.bannerAction}>Turn on</Text>
-        </TouchableOpacity>
-      ) : null}
+      <AlarmsOffBanner />
 
       <RemindersTab
         reminders={reminders}

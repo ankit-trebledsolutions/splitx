@@ -208,7 +208,37 @@ if (!process.env.ANDROID_CERT_SHA256 && isProduction) {
   console.warn('[app-links] ANDROID_CERT_SHA256 is not set: assetlinks.json lists the stock debug keystore');
 }
 
+// iPhone Universal Links: the apps (<Team ID>.<bundle ID>) that may open
+// https://<host>/join/... directly, served to Apple as
+// /.well-known/apple-app-site-association. Several, comma-separated, are fine.
+const ios = {
+  appIds: (process.env.IOS_APP_IDS || 'QRLU236DNK.com.daizo.app')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean),
+};
+
+// Where the join page's store buttons lead. Empty until the app is listed:
+// the button is then left out (Android falls back to the newest APK).
+const storeUrl = (name) => {
+  const value = (process.env[name] || '').trim();
+  return /^https:\/\//i.test(value) ? value : '';
+};
+const stores = { appStoreUrl: storeUrl('APP_STORE_URL'), playStoreUrl: storeUrl('PLAY_STORE_URL') };
+
+// Sign in with Apple: the apps whose identity tokens are taken (a token's
+// audience is the app's bundle ID).
+const apple = {
+  clientIds: (process.env.APPLE_CLIENT_IDS || 'com.daizo.app')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean),
+};
+
 module.exports = {
+  apple,
+  ios,
+  stores,
   r2,
   mediaBaseUrl,
   email,

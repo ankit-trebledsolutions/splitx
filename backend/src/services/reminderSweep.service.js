@@ -45,9 +45,19 @@ const recipientsOf = (reminder) => {
   };
 };
 
+// An early ring says how long is left ("In 1 hour"), not that the time has come.
+const wording = (reminder) =>
+  reminder.earlyOf && reminder.subtitle
+    ? {
+        listed: `"${reminder.title}" is due ${reminder.subtitle.toLowerCase()}.`,
+        pushed: `${reminder.title} · ${reminder.subtitle}`,
+      }
+    : { listed: `"${reminder.title}" is due now.`, pushed: reminder.title };
+
 const tell = async (reminder) => {
   const { listed, pushed } = recipientsOf(reminder);
   const groupId = reminder.group?._id ?? null;
+  const text = wording(reminder);
 
   if (listed.length) {
     await Notification.insertMany(
@@ -56,7 +66,7 @@ const tell = async (reminder) => {
         group: groupId,
         type: 'reminder',
         title: 'Reminder',
-        body: `"${reminder.title}" is due now.`,
+        body: text.listed,
         // A task reminder opens its task.
         entityId: reminder.task ?? null,
       }))
@@ -66,7 +76,7 @@ const tell = async (reminder) => {
   // Not awaited, like every push.
   pushService.sendToUsers(pushed, {
     title: '⏰ Reminder',
-    body: reminder.title,
+    body: text.pushed,
     data: {
       type: 'reminder',
       reminderId: String(reminder._id),
@@ -156,4 +166,4 @@ const stop = () => {
   timer = null;
 };
 
-module.exports = { start, stop, sweepOnce, nextWeekly, recipientsOf, STALE_AFTER_MS };
+module.exports = { start, stop, sweepOnce, nextWeekly, recipientsOf, wording, STALE_AFTER_MS };

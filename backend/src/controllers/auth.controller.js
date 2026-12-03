@@ -28,6 +28,11 @@ const googleLogin = asyncHandler(async (req, res) => {
   res.json({ success: true, data: { user, token } });
 });
 
+const appleLogin = asyncHandler(async (req, res) => {
+  const { user, token } = await authService.loginWithApple(req.body);
+  res.json({ success: true, data: { user, token } });
+});
+
 const me = asyncHandler(async (req, res) => {
   res.json({ success: true, data: { user: req.user } });
 });
@@ -63,6 +68,7 @@ module.exports = {
   resendCode,
   login,
   googleLogin,
+  appleLogin,
   me,
   updateMe,
   inviteCode,

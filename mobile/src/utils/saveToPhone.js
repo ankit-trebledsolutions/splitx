@@ -72,7 +72,7 @@ export const saveFileToPhone = async (messageId, url, attachment = {}) => {
   try {
     if (Platform.OS !== 'android') {
       // iOS keeps them in the app's own Documents/Splix folder.
-      const folder = new Directory(Paths.document, 'Splix');
+      const folder = new Directory(Paths.document, 'Daizo');
       folder.create({ intermediates: true, idempotent: true });
       const target = new File(folder, name);
       if (target.exists) target.delete();

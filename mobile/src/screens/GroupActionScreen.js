@@ -4,39 +4,47 @@ import { Ionicons } from '@expo/vector-icons';
 import AuthLayout from '../components/AuthLayout';
 import TextField from '../components/TextField';
 import GradientButton from '../components/GradientButton';
-import { joinGroup } from '../api/groups.api';
-import { inviteCodeFromUrl } from '../invites/inviteLinks';
+import * as Clipboard from 'expo-clipboard';
+import { codeFromText } from '../components/PasteInviteCard';
 import { radius, spacing, useStyles, useTheme } from '../theme';
 
 // Entry point of the group flow: create a brand new group, or join an
-// existing one with an invite code / link / username.
+// existing one with an invite link or code (pasted or typed).
 const GroupActionScreen = ({ navigation }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const [invite, setInvite] = useState('');
-  const [joining, setJoining] = useState(false);
   const [error, setError] = useState('');
 
-  // Accepts a raw code ("A1B2C3D4") or a full invite link (".../join/A1B2C3D4").
-  const extractCode = (value) =>
-    inviteCodeFromUrl(value) ?? value.trim().replace(/^.*[/@]/, '').toUpperCase();
-
-  const handleJoin = async () => {
-    const code = extractCode(invite);
+  // A pasted link ("https://.../join/A1B2C3D4") or the code on its own. The
+  // Join screen shows the group and who's in it, then joins and opens it.
+  const handleJoin = () => {
+    const code = codeFromText(invite);
     if (!code) {
-      setError('Enter an invite code, link or username');
+      setError('Paste the invite link, or type the code from the invite message');
       return;
     }
     setError('');
-    setJoining(true);
+    navigation.navigate('JoinGroup', { code });
+  };
+
+  const paste = async () => {
     try {
-      await joinGroup(code);
-      navigation.popToTop();
-      navigation.navigate('MainTabs', { screen: 'Groups' });
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setJoining(false);
+      const text = (await Clipboard.getStringAsync())?.trim();
+      if (!text) {
+        setError('Nothing copied yet. Copy the invite link from the message first.');
+        return;
+      }
+      setInvite(text);
+      const code = codeFromText(text);
+      if (code) {
+        setError('');
+        navigation.navigate('JoinGroup', { code });
+      } else {
+        setError("That doesn't look like an invite link or code");
+      }
+    } catch {
+      setError('Could not read what you copied. Type the code instead.');
     }
   };
 
@@ -71,16 +79,20 @@ const GroupActionScreen = ({ navigation }) => {
           setInvite(text);
           if (error) setError('');
         }}
-        placeholder="@group-handle, Link or Username"
-        autoCapitalize="none"
+        placeholder="Invite link or code"
+        autoCapitalize="characters"
         autoCorrect={false}
         error={error || undefined}
         style={styles.inviteField}
       />
 
+      <TouchableOpacity style={styles.pasteButton} activeOpacity={0.8} onPress={paste}>
+        <Ionicons name="clipboard-outline" size={16} color={theme.accentGreen} />
+        <Text style={styles.pasteText}>Paste invite link</Text>
+      </TouchableOpacity>
+
       <Text style={styles.helper}>
-        Enter a group handle like @goa-trip, paste an invite link, or search a friend&apos;s username
-        to see the groups they&apos;re in.
+        Copy the link your friend sent you and tap Paste, or type the code from their message.
       </Text>
 
       <View style={styles.spacer} />
@@ -88,7 +100,6 @@ const GroupActionScreen = ({ navigation }) => {
       <GradientButton
         title="Join Group"
         onPress={handleJoin}
-        loading={joining}
         style={styles.joinButton}
       />
     </AuthLayout>
@@ -133,6 +144,19 @@ const makeStyles = (theme) => StyleSheet.create({
     marginBottom: spacing.sm,
   },
   inviteField: { marginBottom: spacing.sm },
+  pasteButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 6,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: theme.accentGreen,
+    marginBottom: spacing.sm,
+  },
+  pasteText: { color: theme.accentGreen, fontSize: 13, fontWeight: '800' },
   helper: { color: theme.textMuted, fontSize: 12, lineHeight: 18 },
   spacer: { flex: 1, minHeight: spacing.xl },
   joinButton: { marginBottom: spacing.md },

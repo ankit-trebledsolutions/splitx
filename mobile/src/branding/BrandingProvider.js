@@ -15,7 +15,15 @@ import { API_ORIGIN } from '../api/client';
  * The wordmark's lettering is Poppins ExtraBold (see BrandWordmark); the
  * font is loaded here so it is ready by the time the splash screen draws.
  */
-export const DEFAULT_APP_NAME = 'Splix';
+export const DEFAULT_APP_NAME = 'Daizo';
+
+// What the server answers until an owner sets a name in the admin panel. It
+// is the app's old name, so it counts as no name set.
+const LEGACY_APP_NAME = 'splix';
+const appNameFrom = (raw) => {
+  const name = String(raw ?? '').trim();
+  return name && name.toLowerCase() !== LEGACY_APP_NAME ? name : DEFAULT_APP_NAME;
+};
 
 export const DEFAULT_BRANDING = {
   appName: DEFAULT_APP_NAME,
@@ -30,7 +38,7 @@ const BRANDING_KEY = 'splix.branding';
 const BrandingContext = createContext(null);
 
 const sanitize = (raw) => ({
-  appName: String(raw?.appName ?? '').trim() || DEFAULT_APP_NAME,
+  appName: appNameFrom(raw?.appName),
   logoUrl: typeof raw?.logoUrl === 'string' && /^https?:\/\//.test(raw.logoUrl) ? raw.logoUrl : null,
   inviteBaseUrl:
     typeof raw?.inviteBaseUrl === 'string' && /^https?:\/\//.test(raw.inviteBaseUrl)

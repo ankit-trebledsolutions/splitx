@@ -186,21 +186,25 @@ test('the invite page shows the group, escaped, with a way into the app and to t
       'intent link'
     );
     assert.ok(html.includes(`href="${apk}"`), 'download link');
-    assert.ok(html.includes(`<title>Join “Goa &amp; Co &lt;2026&gt;” on Splix</title>`));
+    assert.ok(html.includes(`<title>Join “Goa &amp; Co &lt;2026&gt;” on Daizo</title>`));
     assert.ok(html.includes(`<b>${CODE}</b>`), 'the code, for typing into the app');
     // Only the page's own script may run, and nothing is cached.
     const csp = res.headers.get('content-security-policy');
     assert.match(csp, /script-src 'nonce-[A-Za-z0-9+/=]+'/);
     assert.match(csp, /default-src 'none'/);
     assert.equal(res.headers.get('cache-control'), 'no-store');
-    assert.ok(!html.includes(origin), 'the page does not need to know its own address');
+    // Its own address, for the download buttons to copy before the store opens
+    // ("Paste to join" in the freshly installed app), and the iPhone way in.
+    assert.ok(html.includes(`data-link="${origin}/join/${CODE}"`), 'the invite link, to copy');
+    assert.ok(html.includes(`data-ios="splix://join/${CODE}"`), 'the iPhone open link');
+    assert.ok(html.includes('navigator.clipboard.writeText(link)'), 'download buttons copy the link');
   });
 });
 
 test('with no APK link set, the page still opens the app and says how to join by code', async (t) => {
   await serve(t, { group: goaTrip(alexAndSam) }, async (call, { origin }) => {
     const html = (await call(`/join/${CODE}`, { auth: false })).body;
-    assert.ok(!html.includes('id="get"'), 'no download button without a link');
+    assert.ok(!html.includes('data-store='), 'no download button without a link');
     // The intent link falls back to this very page.
     assert.ok(html.includes(`S.browser_fallback_url=${encodeURIComponent(`${origin}/join/${CODE}`)};end`));
     assert.ok(html.includes(`<b>${CODE}</b>`));
@@ -255,4 +259,41 @@ test('assetlinks.json names the app and the signing certificate, as plain JSON',
     assert.match(env.android.certFingerprints[0], /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
     assert.deepEqual(assetLinks(), res.body);
   });
+});
+
+test('Apple is told which app may open /join links', async (t) => {
+  await serve(t, { group: goaTrip(alexAndSam) }, async (call) => {
+    const res = await call('/.well-known/apple-app-site-association', { auth: false });
+    assert.equal(res.status, 200);
+    assert.match(res.type, /application\/json/);
+    const body = typeof res.body === 'string' ? JSON.parse(res.body) : res.body;
+    assert.deepEqual(body, {
+      applinks: { details: [{ appIDs: ['QRLU236DNK.com.daizo.app'], components: [{ '/': '/join/*' }] }] },
+    });
+  });
+});
+
+test('store buttons appear for the stores that are set, and Google Play replaces the APK', () => {
+  const { renderJoinPage } = require('../src/views/joinPage');
+  const invite = {
+    code: CODE,
+    group: { name: 'Flat 302', groupType: 'home', memberCount: 3, description: '', location: '' },
+    invitedBy: { name: 'Riya' },
+  };
+  const html = renderJoinPage({
+    invite,
+    code: CODE,
+    appName: 'Daizo',
+    logoUrl: null,
+    link: `https://example.test/join/${CODE}`,
+    downloadUrl: 'https://example.test/daizo.apk',
+    appStoreUrl: 'https://apps.apple.com/app/id1',
+    playStoreUrl: 'https://play.google.com/store/apps/details?id=com.splity.app',
+    androidPackage: 'com.splity.app',
+    nonce: 'n',
+  });
+  assert.ok(html.includes('data-store="ios" href="https://apps.apple.com/app/id1"'));
+  assert.ok(html.includes('data-store="android" href="https://play.google.com/store/apps/details?id=com.splity.app"'));
+  assert.ok(!html.includes('daizo.apk'), 'the APK is not offered once the app is on Google Play');
+  assert.ok(html.includes('Join “Flat 302” on Daizo'));
 });

@@ -2,7 +2,7 @@
 // (backend/src/models/CreditTransaction.js); the words are the app's.
 
 // Who adds and removes credits by hand, as the history names them.
-const TEAM = 'the Splix team';
+const TEAM = 'the Daizo team';
 
 const FEATURES = {
   ai_itinerary: { label: 'AI itinerary', icon: 'sparkles' },

@@ -8,7 +8,7 @@ import { DEFAULT_BRANDING } from '../branding/BrandingProvider';
 
 // TODO(store launch): replace with the real Play Store / App Store link (or a
 // single smart link that picks the right store). Used in every invite message.
-export const APP_LINK = 'https://splix.app/download';
+export const APP_LINK = 'https://daizo.app/download';
 
 // Country calling code assumed for contacts saved without one ("98765 43210").
 // Numbers saved with a + prefix are always used as they are.
@@ -29,19 +29,15 @@ export const groupInviteLink = (inviteCode, branding = DEFAULT_BRANDING) =>
  */
 export const inviteMessage = ({ group, inviterName, firstName, branding = DEFAULT_BRANDING }) =>
   [
-    `Hey${firstName ? ` ${firstName}` : ''}! 👋`,
+    `Hey${firstName ? ` ${firstName}` : ''}! ${inviterName ?? 'I'} invited you to "${group.name}" on ${branding.appName} 👋`,
     '',
-    `${inviterName ?? 'I'} invited you to join "${group.name}" on ${branding.appName} — the easiest way to split expenses, plan trips and keep everyone on the same page.`,
+    `Tap to join: ${groupInviteLink(group.inviteCode, branding)}`,
     '',
-    `Join with this link: ${groupInviteLink(group.inviteCode, branding)}`,
-    `(no app yet? the link shows you where to get it)`,
-    `or enter the code ${group.inviteCode} in the app`,
-    '',
-    'See you there!',
+    `New to ${branding.appName}? The link shows you how to get it. Already have it? Code: ${group.inviteCode}`,
   ].join('\n');
 
 // A person's own invite link, from their personal code (Invite Friends screen).
-export const personalInviteLink = (code) => `splix.app/invite/${code}`;
+export const personalInviteLink = (code) => `daizo.app/invite/${code}`;
 
 /**
  * Inviting someone to Splix itself, not to a particular group.

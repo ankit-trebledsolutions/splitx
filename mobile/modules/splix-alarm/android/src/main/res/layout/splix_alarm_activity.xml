@@ -157,7 +157,7 @@
     android:clickable="true"
     android:focusable="true"
     android:padding="14dp"
-    android:text="Open in Splix"
+    android:text="Open in Daizo"
     android:textColor="#00C4D0"
     android:textSize="14sp"
     android:textStyle="bold" />

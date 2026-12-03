@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
@@ -24,6 +24,7 @@ import ChatTab, { COMPOSER_HEIGHT, composerBottomPadding } from './group/ChatTab
 import ExpensesTab from './group/ExpensesTab';
 import TasksTab from './group/TasksTab';
 import RemindersTab from './group/RemindersTab';
+import AlarmsOffBanner from '../components/AlarmsOffBanner';
 import ItineraryTab from './group/ItineraryTab';
 import GalleryTab from './group/GalleryTab';
 import AttractionsTab from './group/AttractionsTab';
@@ -46,7 +47,10 @@ import {
 } from '../api/groups.api';
 import { fetchMessages, sendMessage, sendAttachment, deleteMessage } from '../api/chat.api';
 import { fetchTasks, createTask, updateTask } from '../api/tasks.api';
-import { fetchReminders } from '../api/reminders.api';
+import { fetchReminders, createReminder, updateReminder } from '../api/reminders.api';
+import { syncReminderAlarms } from '../utils/reminderAlarms';
+import { ensureAlarmPermissions } from '../components/AlarmPermissionSheet';
+import { isQuietList, listOf, tabsFor } from '../utils/taskLists';
 import { fetchItinerary, createItineraryDay, updateItineraryActivity } from '../api/itinerary.api';
 import { fetchPhotos, deletePhotos } from '../api/gallery.api';
 import {
@@ -152,6 +156,7 @@ const GroupChatScreen = ({ route, navigation }) => {
   const stripFrameRef = useRef(null);
   const stripRef = useRef(null);
   const stripViewport = useRef(0);
+  const stripContent = useRef(0);
   const chipRefs = useRef({});
   const chipLayouts = useRef({});
   const [messages, setMessages] = useState([]);
@@ -184,9 +189,15 @@ const GroupChatScreen = ({ route, navigation }) => {
   const hasOlder = useRef(true);
   const fetchingOlder = useRef(false);
   const insets = useSafeAreaInsets();
+  // Wide window (an unfolded iPhone Duo): the other tabs on the left (Expenses
+  // first, the rest a scroll away), chat on the right, side by side.
+  const { width: windowWidth } = useWindowDimensions();
+  const wide = windowWidth >= 600;
   const keyboardVisible = useKeyboardVisible();
 
   const [taskSheetOpen, setTaskSheetOpen] = useState(false);
+  // The list showing on the Tasks tab: the + button adds to it.
+  const [taskList, setTaskList] = useState(null);
   const [daySheetOpen, setDaySheetOpen] = useState(false);
   const [attractionSheetOpen, setAttractionSheetOpen] = useState(false);
   const [staySheetOpen, setStaySheetOpen] = useState(false);
@@ -572,6 +583,26 @@ const GroupChatScreen = ({ route, navigation }) => {
       if (String(event?.groupId) === String(groupId)) refreshReminders();
     };
 
+    // Someone added, changed, ticked, claimed or removed a task: the lists
+    // follow without a pull to refresh.
+    const onTaskChanged = (event) => {
+      if (String(event?.groupId) !== String(groupId)) return;
+      const id = String(event.taskId ?? event.task?._id ?? '');
+      if (event.action === 'deleted') {
+        setTasks((prev) => prev.filter((t) => String(t._id) !== id));
+        return;
+      }
+      if (!event.task) {
+        fetchTasks(groupId).then(setTasks).catch(() => {});
+        return;
+      }
+      setTasks((prev) =>
+        prev.some((t) => String(t._id) === id)
+          ? prev.map((t) => (String(t._id) === id ? event.task : t))
+          : [event.task, ...prev]
+      );
+    };
+
     socket.on('message:new', onMessage);
     socket.on('message:deleted', onMessageDeleted);
     socket.on('message:updated', onMessageUpdated);
@@ -580,7 +611,9 @@ const GroupChatScreen = ({ route, navigation }) => {
     socket.on('group:member-left', onMemberLeft);
     socket.on('group:deleted', onGroupDeleted);
     socket.on('reminder:changed', onReminderChanged);
+    socket.on('task:changed', onTaskChanged);
     return () => {
+      socket.off('task:changed', onTaskChanged);
       socket.off('message:new', onMessage);
       socket.off('message:deleted', onMessageDeleted);
       socket.off('message:updated', onMessageUpdated);
@@ -698,17 +731,94 @@ const GroupChatScreen = ({ route, navigation }) => {
     setTaskSheetOpen(true);
   };
 
-  const handleCreateTask = async (payload) => {
+  // Put a saved task in the list, wherever it came from. The socket may have
+  // delivered it already, so it is replaced rather than added twice.
+  const upsertTask = (task) =>
+    setTasks((prev) =>
+      prev.some((t) => t._id === task._id) ? prev.map((t) => (t._id === task._id ? task : t)) : [task, ...prev]
+    );
+
+  const taskTabs = useMemo(() => tabsFor(group, tasks), [group, tasks]);
+  const activeTaskList = taskTabs.includes(taskList) ? taskList : taskTabs[0];
+
+  const handleCreateTask = async (payload, ensure = { kind: 'none' }) => {
     try {
-      const task = await createTask(groupId, payload);
+      let task = await createTask(groupId, {
+        ...payload,
+        ...(ensure.kind === 'timer' ? { alert: { kind: 'timer', minutes: ensure.minutes } } : {}),
+      });
       setTaskSheetOpen(false);
       if (suggestion) handledSuggestions.current.add(suggestion.messageId);
       setSuggestion(null);
-      setTasks((prev) => [task, ...prev]);
+      upsertTask(task);
+      setTaskList(listOf(task));
+
+      if (ensure.kind === 'reminder' && task.dueAt) {
+        // The task is saved either way: a reminder that fails is said so, and
+        // can be set again from the task.
+        try {
+          const reminder = await createReminder(groupId, {
+            task: task._id,
+            title: task.title,
+            remindAt: task.dueAt,
+            audience: ensure.audience,
+            icon: 'alarm-outline',
+            ...(ensure.earlyMinutes ? { earlyMinutes: ensure.earlyMinutes } : {}),
+          });
+          task = { ...task, alert: { kind: 'reminder', reminderId: reminder._id } };
+          upsertTask(task);
+          refreshReminders();
+          syncReminderAlarms();
+          ensureAlarmPermissions().then((allowed) => allowed && syncReminderAlarms());
+        } catch (err) {
+          AppAlert.alert('Task saved, but the reminder was not set', err.message);
+        }
+      }
+
       if (!connected) setMessages(await fetchMessages(groupId));
-      setSavedTask(task);
+      // The "set a reminder?" prompt is only for a task that has nothing
+      // making sure it gets done, and never for a shopping or packing item.
+      if (ensure.kind === 'none' && !isQuietList(listOf(task))) setSavedTask(task);
     } catch (err) {
       AppAlert.alert('Could not save task', err.message);
+    }
+  };
+
+  // The bar on top of a shopping list: no sheet, no prompt.
+  const handleQuickAddTask = async (payload) => {
+    try {
+      upsertTask(await createTask(groupId, { ...payload, list: activeTaskList, quiet: true }));
+    } catch (err) {
+      AppAlert.alert('Could not add it', err.message);
+      throw err;
+    }
+  };
+
+  // "I'll bring it", or giving it back.
+  const handleClaimTask = async (task, claim) => {
+    try {
+      upsertTask(await updateTask(task._id, { claimedBy: claim ? currentUserId : null }));
+    } catch (err) {
+      // Somebody else got there first: show who.
+      fetchTasks(groupId).then(setTasks).catch(() => {});
+      AppAlert.alert(
+        err.code === 'CLAIM_TAKEN' || err.status === 409 ? 'Already taken' : 'Could not update it',
+        err.message
+      );
+    }
+  };
+
+  // A card moved to another column of the board.
+  const handleMoveTask = async (task, stage) => {
+    setTasks((prev) =>
+      prev.map((t) => (t._id === task._id ? { ...t, stage, status: stage === 'done' ? 'done' : 'open' } : t))
+    );
+    try {
+      upsertTask(await updateTask(task._id, { stage }));
+      await refreshMessages();
+    } catch (err) {
+      setTasks((prev) => prev.map((t) => (t._id === task._id ? task : t)));
+      AppAlert.alert('Could not move the card', err.message);
     }
   };
 
@@ -761,6 +871,29 @@ const GroupChatScreen = ({ route, navigation }) => {
       setTasks((prev) => prev.map((t) => (t._id === updated._id ? updated : t)));
       // "Task completed" comes and goes in the chat with this.
       await refreshMessages();
+      // Ticking a task switched its reminder off. Unticking leaves it off
+      // until asked: it may be about a time that has passed.
+      const reminderId = updated.alert?.kind === 'reminder' ? updated.alert.reminderId : null;
+      if (nextStatus === 'open' && reminderId) {
+        AppAlert.alert('Turn the reminder back on?', `"${updated.title}" had a reminder.`, [
+          { text: 'Not now', style: 'cancel' },
+          {
+            text: 'Turn on',
+            onPress: async () => {
+              try {
+                await updateReminder(reminderId?._id ?? reminderId, { enabled: true });
+                refreshReminders();
+                syncReminderAlarms();
+              } catch (err) {
+                AppAlert.alert('Could not turn it on', err.message);
+              }
+            },
+          },
+        ]);
+      } else if (reminderId) {
+        refreshReminders();
+        syncReminderAlarms();
+      }
     } catch (err) {
       setTasks((prev) => prev.map((t) => (t._id === task._id ? task : t))); // roll back
       AppAlert.alert('Could not update task', err.message);
@@ -1392,12 +1525,336 @@ const GroupChatScreen = ({ route, navigation }) => {
     !aiBusy &&
     !aiNudgeDismissed;
 
+  // On a wide window the left pane shows the chosen tab, never chat (chat
+  // has the right pane): Expenses until another tab is picked.
+  const sideDefault = 'expenses';
+  const shown = wide && tab === 'chat' ? sideDefault : tab;
+  const fabTab = wide ? shown : tab;
+
+  // The tab just picked slides to the middle of the strip, so the tabs after
+  // it come into view on the right (and the ones before stay on the left).
+  useEffect(() => {
+    const layout = chipLayouts.current[shown];
+    const viewport = stripViewport.current;
+    if (!layout || !viewport) return;
+    const max = Math.max(0, stripContent.current - viewport);
+    const x = Math.min(max, Math.max(0, layout.x + layout.width / 2 - viewport / 2));
+    stripRef.current?.scrollTo({ x, animated: true });
+  }, [shown]);
+  const stripTabs = wide ? tabs.filter((item) => item.key !== 'chat') : tabs;
+  const tabBarEl = (
+    <>
+      <View ref={stripFrameRef} style={styles.tabBar}>
+        <ScrollView
+          ref={stripRef}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          onLayout={(e) => {
+            stripViewport.current = e.nativeEvent.layout.width;
+          }}
+          onContentSizeChange={(width) => {
+            stripContent.current = width;
+          }}
+        >
+          {stripTabs.map((item) => {
+            const active = shown === item.key;
+            return (
+              <TouchableOpacity
+                key={item.key}
+                ref={(node) => {
+                  chipRefs.current[item.key] = node;
+                }}
+                onLayout={(e) => {
+                  chipLayouts.current[item.key] = e.nativeEvent.layout;
+                }}
+                style={[styles.tab, active && styles.tabActive]}
+                onPress={() => setTab(item.key)}
+                activeOpacity={0.8}
+              >
+                <Ionicons
+                  name={item.icon}
+                  size={14}
+                  color={active ? theme.accentGreen : theme.textMuted}
+                />
+                <Text style={[styles.tabText, active && styles.tabTextActive]}>{item.label}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </View>
+
+    </>
+  );
+  const chatEl = (
+    <>
+      {(wide || tab === 'chat') && (
+        <ChatTab
+          messages={feed}
+          loading={messagesLoading}
+          loadingOlder={loadingOlder}
+          onLoadOlder={loadOlderMessages}
+          onOpenCamera={openUploadPhotos}
+          fabVisible={!suggestion}
+          currentUserId={currentUserId}
+          suggestion={suggestion}
+          onDismissSuggestion={dismissSuggestion}
+          onAddSuggestionToTasks={() => openTaskSheet(suggestion)}
+          onRemindSuggestion={handleRemindFromSuggestion}
+          onSend={handleSend}
+          onSendAttachment={handleSendAttachment}
+          onDeleteMessage={handleDeleteMessage}
+          onTyping={handleTyping}
+          typingUsers={Object.values(typingUsers)}
+          onOpenExpense={openExpenseFromCard}
+          onOpenTask={openTaskFromCard}
+          onOpenReminders={openReminderFromCard}
+          onOpenStay={openStayFromCard}
+          onOpenAttraction={openAttractionFromCard}
+          onOpenMedia={openMediaFromCard}
+        />
+      )}
+
+    </>
+  );
+  const othersEl = (
+    <>
+      {shown === 'expenses' && (
+        <ExpensesTab
+          expenses={expenses}
+          totals={expenseTotals}
+          hasMore={expensesHasMore}
+          loadingMore={loadingMoreExpenses}
+          onLoadMore={loadMoreExpenses}
+          loading={loading}
+          currentUserId={currentUserId}
+          onOpenExpense={openExpense}
+          onSettle={settleDebt}
+          settling={recordingPayment}
+        />
+      )}
+
+      {shown === 'tasks' && (
+        <TasksTab
+          group={group}
+          tasks={tasks}
+          loading={loading}
+          currentUserId={currentUserId}
+          list={activeTaskList}
+          onListChange={setTaskList}
+          onToggle={handleToggleTask}
+          onOpenTask={openTaskDetail}
+          onClaim={handleClaimTask}
+          onMove={handleMoveTask}
+          onQuickAdd={handleQuickAddTask}
+        />
+      )}
+
+      {shown === 'reminders' && <AlarmsOffBanner />}
+      {shown === 'reminders' && (
+        <RemindersTab
+          reminders={reminders}
+          loading={loading}
+          onToggle={reminderActions.toggle}
+          onOpen={reminderActions.openEdit}
+        />
+      )}
+
+      {shown === 'itinerary' && !tripTabsHidden && (
+        <View style={styles.flex}>
+          {showAiNudge && (
+            <View style={styles.aiNudge}>
+              <View style={styles.aiNudgeBadge}>
+                <Ionicons name="sparkles" size={11} color="#04121C" />
+              </View>
+              <Text style={styles.aiNudgeText} numberOfLines={1}>
+                Let AI plan this trip
+              </Text>
+              <TouchableOpacity
+                style={styles.aiNudgeChip}
+                activeOpacity={0.85}
+                onPress={openAiPlanner}
+              >
+                <Text style={styles.aiNudgeChipText}>Plan</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={dismissAiNudge} hitSlop={styles.hitSlop}>
+                <Ionicons name="close" size={16} color={theme.textMuted} />
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {/* The working view stands in for the empty state only. `aiBusy`
+              covers the gap between "done" and the new days arriving, so "No
+              itinerary yet" can't flash in between. */}
+          {aiBusy && !itineraryDays.length && !loading ? (
+            <AiWorkingView title={aiRunningText(ai.job, ai.isMine)} />
+          ) : (
+            <ItineraryTab
+              key={itineraryKey}
+              days={itineraryDays}
+              loading={loading}
+              onAddDay={openDaySheet}
+              onEditDay={openEditDay}
+              onToggleDone={toggleActivityDone}
+            />
+          )}
+        </View>
+      )}
+
+      {shown === 'gallery' && (
+        <GalleryTab
+          photos={photos}
+          loading={loading}
+          currentUserId={currentUserId}
+          onAddPhoto={openUploadPhotos}
+          onFaceScan={openFaceScan}
+          onDeletePhotos={handleDeletePhotos}
+          focusId={focusIdFor('gallery')}
+          onFocusDone={clearFocus}
+        />
+      )}
+
+      {shown === 'attractions' && !tripTabsHidden && (
+        <AttractionsTab
+          header={
+            <>
+              <PlaceSearch
+                type="attraction"
+                search={attractionSearch}
+                suggestions={attractionSuggestions}
+                destination={destination}
+                addedPlaceIds={attractionPlaceIds}
+                isAdmin={isAdmin}
+                onAdd={openSuggestedAttraction}
+                onOpen={(item) => setPlaceDetail({ type: 'attraction', item })}
+                onSetDestination={() => setDestinationSheetOpen(true)}
+              />
+              {!attractionSearch.active && (
+                <PlaceSuggestions
+                  type="attraction"
+                  suggestions={attractionSuggestions}
+                  addedPlaceIds={attractionPlaceIds}
+                  isAdmin={isAdmin}
+                  onAdd={openSuggestedAttraction}
+                  onOpen={(item) => setPlaceDetail({ type: 'attraction', item })}
+                  onSetDestination={() => setDestinationSheetOpen(true)}
+                />
+              )}
+            </>
+          }
+          attractions={attractions}
+          loading={loading}
+          currentUserId={currentUserId}
+          onToggleSave={handleToggleSaveAttraction}
+          onDelete={handleDeleteAttraction}
+          focusId={focusIdFor('attractions')}
+          onFocusDone={clearFocus}
+        />
+      )}
+
+      {shown === 'stays' && (
+        <StaysTab
+          header={
+            isTrip ? (
+              <>
+                <PlaceSearch
+                  type="stay"
+                  search={staySearch}
+                  suggestions={staySuggestions}
+                  destination={destination}
+                  addedPlaceIds={stayPlaceIds}
+                  isAdmin={isAdmin}
+                  onAdd={openSuggestedStay}
+                  onOpen={(item) => setPlaceDetail({ type: 'stay', item })}
+                  onSetDestination={() => setDestinationSheetOpen(true)}
+                />
+                {!staySearch.active && (
+                  <PlaceSuggestions
+                    type="stay"
+                    suggestions={staySuggestions}
+                    addedPlaceIds={stayPlaceIds}
+                    isAdmin={isAdmin}
+                    onAdd={openSuggestedStay}
+                    onOpen={(item) => setPlaceDetail({ type: 'stay', item })}
+                    onSetDestination={() => setDestinationSheetOpen(true)}
+                  />
+                )}
+              </>
+            ) : null
+          }
+          stays={stays}
+          loading={loading}
+          organiserId={group?.admin ?? group?.createdBy?._id ?? group?.createdBy}
+          onToggleStatus={handleToggleStayStatus}
+          onDelete={handleDeleteStay}
+          onReview={setReviewingStay}
+          focusId={focusIdFor('stays')}
+          onFocusDone={clearFocus}
+        />
+      )}
+
+    </>
+  );
+  const fabEl = (
+    <>
+      {/* In the chat the button floats above the composer so it never covers
+          Send, and steps aside entirely while the keyboard is up. */}
+      {(fabTab !== 'chat' || !suggestion) && !(fabTab === 'chat' && keyboardVisible) ? (
+        <View
+          style={[
+            styles.fabWrap,
+            // Pinned, so the screen's padding does not move it: it clears the
+            // navigation bar itself.
+            {
+              bottom:
+                fabTab === 'chat'
+                  ? composerBottomPadding(insets) + COMPOSER_HEIGHT + 14
+                  : insets.bottom + spacing.xl,
+            },
+          ]}
+        >
+          {actionsOpen && fabActions.length > 1 && (
+            <View style={styles.actionMenu}>
+              {fabActions.map((item, index) => (
+                <TouchableOpacity
+                  key={item.key}
+                  style={[styles.actionItem, index > 0 && styles.actionItemBorder]}
+                  onPress={() => {
+                    setActionsOpen(false);
+                    item.onPress();
+                  }}
+                  activeOpacity={0.7}
+                >
+                  <View style={[styles.actionIcon, { backgroundColor: `${item.tint}26` }]}>
+                    <Ionicons name={item.icon} size={15} color={theme.ink(item.tint)} />
+                  </View>
+                  <Text style={styles.actionText}>{item.label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          )}
+
+          <TouchableOpacity ref={fabRef} style={styles.fab} activeOpacity={0.9} onPress={pressFab}>
+            <LinearGradient
+              colors={theme.gradient}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.fabInner}
+            >
+              <Ionicons name={actionsOpen ? 'close' : 'add'} size={26} color="#04121C" />
+            </LinearGradient>
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
+    </>
+  );
+
   return (
     // The chat composer pads itself down to the navigation bar. Every other
     // tab ends in a list and the floating button, so the screen stops above
     // the bar for them. Done as padding because the safe area does not pick
     // up its edges changing while the screen is open.
-    <DarkScreen edges={TOP_ONLY} style={tab !== 'chat' && { paddingBottom: insets.bottom }}>
+    <DarkScreen edges={TOP_ONLY} style={!wide && tab !== 'chat' && { paddingBottom: insets.bottom }}>
       <View style={styles.header}>
         <TouchableOpacity style={styles.headerIcon} onPress={navigation.goBack} activeOpacity={0.7}>
           <Ionicons name="chevron-back" size={20} color={theme.text} />
@@ -1467,284 +1924,33 @@ const GroupChatScreen = ({ route, navigation }) => {
         onDismiss={ai.dismiss}
       />
 
-      <View ref={stripFrameRef} style={styles.tabBar}>
-        <ScrollView
-          ref={stripRef}
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          onLayout={(e) => {
-            stripViewport.current = e.nativeEvent.layout.width;
-          }}
-        >
-          {tabs.map((item) => {
-            const active = tab === item.key;
-            return (
-              <TouchableOpacity
-                key={item.key}
-                ref={(node) => {
-                  chipRefs.current[item.key] = node;
-                }}
-                onLayout={(e) => {
-                  chipLayouts.current[item.key] = e.nativeEvent.layout;
-                }}
-                style={[styles.tab, active && styles.tabActive]}
-                onPress={() => setTab(item.key)}
-                activeOpacity={0.8}
-              >
-                <Ionicons
-                  name={item.icon}
-                  size={14}
-                  color={active ? theme.accentGreen : theme.textMuted}
-                />
-                <Text style={[styles.tabText, active && styles.tabTextActive]}>{item.label}</Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-      </View>
-
-      {tab === 'chat' && (
-        <ChatTab
-          messages={feed}
-          loading={messagesLoading}
-          loadingOlder={loadingOlder}
-          onLoadOlder={loadOlderMessages}
-          onOpenCamera={openUploadPhotos}
-          fabVisible={!suggestion}
-          currentUserId={currentUserId}
-          suggestion={suggestion}
-          onDismissSuggestion={dismissSuggestion}
-          onAddSuggestionToTasks={() => openTaskSheet(suggestion)}
-          onRemindSuggestion={handleRemindFromSuggestion}
-          onSend={handleSend}
-          onSendAttachment={handleSendAttachment}
-          onDeleteMessage={handleDeleteMessage}
-          onTyping={handleTyping}
-          typingUsers={Object.values(typingUsers)}
-          onOpenExpense={openExpenseFromCard}
-          onOpenTask={openTaskFromCard}
-          onOpenReminders={openReminderFromCard}
-          onOpenStay={openStayFromCard}
-          onOpenAttraction={openAttractionFromCard}
-          onOpenMedia={openMediaFromCard}
-        />
-      )}
-
-      {tab === 'expenses' && (
-        <ExpensesTab
-          expenses={expenses}
-          totals={expenseTotals}
-          hasMore={expensesHasMore}
-          loadingMore={loadingMoreExpenses}
-          onLoadMore={loadMoreExpenses}
-          loading={loading}
-          currentUserId={currentUserId}
-          onOpenExpense={openExpense}
-          onSettle={settleDebt}
-          settling={recordingPayment}
-        />
-      )}
-
-      {tab === 'tasks' && (
-        <TasksTab tasks={tasks} loading={loading} onToggle={handleToggleTask} onOpenTask={openTaskDetail} />
-      )}
-
-      {tab === 'reminders' && (
-        <RemindersTab
-          reminders={reminders}
-          loading={loading}
-          onToggle={reminderActions.toggle}
-          onOpen={reminderActions.openEdit}
-        />
-      )}
-
-      {tab === 'itinerary' && !tripTabsHidden && (
-        <View style={styles.flex}>
-          {showAiNudge && (
-            <View style={styles.aiNudge}>
-              <View style={styles.aiNudgeBadge}>
-                <Ionicons name="sparkles" size={11} color="#04121C" />
-              </View>
-              <Text style={styles.aiNudgeText} numberOfLines={1}>
-                Let AI plan this trip
-              </Text>
-              <TouchableOpacity
-                style={styles.aiNudgeChip}
-                activeOpacity={0.85}
-                onPress={openAiPlanner}
-              >
-                <Text style={styles.aiNudgeChipText}>Plan</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={dismissAiNudge} hitSlop={styles.hitSlop}>
-                <Ionicons name="close" size={16} color={theme.textMuted} />
-              </TouchableOpacity>
-            </View>
-          )}
-
-          {/* The working view stands in for the empty state only. `aiBusy`
-              covers the gap between "done" and the new days arriving, so "No
-              itinerary yet" can't flash in between. */}
-          {aiBusy && !itineraryDays.length && !loading ? (
-            <AiWorkingView title={aiRunningText(ai.job, ai.isMine)} />
-          ) : (
-            <ItineraryTab
-              key={itineraryKey}
-              days={itineraryDays}
-              loading={loading}
-              onAddDay={openDaySheet}
-              onEditDay={openEditDay}
-              onToggleDone={toggleActivityDone}
-            />
-          )}
+      {wide ? (
+        <View style={styles.split}>
+          <View style={[styles.sidePane, { paddingBottom: insets.bottom }]}>
+{tabBarEl}
+{othersEl}
+{fabEl}
+          </View>
+          <View style={styles.paneDivider} />
+          <View style={styles.chatPane}>
+{chatEl}
+          </View>
         </View>
+      ) : (
+        <>
+{tabBarEl}
+{chatEl}
+{othersEl}
+{fabEl}
+        </>
       )}
-
-      {tab === 'gallery' && (
-        <GalleryTab
-          photos={photos}
-          loading={loading}
-          currentUserId={currentUserId}
-          onAddPhoto={openUploadPhotos}
-          onFaceScan={openFaceScan}
-          onDeletePhotos={handleDeletePhotos}
-          focusId={focusIdFor('gallery')}
-          onFocusDone={clearFocus}
-        />
-      )}
-
-      {tab === 'attractions' && !tripTabsHidden && (
-        <AttractionsTab
-          header={
-            <>
-              <PlaceSearch
-                type="attraction"
-                search={attractionSearch}
-                suggestions={attractionSuggestions}
-                destination={destination}
-                addedPlaceIds={attractionPlaceIds}
-                isAdmin={isAdmin}
-                onAdd={openSuggestedAttraction}
-                onOpen={(item) => setPlaceDetail({ type: 'attraction', item })}
-                onSetDestination={() => setDestinationSheetOpen(true)}
-              />
-              {!attractionSearch.active && (
-                <PlaceSuggestions
-                  type="attraction"
-                  suggestions={attractionSuggestions}
-                  addedPlaceIds={attractionPlaceIds}
-                  isAdmin={isAdmin}
-                  onAdd={openSuggestedAttraction}
-                  onOpen={(item) => setPlaceDetail({ type: 'attraction', item })}
-                  onSetDestination={() => setDestinationSheetOpen(true)}
-                />
-              )}
-            </>
-          }
-          attractions={attractions}
-          loading={loading}
-          currentUserId={currentUserId}
-          onToggleSave={handleToggleSaveAttraction}
-          onDelete={handleDeleteAttraction}
-          focusId={focusIdFor('attractions')}
-          onFocusDone={clearFocus}
-        />
-      )}
-
-      {tab === 'stays' && (
-        <StaysTab
-          header={
-            isTrip ? (
-              <>
-                <PlaceSearch
-                  type="stay"
-                  search={staySearch}
-                  suggestions={staySuggestions}
-                  destination={destination}
-                  addedPlaceIds={stayPlaceIds}
-                  isAdmin={isAdmin}
-                  onAdd={openSuggestedStay}
-                  onOpen={(item) => setPlaceDetail({ type: 'stay', item })}
-                  onSetDestination={() => setDestinationSheetOpen(true)}
-                />
-                {!staySearch.active && (
-                  <PlaceSuggestions
-                    type="stay"
-                    suggestions={staySuggestions}
-                    addedPlaceIds={stayPlaceIds}
-                    isAdmin={isAdmin}
-                    onAdd={openSuggestedStay}
-                    onOpen={(item) => setPlaceDetail({ type: 'stay', item })}
-                    onSetDestination={() => setDestinationSheetOpen(true)}
-                  />
-                )}
-              </>
-            ) : null
-          }
-          stays={stays}
-          loading={loading}
-          organiserId={group?.admin ?? group?.createdBy?._id ?? group?.createdBy}
-          onToggleStatus={handleToggleStayStatus}
-          onDelete={handleDeleteStay}
-          onReview={setReviewingStay}
-          focusId={focusIdFor('stays')}
-          onFocusDone={clearFocus}
-        />
-      )}
-
-      {/* In the chat the button floats above the composer so it never covers
-          Send, and steps aside entirely while the keyboard is up. */}
-      {(tab !== 'chat' || !suggestion) && !(tab === 'chat' && keyboardVisible) ? (
-        <View
-          style={[
-            styles.fabWrap,
-            // Pinned, so the screen's padding does not move it: it clears the
-            // navigation bar itself.
-            {
-              bottom:
-                tab === 'chat'
-                  ? composerBottomPadding(insets) + COMPOSER_HEIGHT + 14
-                  : insets.bottom + spacing.xl,
-            },
-          ]}
-        >
-          {actionsOpen && fabActions.length > 1 && (
-            <View style={styles.actionMenu}>
-              {fabActions.map((item, index) => (
-                <TouchableOpacity
-                  key={item.key}
-                  style={[styles.actionItem, index > 0 && styles.actionItemBorder]}
-                  onPress={() => {
-                    setActionsOpen(false);
-                    item.onPress();
-                  }}
-                  activeOpacity={0.7}
-                >
-                  <View style={[styles.actionIcon, { backgroundColor: `${item.tint}26` }]}>
-                    <Ionicons name={item.icon} size={15} color={theme.ink(item.tint)} />
-                  </View>
-                  <Text style={styles.actionText}>{item.label}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          )}
-
-          <TouchableOpacity ref={fabRef} style={styles.fab} activeOpacity={0.9} onPress={pressFab}>
-            <LinearGradient
-              colors={theme.gradient}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.fabInner}
-            >
-              <Ionicons name={actionsOpen ? 'close' : 'add'} size={26} color="#04121C" />
-            </LinearGradient>
-          </TouchableOpacity>
-        </View>
-      ) : null}
 
       <NewTaskSheet
         visible={taskSheetOpen}
         members={group?.members ?? []}
         suggestion={sheetSeed}
+        lists={taskTabs}
+        list={activeTaskList}
         onClose={() => setTaskSheetOpen(false)}
         onSubmit={handleCreateTask}
       />
@@ -1904,6 +2110,10 @@ const makeStyles = (theme) => StyleSheet.create({
   },
   aiNudgeChipText: { color: '#04121C', fontSize: 13, fontWeight: '700' },
 
+  split: { flex: 1, flexDirection: 'row' },
+  chatPane: { flex: 1 },
+  paneDivider: { width: 1, backgroundColor: theme.border },
+  sidePane: { flex: 1 },
   fabWrap: { position: 'absolute', right: spacing.lg, bottom: spacing.xl, alignItems: 'flex-end' },
   // Light popup card, per the "+" menu mockup.
   actionMenu: {

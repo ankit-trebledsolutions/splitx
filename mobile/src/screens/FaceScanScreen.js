@@ -220,7 +220,7 @@ const FaceScanScreen = ({ route, navigation }) => {
       AppAlert.alert('Saved to your phone', 'The photo is in your phone’s gallery now.');
     } catch (err) {
       if (err instanceof SavePermissionError) {
-        AppAlert.alert('Allow photo access', 'Splix needs permission to add photos to your gallery.');
+        AppAlert.alert('Allow photo access', 'Daizo needs permission to add photos to your gallery.');
       } else {
         AppAlert.alert('Could not save photo', err.message);
       }

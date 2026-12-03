@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, ActivityIndicator, StyleSheet, Platform } from 'react-native';
+import { GOOGLE_SIGNIN_READY_IOS, COMING_SOON_TITLE, GOOGLE_COMING_SOON, APPLE_COMING_SOON } from '../config/google';
 import { useAuth } from '../context/AuthContext';
 import AuthLayout from '../components/AuthLayout';
 import InviteNotice from '../components/InviteNotice';
@@ -71,6 +72,10 @@ const RegisterScreen = ({ navigation }) => {
   // Signing up with Google creates the account on the backend and logs in —
   // no form to fill, Google already verified the name and email.
   const handleGoogle = async () => {
+    if (Platform.OS === 'ios' && !GOOGLE_SIGNIN_READY_IOS) {
+      AppAlert.alert(COMING_SOON_TITLE, GOOGLE_COMING_SOON);
+      return;
+    }
     setGoogleLoading(true);
     try {
       await loginWithGoogle();

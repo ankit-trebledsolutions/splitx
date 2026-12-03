@@ -27,11 +27,13 @@ const destinationFields = ({ destination, location } = {}) => {
   return { destination: null, location: String(location ?? '').trim() };
 };
 
-const createGroup = async (userId, { name, description, groupType, totalDays, startDate, location, destination }) => {
+const createGroup = async (userId, { name, description, groupType, totalDays, startDate, location, destination, lists }) => {
   const group = await Group.create({
     name,
     description,
     groupType,
+    // Left out, the model gives the one plain list.
+    ...(lists?.length ? { lists } : {}),
     totalDays: groupType === 'trip' ? totalDays : null,
     startDate: groupType === 'trip' ? startDate : null,
     ...(groupType === 'trip' ? destinationFields({ destination, location }) : { destination: null, location: '' }),
@@ -140,6 +142,52 @@ const joinGroupByCode = async (userId, inviteCode) => {
     body: `${joiner?.name ?? 'Someone'} has joined your "${group.name}" group.`,
   });
 
+  return group;
+};
+
+/**
+ * Puts someone in a group without a code: a member added them
+ * (`addedBy`, who is then named in their push), or they took up an invite
+ * that was waiting for them. Resolves to the group. 409 when they are in it.
+ */
+const addMemberToGroup = async (groupId, userId, { addedBy = null } = {}) => {
+  // $addToSet with the "not in it yet" filter: two taps cannot add them twice.
+  const group = await Group.findOneAndUpdate(
+    { _id: groupId, members: { $ne: userId } },
+    { $addToSet: { members: userId } },
+    { new: true }
+  );
+  if (!group) {
+    if (await Group.exists({ _id: groupId })) throw ApiError.conflict('They are already a member of this group');
+    throw ApiError.notFound('Group not found');
+  }
+  await group.populate('members', MEMBER_FIELDS);
+  // The group's reminders now ring for them too.
+  reminderSync.refresh([userId]);
+
+  const joiner = group.members.find((m) => m._id.equals(userId));
+  const name = joiner?.name ?? 'Someone';
+  if (addedBy) {
+    await notificationService.notifyUser({
+      userId,
+      type: 'member',
+      title: `You were added to "${group.name}"`,
+      body: `${addedBy.name ?? 'A member'} added you to the group. Tap to open it.`,
+      groupId: group._id,
+    });
+  }
+  // Everyone else, apart from the person who did the adding.
+  await notificationService.notifyGroup({
+    groupId: group._id,
+    actorId: addedBy?._id ?? userId,
+    type: 'member',
+    title: 'Friend Joined the Group',
+    body: addedBy
+      ? `${addedBy.name ?? 'A member'} added ${name} to your "${group.name}" group.`
+      : `${name} has joined your "${group.name}" group.`,
+    exceptIds: addedBy ? [userId] : [],
+  });
+  require('../realtime/socket').emitToGroup(String(group._id), 'group:changed', { groupId: String(group._id) });
   return group;
 };
 
@@ -286,6 +334,24 @@ const setDestination = async (groupId, userId, body) => {
 };
 
 /**
+ * Changes which lists the group's Tasks tab shows, and in what order. Admin
+ * only, like the other things that change a group for everyone. Tasks keep
+ * the list they were put in: taking a list off the tabs hides nothing for
+ * good, adding it back shows them again.
+ */
+const updateGroup = async (groupId, userId, { lists }) => {
+  const group = await getGroupForMember(groupId, userId);
+  if (!sameId(group.adminId, userId)) {
+    throw new ApiError(403, 'Only the group admin can change the lists.', { code: 'LISTS_FORBIDDEN' });
+  }
+  if (lists !== undefined) group.lists = lists;
+  // Not activity in the group: it must not jump to the top of the list.
+  await group.save({ timestamps: false });
+  require('../realtime/socket').emitToGroup(String(group._id), 'group:changed', { groupId: String(group._id) });
+  return group;
+};
+
+/**
  * The people behind some user ids, as MEMBER_FIELDS documents: the group's
  * members as already loaded, plus one lookup for anyone who has since left.
  */
@@ -424,7 +490,7 @@ const recordPayment = async (groupId, userId, { from, to, amount }) => {
   await Payment.create({ group: group._id, from: payer._id, to: receiver._id, amount: value, createdBy: userId });
   await balanceService.reconcile(group._id);
 
-  const text = `${payer.name} paid ${receiver.name} $${value.toFixed(2)}`;
+  const text = `${payer.name} paid ${receiver.name} ₹${value.toFixed(2)}`;
   await postSystem(groupId, text);
   const other = sameId(payer._id, userId) ? receiver : payer;
   await notificationService.notifyUser({
@@ -544,10 +610,12 @@ module.exports = {
   assertTripGroup,
   previewInvite,
   joinGroupByCode,
+  addMemberToGroup,
   leaveGroup,
   removeMember,
   setMuted,
   setDestination,
+  updateGroup,
   destinationFields,
   getBalances,
   balanceSheet,

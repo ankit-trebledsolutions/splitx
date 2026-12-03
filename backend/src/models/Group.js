@@ -14,15 +14,24 @@ const destinationSchema = new mongoose.Schema(
   { _id: false }
 );
 
+// 'other' is what the app calls "Start blank".
+const GROUP_TYPES = ['trip', 'home', 'work', 'event', 'family', 'couple', 'study', 'habits', 'other'];
+const DEFAULT_LISTS = ['todo'];
+
 const groupSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true, maxlength: 80 },
     description: { type: String, trim: true, maxlength: 300, default: '' },
     groupType: {
       type: String,
-      enum: ['trip', 'home', 'couple', 'event', 'other'],
+      enum: GROUP_TYPES,
       default: 'trip',
     },
+    // The lists this group's Tasks tab shows as tabs, in order ("grocery",
+    // "chore", "bill"...). Free text on purpose: a new kind of list needs a
+    // new app, not a new server. Groups made before lists existed have none
+    // saved and read as one plain list.
+    lists: { type: [String], default: () => [...DEFAULT_LISTS] },
     // Only meaningful for trip groups; null for everything else.
     totalDays: { type: Number, min: 1, max: 365, default: null },
     startDate: { type: Date, default: null },
@@ -57,6 +66,7 @@ groupSchema.virtual('adminId').get(function adminId() {
 groupSchema.set('toJSON', {
   transform(_doc, ret) {
     ret.admin = ret.admin ?? ret.createdBy;
+    if (!ret.lists?.length) ret.lists = [...DEFAULT_LISTS];
     return ret;
   },
 });
@@ -70,3 +80,5 @@ groupSchema.pre('validate', function ensureInviteCode(next) {
 });
 
 module.exports = mongoose.model('Group', groupSchema);
+module.exports.GROUP_TYPES = GROUP_TYPES;
+module.exports.DEFAULT_LISTS = DEFAULT_LISTS;

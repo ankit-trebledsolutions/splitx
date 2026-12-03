@@ -14,11 +14,13 @@ import DarkScreen, { TOP_ONLY } from '../components/DarkScreen';
 import NetBalanceBg from '../assets/net-balance-bg.svg';
 import { fetchNotifications } from '../api/notifications.api';
 import { fetchGroups } from '../api/groups.api';
+import PasteInviteCard from '../components/PasteInviteCard';
 import Avatar from '../components/Avatar';
 import SectionHeader from '../components/SectionHeader';
 import { useAuth } from '../context/AuthContext';
 import { profileDefaults } from '../data/profile';
 import { fetchHome } from '../api/home.api';
+import { fetchMyDay } from '../api/tasks.api';
 import { quickActions } from '../data/dashboard';
 import { compactCredits, creditsLabel } from '../data/wallet';
 import useWallet from '../hooks/useWallet';
@@ -35,6 +37,26 @@ const EMPTY_HOME = {
   upcomingTrips: [],
   tasks: [],
   recentExpenses: [],
+};
+
+// Shown in place of an empty Home section: an icon, a line on what goes
+// there, and the one tap that fills it.
+const EmptyCard = ({ icon, tint, title, body, action, onPress }) => {
+  const styles = useStyles(makeStyles);
+  return (
+    <TouchableOpacity style={styles.emptyCard} activeOpacity={0.85} onPress={onPress}>
+      <View style={[styles.emptyIcon, { backgroundColor: `${tint}1F` }]}>
+        <Ionicons name={icon} size={22} color={tint} />
+      </View>
+      <View style={styles.emptyText}>
+        <Text style={styles.emptyTitle}>{title}</Text>
+        <Text style={styles.emptyBody}>{body}</Text>
+      </View>
+      <View style={[styles.emptyAction, { borderColor: `${tint}66` }]}>
+        <Text style={[styles.emptyActionText, { color: tint }]}>{action}</Text>
+      </View>
+    </TouchableOpacity>
+  );
 };
 
 const PRIORITY_COLOR = { high: '#F87171', med: '#F59E0B', low: '#17E695' };
@@ -97,7 +119,7 @@ const HomeScreen = ({ navigation }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const { user } = useAuth();
-  const name = user?.name || profileDefaults.name;
+  const name = user?.name || user?.email?.split('@')[0] || profileDefaults.name;
   const [hasUnread, setHasUnread] = useState(false);
   const [home, setHome] = useState(EMPTY_HOME);
   const [loaded, setLoaded] = useState(false);
@@ -107,7 +129,19 @@ const HomeScreen = ({ navigation }) => {
   // Nothing is drawn until they are known (offline, or a server without wallets).
   const { wallet } = useWallet();
 
+  // null until known; true only for someone in no group yet (shows "Paste invite").
+  const [noGroups, setNoGroups] = useState(null);
+
+  // Open tasks due today or overdue, for the My Day card. Null until known.
+  const [dueToday, setDueToday] = useState(null);
+
   const loadHome = useCallback(async () => {
+    fetchMyDay()
+      .then((result) => setDueToday((result?.tasks ?? []).filter((task) => task.status !== 'done').length))
+      .catch(() => {});
+    fetchGroups()
+      .then((groups) => setNoGroups(groups.length === 0))
+      .catch(() => {});
     try {
       setHome(await fetchHome());
       setLoaded(true);
@@ -198,7 +232,14 @@ const HomeScreen = ({ navigation }) => {
       >
         <View style={styles.upperBg}>
           <View style={styles.topRow}>
-          <Avatar name={name} size={44} />
+          <TouchableOpacity
+            onPress={() => navigation.navigate('Profile')}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel="Open your profile"
+          >
+            <Avatar name={name} size={44} />
+          </TouchableOpacity>
           <View style={styles.topText}>
             <Text style={styles.greeting} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
               {greeting()} 👋
@@ -278,6 +319,34 @@ const HomeScreen = ({ navigation }) => {
           </View>
         </View>
 
+        <TouchableOpacity
+          style={styles.myDayCard}
+          activeOpacity={0.85}
+          onPress={() => navigation.navigate('Tasks')}
+          accessibilityRole="button"
+          accessibilityLabel="My Day"
+        >
+          <View style={styles.myDayIcon}>
+            <Ionicons name="sunny-outline" size={20} color={theme.accentGreen} />
+          </View>
+          <View style={styles.myDayBody}>
+            <Text style={styles.myDayTitle}>My Day</Text>
+            <Text style={styles.myDayText} numberOfLines={1}>
+              {dueToday === null
+                ? 'Your tasks from every group'
+                : dueToday
+                  ? `${dueToday} task${dueToday === 1 ? '' : 's'} to do today`
+                  : 'Nothing due today'}
+            </Text>
+          </View>
+          {dueToday ? (
+            <View style={styles.myDayCount}>
+              <Text style={styles.myDayCountText}>{dueToday}</Text>
+            </View>
+          ) : null}
+          <Ionicons name="chevron-forward" size={16} color={theme.textMuted} />
+        </TouchableOpacity>
+
         <SectionHeader title="Quick Actions" style={styles.sectionSpacing} />
         <View style={styles.actionRow}>
           {quickActions.map((action) => (
@@ -320,6 +389,7 @@ const HomeScreen = ({ navigation }) => {
         </View>
 
         <View style={styles.lowerBg}>
+          {noGroups ? <PasteInviteCard style={styles.pasteInvite} /> : null}
           <SectionHeader
           title="Upcoming Trips"
           actionLabel="Plan new"
@@ -328,8 +398,9 @@ const HomeScreen = ({ navigation }) => {
           style={styles.sectionSpacing}
         />
         {loaded && !upcomingTrips.length ? (
-          <Text style={styles.empty}>No upcoming trips yet. Plan one to see it here.</Text>
+          <EmptyCard icon="airplane-outline" tint={theme.accentBlue} title="No trips planned yet" body="Plan a trip with your group and it shows up here." action="Plan a trip" onPress={() => navigation.navigate('CreateGroup')} />
         ) : null}
+        {upcomingTrips.length > 0 && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hList}>
           {upcomingTrips.map((trip) => (
             <TouchableOpacity
@@ -356,13 +427,15 @@ const HomeScreen = ({ navigation }) => {
             </TouchableOpacity>
           ))}
         </ScrollView>
+        )}
 
         <SectionHeader
           title="Tasks Overview"
           actionLabel="See All"
-          onActionPress={() => navigation.navigate('Trips')}
+          onActionPress={() => navigation.navigate('Tasks')}
           style={styles.sectionSpacing}
         />
+        {tasks.length > 0 && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hList}>
           {tasks.map((task) => {
             const tagColor = GROUP_TYPE_COLOR[task.group?.groupType] ?? GROUP_TYPE_COLOR.other;
@@ -396,8 +469,9 @@ const HomeScreen = ({ navigation }) => {
             );
           })}
         </ScrollView>
+        )}
         {loaded && !tasks.length ? (
-          <Text style={styles.empty}>No tasks yet. New tasks from your groups show up here.</Text>
+          <EmptyCard icon="checkbox-outline" tint="#F59E0B" title="No tasks yet" body="Groceries, rent, packing lists: add tasks in any group." action="Open groups" onPress={() => navigation.navigate('Groups')} />
         ) : null}
 
         <SectionHeader
@@ -408,7 +482,7 @@ const HomeScreen = ({ navigation }) => {
           style={styles.sectionSpacing}
         />
         {loaded && !recentExpenses.length ? (
-          <Text style={styles.empty}>No expenses yet.</Text>
+          <EmptyCard icon="receipt-outline" tint={theme.accentGreen} title="No expenses yet" body="Add a bill in a group and Daizo splits it for you." action="Open groups" onPress={() => navigation.navigate('Groups')} />
         ) : null}
         {recentExpenses.map((expense) => (
           <TouchableOpacity
@@ -448,6 +522,40 @@ const HomeScreen = ({ navigation }) => {
 };
 
 const makeStyles = (theme) => StyleSheet.create({
+  myDayCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    marginHorizontal: spacing.md,
+    marginTop: spacing.md,
+    padding: spacing.md,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: theme.border,
+    backgroundColor: theme.surface,
+  },
+  myDayIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: `${theme.accentGreen}1F`,
+  },
+  myDayBody: { flex: 1 },
+  myDayTitle: { color: theme.text, fontSize: 15, fontWeight: '800' },
+  myDayText: { color: theme.textMuted, fontSize: 12, marginTop: 2 },
+  myDayCount: {
+    minWidth: 26,
+    height: 26,
+    borderRadius: 13,
+    paddingHorizontal: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: theme.accentFill,
+  },
+  myDayCountText: { color: '#04121C', fontSize: 13, fontWeight: '800' },
+  pasteInvite: { marginHorizontal: spacing.lg, marginTop: spacing.lg },
   content: { paddingBottom: spacing.xl },
   upperBg: {flex: 1, backgroundColor: theme.card, paddingHorizontal: spacing.lg, paddingBottom: spacing.lg},
   lowerBg: {flex: 1, paddingHorizontal: spacing.lg},
@@ -593,6 +701,22 @@ const makeStyles = (theme) => StyleSheet.create({
     padding: spacing.md,
   },
   empty: { color: theme.textMuted, fontSize: 12, marginBottom: spacing.sm },
+  emptyCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: theme.card,
+    borderColor: theme.border,
+    borderWidth: 1,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    marginBottom: spacing.sm,
+  },
+  emptyIcon: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  emptyText: { flex: 1, marginHorizontal: spacing.md },
+  emptyTitle: { color: theme.text, fontSize: 14, fontWeight: '700' },
+  emptyBody: { color: theme.textMuted, fontSize: 12, marginTop: 2, lineHeight: 16 },
+  emptyAction: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6 },
+  emptyActionText: { fontSize: 12, fontWeight: '700' },
   flag: { fontSize: 20 },
   tripName: { color: theme.text, fontSize: 15, fontWeight: '700', marginTop: spacing.sm },
   tripDates: { color: theme.textMuted, fontSize: 12, marginTop: 2 },

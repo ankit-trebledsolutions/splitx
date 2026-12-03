@@ -19,7 +19,7 @@ import { radius, spacing, useStyles, useTheme } from '../theme';
 import AppAlert from '../components/AppAlert';
 
 // The address Splix's own emails name as the one to write to.
-const SUPPORT_EMAIL = 'support@splix.app';
+const SUPPORT_EMAIL = 'support@daizo.app';
 
 // Filled teal glyphs, matching the Profile settings icons. The first two are
 // screens in the app; the last opens the phone's mail app.

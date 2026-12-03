@@ -119,12 +119,12 @@ const formWith = (bytes, type, name = 'logo.png') => {
 
 // --- What the app reads -------------------------------------------------------
 
-test('with nothing ever saved, the app is Splix with its own logo', async (t) => {
+test('with nothing ever saved, the app is Daizo with its own logo', async (t) => {
   await serve(t, {}, async (call, { origin }) => {
     const res = await call('GET', PUBLIC);
     assert.equal(res.status, 200);
     assert.deepEqual(res.body.data.branding, {
-      appName: 'Splix',
+      appName: 'Daizo',
       logoUrl: null,
       updatedAt: null,
       // Where invite links point: this server, under /join.
@@ -169,13 +169,13 @@ test('an owner reads the settings, with the starting values when nothing was sav
   await serve(t, { as: admin(ROLES.SUPER_ADMIN) }, async (call) => {
     const res = await call('GET', ADMIN_PATH);
     assert.equal(res.status, 200);
-    assert.deepEqual(res.body.data.settings, { appName: 'Splix', logoUrl: null, updatedAt: null });
+    assert.deepEqual(res.body.data.settings, { appName: 'Daizo', logoUrl: null, updatedAt: null });
   });
 });
 
 test('an owner renames the app, and the app sees the new name at once', async (t) => {
   await serve(t, { as: admin(ROLES.SUPER_ADMIN) }, async (call, { writes }) => {
-    assert.equal((await call('GET', PUBLIC)).body.data.branding.appName, 'Splix');
+    assert.equal((await call('GET', PUBLIC)).body.data.branding.appName, 'Daizo');
     const res = await call('PUT', ADMIN_PATH, { appName: '  TripMate  ' });
     assert.equal(res.status, 200);
     assert.equal(res.body.data.settings.appName, 'TripMate');

@@ -1,32 +1,48 @@
 import React, { useMemo } from 'react';
-import { View, Text, SectionList, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import MemberAvatars from '../../components/MemberAvatars';
-import StatTile from '../../components/StatTile';
+import GroceryList from './tasks/GroceryList';
+import PackingList from './tasks/PackingList';
+import WorkBoard from './tasks/WorkBoard';
+import PlainList from './tasks/PlainList';
+import { listLayout, listMeta, listOf, tabsFor, tripCountdown } from '../../utils/taskLists';
 import { radius, spacing, useStyles, useTheme } from '../../theme';
-import { formatDateTime, isToday } from '../../utils/format';
 
-const PRIORITY_COLOR = { high: '#F87171', med: '#F5B342', low: '#17E695' };
+const EMPTY_TEXT = {
+  repair: 'Leaking tap? Add it here.',
+  on_trip: 'Nothing here yet. Add what you want to do once you are there.',
+  bill: 'No bills yet. Tap + to add rent, electricity or Wi-Fi.',
+  chore: 'No chores yet. Tap + to add the first one.',
+  todo: 'No tasks yet — mention something like “don\'t forget to book tickets” in chat and Daizo will offer to add it.',
+};
 
-const TasksTab = ({ tasks, loading, onToggle, onOpenTask }) => {
+/**
+ * A group's Tasks tab. The group's lists are tabs along the top (none when it
+ * has just one), and each list is drawn the way that suits it: a shopping
+ * list, a packing list, a board, or the plain Today / Upcoming / Completed.
+ *
+ *   list / onListChange   which tab is showing; the parent owns it so the +
+ *                         button adds to the list on screen
+ */
+const TasksTab = ({
+  group,
+  tasks,
+  loading,
+  currentUserId,
+  list,
+  onListChange,
+  onToggle,
+  onOpenTask,
+  onClaim,
+  onMove,
+  onQuickAdd,
+}) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
-  const { sections, stats } = useMemo(() => {
-    const open = tasks.filter((t) => t.status === 'open');
-    const done = tasks.filter((t) => t.status === 'done');
-    const today = open.filter((t) => isToday(t.dueAt));
-    const upcoming = open.filter((t) => !isToday(t.dueAt));
-
-    const built = [];
-    if (today.length) built.push({ title: 'Today', accent: '#F5B342', data: today });
-    if (upcoming.length) built.push({ title: 'Upcoming', accent: theme.accentBlue, data: upcoming });
-    if (done.length) built.push({ title: 'Completed', accent: theme.accentGreen, data: done });
-
-    return {
-      sections: built,
-      stats: { open: open.length, today: today.length, done: done.length },
-    };
-  }, [tasks]);
+  const tabs = useMemo(() => tabsFor(group, tasks), [group, tasks]);
+  const active = tabs.includes(list) ? list : tabs[0];
+  const shown = useMemo(() => tasks.filter((task) => listOf(task) === active), [tasks, active]);
+  const countdown = group?.groupType === 'trip' ? tripCountdown(group.startDate, group.totalDays) : null;
 
   if (loading) {
     return (
@@ -36,142 +52,97 @@ const TasksTab = ({ tasks, loading, onToggle, onOpenTask }) => {
     );
   }
 
-  const renderTask = ({ item }) => {
-    const isDone = item.status === 'done';
-    return (
-      <TouchableOpacity
-        style={styles.card}
-        activeOpacity={0.85}
-        onPress={() => onOpenTask?.(item)}
-      >
-        <TouchableOpacity
-          style={[styles.checkbox, isDone && styles.checkboxDone]}
-          onPress={() => onToggle?.(item)}
-          hitSlop={styles.hitSlop}
-          activeOpacity={0.7}
-        >
-          {isDone && <Ionicons name="checkmark" size={13} color="#04241A" />}
-        </TouchableOpacity>
-
-        <View style={styles.cardBody}>
-          <Text style={[styles.title, isDone && styles.titleDone]} numberOfLines={1}>
-            {item.title}
-          </Text>
-          <Text style={styles.meta}>
-            {item.dueAt ? `Due ${formatDateTime(item.dueAt)}` : 'No due date'}
-          </Text>
-          {item.source?.text ? (
-            <Text style={styles.source} numberOfLines={1}>
-              From chat: “{item.source.text}”
-            </Text>
-          ) : null}
-        </View>
-
-        <View style={styles.cardRight}>
-          <View
-            style={[styles.priorityDot, { backgroundColor: PRIORITY_COLOR[item.priority] ?? '#F5B342' }]}
-          />
-          {item.assignees?.length ? (
-            <MemberAvatars users={item.assignees} size={20} max={3} />
-          ) : null}
-        </View>
-      </TouchableOpacity>
-    );
-  };
+  const layout = listLayout(active);
+  const shared = { tasks: shown, currentUserId, onToggle, onOpenTask };
 
   return (
-    <SectionList
-      sections={sections}
-      keyExtractor={(item) => item._id}
-      renderItem={renderTask}
-      stickySectionHeadersEnabled={false}
-      contentContainerStyle={styles.list}
-      showsVerticalScrollIndicator={false}
-      ListHeaderComponent={
-        <View style={styles.statRow}>
-          <StatTile value={stats.open} label="Open" color={theme.accentBlue} />
-          <StatTile value={stats.today} label="Today" color="#F5B342" />
-          <StatTile value={stats.done} label="Done" color={theme.accentGreen} />
+    <View style={styles.fill}>
+      {countdown ? (
+        <View style={styles.countdown}>
+          <Ionicons name="airplane" size={16} color={theme.accentGreen} />
+          <Text style={styles.countdownText}>{countdown}</Text>
         </View>
-      }
-      renderSectionHeader={({ section }) => (
-        <View style={styles.sectionHeader}>
-          <View style={[styles.sectionDot, { backgroundColor: section.accent }]} />
-          <Text style={styles.sectionTitle}>{section.title.toUpperCase()}</Text>
-          <View style={styles.sectionCount}>
-            <Text style={styles.sectionCountText}>{section.data.length}</Text>
-          </View>
+      ) : null}
+
+      {tabs.length > 1 ? (
+        <View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
+            {tabs.map((key) => {
+              const meta = listMeta(key);
+              const on = key === active;
+              const open = tasks.filter((task) => listOf(task) === key && task.status !== 'done').length;
+              return (
+                <TouchableOpacity
+                  key={key}
+                  style={[styles.tab, on && styles.tabOn]}
+                  activeOpacity={0.8}
+                  onPress={() => onListChange?.(key)}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: on }}
+                  accessibilityLabel={`${meta.label}, ${open} open`}
+                >
+                  <Ionicons name={meta.icon} size={15} color={on ? '#04121C' : theme.textMuted} />
+                  <Text style={[styles.tabText, on && styles.tabTextOn]}>{meta.label}</Text>
+                  {open ? (
+                    <View style={[styles.tabCount, on && styles.tabCountOn]}>
+                      <Text style={[styles.tabCountText, on && styles.tabTextOn]}>{open}</Text>
+                    </View>
+                  ) : null}
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
         </View>
-      )}
-      ListEmptyComponent={
-        <Text style={styles.empty}>
-          No tasks yet — mention something like “don&apos;t forget to book tickets” in chat and
-          Splix will offer to add it.
-        </Text>
-      }
-    />
+      ) : null}
+
+      <View style={styles.fill}>
+        {layout === 'grocery' ? <GroceryList {...shared} onQuickAdd={onQuickAdd} /> : null}
+        {layout === 'packing' ? <PackingList {...shared} onClaim={onClaim} /> : null}
+        {layout === 'board' ? <WorkBoard {...shared} onMove={onMove} /> : null}
+        {layout === 'plain' ? (
+          <PlainList {...shared} emptyText={EMPTY_TEXT[active] ?? 'Nothing here yet. Tap + to add the first one.'} />
+        ) : null}
+      </View>
+    </View>
   );
 };
 
-const makeStyles = (theme) => StyleSheet.create({
-  loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  hitSlop: { top: 10, bottom: 10, left: 10, right: 10 },
-  list: { paddingHorizontal: spacing.md, paddingBottom: 100 },
-  statRow: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
-  empty: {
-    color: theme.textMuted,
-    fontSize: 13,
-    lineHeight: 20,
-    textAlign: 'center',
-    marginTop: spacing.xl,
-    paddingHorizontal: spacing.md,
-  },
-
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: spacing.lg,
-    marginBottom: spacing.sm,
-  },
-  sectionDot: { width: 6, height: 6, borderRadius: 3 },
-  sectionTitle: { color: theme.textMuted, fontSize: 10, fontWeight: '800', letterSpacing: 0.9 },
-  sectionCount: {
-    backgroundColor: theme.overlay,
-    borderRadius: 8,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-  },
-  sectionCountText: { color: theme.textMuted, fontSize: 9, fontWeight: '700' },
-
-  card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: theme.surface,
-    borderWidth: 1,
-    borderColor: theme.border,
-    borderRadius: radius.lg,
-    padding: spacing.md,
-    marginBottom: spacing.sm,
-  },
-  checkbox: {
-    width: 22,
-    height: 22,
-    borderRadius: 7,
-    borderWidth: 1.5,
-    borderColor: theme.textMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: spacing.md,
-  },
-  checkboxDone: { backgroundColor: theme.accentFill, borderColor: theme.accentFill },
-  cardBody: { flex: 1 },
-  title: { color: theme.text, fontSize: 14, fontWeight: '600' },
-  titleDone: { color: theme.textMuted, textDecorationLine: 'line-through' },
-  meta: { color: theme.textMuted, fontSize: 11, marginTop: 3 },
-  source: { color: theme.textMuted, fontSize: 10, fontStyle: 'italic', marginTop: 2 },
-  cardRight: { alignItems: 'flex-end', gap: 6 },
-  priorityDot: { width: 8, height: 8, borderRadius: 4 },
-});
+const makeStyles = (theme) =>
+  StyleSheet.create({
+    fill: { flex: 1 },
+    loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+    countdown: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginHorizontal: spacing.md,
+      marginTop: spacing.sm,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm + 2,
+      borderRadius: radius.lg,
+      borderWidth: 1,
+      borderColor: `${theme.accentGreen}55`,
+      backgroundColor: `${theme.accentGreen}14`,
+    },
+    countdownText: { color: theme.text, fontSize: 15, fontWeight: '800' },
+    tabs: { paddingHorizontal: spacing.md, paddingTop: spacing.sm, gap: spacing.sm },
+    tab: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      borderWidth: 1,
+      borderColor: theme.border,
+      backgroundColor: theme.surface,
+      borderRadius: 999,
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+    },
+    tabOn: { backgroundColor: theme.accentFill, borderColor: theme.accentFill },
+    tabText: { color: theme.textMuted, fontSize: 13, fontWeight: '700' },
+    tabTextOn: { color: '#04121C' },
+    tabCount: { backgroundColor: theme.overlay, borderRadius: 8, paddingHorizontal: 6, paddingVertical: 1 },
+    tabCountOn: { backgroundColor: 'rgba(4,18,28,0.14)' },
+    tabCountText: { color: theme.textMuted, fontSize: 11, fontWeight: '800' },
+  });
 
 export default TasksTab;

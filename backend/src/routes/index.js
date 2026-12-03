@@ -18,6 +18,7 @@ const walletRoutes = require('./wallet.routes');
 const appRoutes = require('./app.routes');
 const regionRoutes = require('./region.routes');
 const adminRoutes = require('./admin.routes');
+const inviteRoutes = require('./invite.routes');
 const { appVersionGate } = require('../middleware/appVersion');
 
 const router = Router();
@@ -32,6 +33,9 @@ router.use('/app', appRoutes);
 router.use(appVersionGate);
 router.use('/auth', authRoutes);
 router.use('/groups', groupRoutes);
+// Finding people to add, and the invites that wait for someone who signs up.
+router.use('/users', inviteRoutes.users);
+router.use('/invites', inviteRoutes.invites);
 router.use('/expenses', expenseRoutes);
 router.use('/tasks', taskRoutes);
 router.use('/reminders', reminderRoutes);

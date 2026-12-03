@@ -2,8 +2,13 @@ const asyncHandler = require('../utils/asyncHandler');
 const taskService = require('../services/task.service');
 
 const listTasks = asyncHandler(async (req, res) => {
-  const tasks = await taskService.listTasks(req.params.groupId, req.user._id);
+  const tasks = await taskService.listTasks(req.params.groupId, req.user._id, { list: req.query.list });
   res.json({ success: true, data: { tasks } });
+});
+
+const myDay = asyncHandler(async (req, res) => {
+  const { tasks, day } = await taskService.myDay(req.user._id, req.query.tz);
+  res.json({ success: true, data: { tasks, day } });
 });
 
 const createTask = asyncHandler(async (req, res) => {
@@ -26,4 +31,4 @@ const deleteTask = asyncHandler(async (req, res) => {
   res.json({ success: true, message: 'Task deleted' });
 });
 
-module.exports = { listTasks, createTask, getTask, updateTask, deleteTask };
+module.exports = { listTasks, myDay, createTask, getTask, updateTask, deleteTask };

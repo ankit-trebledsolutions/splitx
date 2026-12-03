@@ -106,7 +106,7 @@ export const NoCreditsHost = () => {
           ) : null}
 
           <Text style={styles.footnote}>
-            Credits can’t be bought in the app yet. To get more, ask the Splix team.
+            Credits can’t be bought in the app yet. To get more, ask the Daizo team.
           </Text>
 
           <GradientButton title="Contact support" onPress={contact} style={styles.contact} />

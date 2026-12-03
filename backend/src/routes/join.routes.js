@@ -17,6 +17,8 @@ const { renderJoinPage } = require('../views/joinPage');
  *   GET /join/<code>                   the page a link opens in a browser
  *   GET /.well-known/assetlinks.json   Android App Links: which app may open
  *                                      https://<host>/join/... directly
+ *   GET /.well-known/apple-app-site-association
+ *                                      the same for iPhone (Universal Links)
  *
  * The Nginx in front must pass both to the API (deploy/nginx).
  */
@@ -67,6 +69,8 @@ router.get(
       logoUrl: absoluteUrl(req, brand.logo?.url),
       link: inviteLinkFor(req, invite?.code ?? code),
       downloadUrl: release.android.downloadUrl,
+      appStoreUrl: env.stores.appStoreUrl,
+      playStoreUrl: env.stores.playStoreUrl,
       androidPackage: env.android.package,
       nonce,
     });
@@ -96,6 +100,23 @@ router.get('/.well-known/assetlinks.json', (_req, res) => {
   res.set('Cache-Control', 'public, max-age=3600').type('application/json').send(JSON.stringify(assetLinks()));
 });
 
+// What Apple reads for Universal Links. The name has no extension, so the
+// type is set by hand; Apple also wants no redirect and HTTPS, which is the
+// proxy's side. Only /join/ links open the app.
+const appleAppSiteAssociation = () => ({
+  applinks: {
+    details: [{ appIDs: env.ios.appIds, components: [{ '/': '/join/*' }] }],
+  },
+});
+
+router.get('/.well-known/apple-app-site-association', (_req, res) => {
+  res
+    .set('Cache-Control', 'public, max-age=3600')
+    .type('application/json')
+    .send(JSON.stringify(appleAppSiteAssociation()));
+});
+
 module.exports = router;
 module.exports.assetLinks = assetLinks;
+module.exports.appleAppSiteAssociation = appleAppSiteAssociation;
 module.exports.CODE = CODE;

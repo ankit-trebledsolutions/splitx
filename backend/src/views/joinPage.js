@@ -6,13 +6,14 @@
  *
  * One self-contained HTML document: the group, who invited them, how many
  * are in, and two ways on:
- *   - "Open in <app>": an Android intent link. Installed, the app opens on
- *     the Join screen; not installed, Chrome goes to the fallback instead.
- *   - "Get the app": the newest APK, from the App Updates settings.
- *     TODO(store launch): once the app is on the Play Store this becomes
- *     https://play.google.com/store/apps/details?id=<package>, and the
- *     intent link's fallback the same, so a phone without the app lands in
- *     the store. There is no store listing yet, so for now it is the APK.
+ *   - "Open in <app>": on Android an intent link (installed, the app opens
+ *     on the Join screen; not installed, Chrome goes to the fallback). On an
+ *     iPhone the app's own splix://join/<code> address.
+ *   - "Get the app": the App Store and Google Play buttons, for whichever
+ *     store address is set (APP_STORE_URL, PLAY_STORE_URL). Until the app is
+ *     on Google Play, Android gets the newest APK from the App Updates
+ *     settings instead. A tap first copies the invite link, so the freshly
+ *     installed app can offer "Paste to join".
  */
 const escape = (value) =>
   String(value ?? '').replace(
@@ -58,7 +59,7 @@ const styles = `
   .foot { margin: 22px 0 0; color: #5F6D79; font-size: 12px; }
 `;
 
-const shell = ({ title, description, appName, logoUrl, nonce, body, script = '' }) => `<!doctype html>
+const shell = ({ title, description, appName, logoUrl, nonce, body, link = '', script = '' }) => `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -72,7 +73,7 @@ ${logoUrl ? `<meta property="og:image" content="${escape(logoUrl)}">` : ''}
 <style nonce="${nonce}">${styles}</style>
 </head>
 <body>
-<main class="card">
+<main class="card" data-link="${escape(link)}">
   <div class="brand">${logoUrl ? `<img src="${escape(logoUrl)}" alt="">` : ''}<span>${escape(appName)}</span></div>
   ${body}
 </main>
@@ -88,7 +89,61 @@ ${script ? `<script nonce="${nonce}">${script}</script>` : ''}
  * downloadUrl  the newest Android build (App Updates), or ''
  * androidPackage, nonce
  */
-const renderJoinPage = ({ invite, code, appName, logoUrl, link, downloadUrl, androidPackage, nonce }) => {
+// The "get the app" buttons. `data-store` lets the script hide the other
+// phone's store on a phone.
+const storeButtons = ({ appName, appStoreUrl, playStoreUrl, downloadUrl }) =>
+  [
+    appStoreUrl
+      ? `<a class="btn btn-secondary get" data-store="ios" href="${escape(appStoreUrl)}">Download on the App Store</a>`
+      : '',
+    playStoreUrl
+      ? `<a class="btn btn-secondary get" data-store="android" href="${escape(playStoreUrl)}">Get it on Google Play</a>`
+      : downloadUrl
+        ? `<a class="btn btn-secondary get" data-store="android" href="${escape(downloadUrl)}">Get ${escape(appName)} for Android</a>`
+        : '',
+  ]
+    .filter(Boolean)
+    .join('\n    ');
+
+// Runs in the page. Shows "Open in <app>" on a phone, hides the other phone's
+// store button, and copies the invite link when a store button is tapped.
+// Nothing from the invite is written into it: the link and the code are read
+// from the page's own attributes.
+const pageScript = `
+(function () {
+  var ua = navigator.userAgent || '';
+  var android = /android/i.test(ua);
+  var ios = /iphone|ipad|ipod/i.test(ua);
+  var main = document.querySelector('main');
+  var link = main.getAttribute('data-link') || location.href;
+  var open = document.getElementById('open');
+  if (open && (android || ios)) {
+    if (ios) open.setAttribute('href', open.getAttribute('data-ios'));
+    open.classList.remove('hidden');
+  }
+  var gets = document.querySelectorAll('.get');
+  for (var i = 0; i < gets.length; i++) {
+    var store = gets[i].getAttribute('data-store');
+    if ((android && store === 'ios') || (ios && store === 'android')) gets[i].classList.add('hidden');
+    gets[i].addEventListener('click', function () {
+      try { if (navigator.clipboard) navigator.clipboard.writeText(link); } catch (e) {}
+    });
+  }
+})();`;
+
+const renderJoinPage = ({
+  invite,
+  code,
+  appName,
+  logoUrl,
+  link,
+  downloadUrl,
+  appStoreUrl = '',
+  playStoreUrl = '',
+  androidPackage,
+  nonce,
+}) => {
+  const stores = storeButtons({ appName, appStoreUrl, playStoreUrl, downloadUrl });
   if (!invite) {
     return shell({
       title: `Invite not found · ${appName}`,
@@ -100,7 +155,9 @@ const renderJoinPage = ({ invite, code, appName, logoUrl, link, downloadUrl, and
   <p class="eyebrow">Invite link</p>
   <h1>This invite isn’t valid</h1>
   <p class="meta">The link may be incomplete, or the group may have been deleted. Ask the person who sent it for a new one.</p>
-  <div class="actions">${downloadUrl ? `<a class="btn btn-secondary" href="${escape(downloadUrl)}">Get ${escape(appName)}</a>` : ''}</div>`,
+  <div class="actions">${stores}</div>`,
+      link,
+      script: pageScript,
     });
   }
 
@@ -111,7 +168,8 @@ const renderJoinPage = ({ invite, code, appName, logoUrl, link, downloadUrl, and
   const title = `Join “${group.name}” on ${appName}`;
   const description = `${invitedBy ? `${invitedBy.name} invited you to` : 'You are invited to'} a ${kind} with ${members}.`;
   // Without the app, "Open" lands back here; with a store listing it lands in the store.
-  const fallback = downloadUrl || link;
+  const fallback = playStoreUrl || downloadUrl || link;
+  const iosOpen = `splix://join/${encodeURIComponent(invite.code)}`;
   const openHref = intentLink({ code: invite.code, androidPackage, fallback });
 
   return shell({
@@ -126,14 +184,14 @@ const renderJoinPage = ({ invite, code, appName, logoUrl, link, downloadUrl, and
   <p class="meta">${escape(`${members}${where}`)}</p>
   ${group.description ? `<p class="desc">${escape(group.description)}</p>` : ''}
   <div class="actions">
-    <a id="open" class="btn btn-primary hidden" href="${escape(openHref)}">Open in ${escape(appName)}</a>
-    ${downloadUrl ? `<a id="get" class="btn btn-secondary" href="${escape(downloadUrl)}">Get ${escape(appName)} for Android</a>` : ''}
+    <a id="open" class="btn btn-primary hidden" href="${escape(openHref)}" data-ios="${escape(iosOpen)}">Open in ${escape(appName)}</a>
+    ${stores}
   </div>
   <p class="code">Or enter the code in the app:<b>${escape(invite.code)}</b></p>
-  <p class="foot">${escape(appName)} is on Android for now. Open this link on your phone to join.</p>`,
-    // The intent link only means something to Android; elsewhere the button
-    // would do nothing, so it is only shown there.
-    script: `if (/android/i.test(navigator.userAgent)) { document.getElementById('open').classList.remove('hidden'); }`,
+  <p class="foot">New to ${escape(appName)}? Install it, sign up, then tap “Paste to join”: the invite link is copied for you when you tap a download button.</p>`,
+    link,
+    // "Open in" only means something on a phone, so it is only shown there.
+    script: pageScript,
   });
 };
 

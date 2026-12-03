@@ -210,6 +210,9 @@ const TourOverlay = () => {
     <View style={styles.fill} pointerEvents="box-none" onLayout={onFrame}>
       {render && (
         <>
+          {/* Wrapped: on iOS an Svg ignores pointerEvents="none" and swallowed the tap
+              meant for the control in the hole (the tour stuck on "Tap Groups"). */}
+          <View style={styles.fill} pointerEvents="none">
           <Svg width={frame.width} height={frame.height} style={styles.fill} pointerEvents="none">
             <Defs>
               <Mask
@@ -243,6 +246,7 @@ const TourOverlay = () => {
               mask="url(#tour-hole)"
             />
           </Svg>
+          </View>
 
           {/* Touch blockers: everything but the hole. On 'next' steps the hole
               is covered as well, so the control under it cannot be set off

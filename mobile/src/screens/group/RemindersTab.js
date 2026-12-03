@@ -33,7 +33,7 @@ const RemindersTab = ({
   onToggle,
   onOpen,
   showGroup = false,
-  emptyText = 'No reminders yet — save a task and Splix will offer to set one.',
+  emptyText = 'No reminders yet — save a task and Daizo will offer to set one.',
   refreshing,
   onRefresh,
 }) => {

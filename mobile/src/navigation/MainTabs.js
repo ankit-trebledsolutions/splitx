@@ -6,12 +6,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import HomeScreen from '../screens/HomeScreen';
 import MyGroupsScreen from '../screens/MyGroupsScreen';
-import TripsScreen from '../screens/TripsScreen';
+import MyTasksScreen from '../screens/MyTasksScreen';
 import ExpensesScreen from '../screens/ExpensesScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import { useTour } from '../tour/TourProvider';
 import useTourTarget from '../tour/useTourTarget';
 import { useInviteLinks } from '../invites/InviteLinkProvider';
+import { takeStartIntent } from '../screens/OnboardingScreen';
 import { useTheme } from '../theme';
 
 const Tab = createBottomTabNavigator();
@@ -20,7 +21,7 @@ const Tab = createBottomTabNavigator();
 const ICONS = {
   Home: 'home-outline',
   Groups: 'people-outline',
-  Trips: 'briefcase-outline',
+  Tasks: 'checkbox-outline',
   Expenses: 'card-outline',
   Profile: 'person-outline',
 };
@@ -71,6 +72,17 @@ const MainTabs = () => {
     consume();
     stack.navigate('JoinGroup', { code: pendingCode });
   }, [pendingCode, consume, stack]);
+  // Chose "Start my own group" during onboarding: open Create Group once.
+  useEffect(() => {
+    let active = true;
+    takeStartIntent().then((intent) => {
+      if (active && intent === 'createGroup' && !pendingCode) stack.navigate('CreateGroup');
+    });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // The app renders edge-to-edge, so the window extends under the system
   // navigation bar. Android 3-button navigation has a ~48dp bar, gesture
   // navigation ~16-24dp, and iOS the home indicator. A fixed height put the
@@ -107,7 +119,7 @@ const MainTabs = () => {
     >
       <Tab.Screen name="Home" component={HomeScreen} />
       <Tab.Screen name="Groups" component={MyGroupsScreen} />
-      <Tab.Screen name="Trips" component={TripsScreen} />
+      <Tab.Screen name="Tasks" component={MyTasksScreen} />
       <Tab.Screen name="Expenses" component={ExpensesScreen} />
       <Tab.Screen name="Profile" component={ProfileScreen} />
     </Tab.Navigator>

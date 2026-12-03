@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   View,
   Text,
-  FlatList,
+  SectionList,
+  ScrollView,
   TouchableOpacity,
   RefreshControl,
   StyleSheet,
@@ -17,7 +18,10 @@ import { fetchGroups } from '../api/groups.api';
 import { fetchItineraryGeneration } from '../api/itinerary.api';
 import { initials, usd } from '../utils/format';
 import { radius, spacing, useStyles, useTheme } from '../theme';
+import PasteInviteCard from '../components/PasteInviteCard';
 import AppAlert from '../components/AppAlert';
+import TripsScreen from './TripsScreen';
+import { GROUP_TYPES_META, groupTypeMeta } from '../utils/groupTypes';
 import { useTour } from '../tour/TourProvider';
 import useTourTarget from '../tour/useTourTarget';
 
@@ -60,6 +64,15 @@ const MyGroupsScreen = ({ navigation, route }) => {
   const [query, setQuery] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [itineraryFor, setItineraryFor] = useState(null);
+  // Which category tab is open: 'all' or a group type. Other screens can open
+  // a tab directly with the `category` param (Home's "See all trips").
+  const [category, setCategory] = useState(route.params?.category ?? 'all');
+  useEffect(() => {
+    if (route.params?.category) {
+      setCategory(route.params.category);
+      navigation.setParams({ category: undefined });
+    }
+  }, [route.params?.category, navigation]);
 
   // The + button is a stop on the welcome tour, which waits for it while
   // another screen covers this one.
@@ -122,14 +135,41 @@ const MyGroupsScreen = ({ navigation, route }) => {
     setRefreshing(false);
   };
 
-  const visibleGroups = useMemo(() => {
+  // Tabs: All, Trips (always, it has its own screen), then every other type
+  // the person actually has groups in.
+  const tabs = useMemo(() => {
+    const counts = {};
+    for (const g of groups) {
+      const key = groupTypeMeta(g.groupType).key;
+      counts[key] = (counts[key] ?? 0) + 1;
+    }
+    return [
+      { key: 'all', label: 'All', icon: 'apps', color: theme.accentGreen, count: groups.length },
+      ...GROUP_TYPES_META.filter((t) => t.key === 'trip' || counts[t.key]).map((t) => ({
+        ...t,
+        count: counts[t.key] ?? 0,
+      })),
+    ];
+  }, [groups, theme.accentGreen]);
+
+  // "All" groups the groups under a heading per type; a type tab is one list.
+  const sections = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return groups;
-    return groups.filter((g) => g.name.toLowerCase().includes(q));
-  }, [groups, query]);
+    const matching = q ? groups.filter((g) => g.name.toLowerCase().includes(q)) : groups;
+    if (category !== 'all') {
+      const data = matching.filter((g) => groupTypeMeta(g.groupType).key === category);
+      return data.length ? [{ key: category, data }] : [];
+    }
+    return GROUP_TYPES_META.map((t) => ({
+      key: t.key,
+      meta: t,
+      data: matching.filter((g) => groupTypeMeta(g.groupType).key === t.key),
+    })).filter((section) => section.data.length);
+  }, [groups, query, category]);
 
   const renderGroup = ({ item }) => {
     const memberCount = item.members?.length ?? 0;
+    const type = groupTypeMeta(item.groupType);
     const subtitle =
       item.description ||
       `${memberCount} member${memberCount === 1 ? '' : 's'}${
@@ -148,14 +188,12 @@ const MyGroupsScreen = ({ navigation, route }) => {
           })
         }
       >
-        <LinearGradient
-          colors={theme.gradient}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.avatar}
-        >
-          <Text style={styles.avatarText}>{initials(item.name)}</Text>
-        </LinearGradient>
+        <View style={[styles.avatar, { backgroundColor: `${type.color}26` }]}>
+          <Text style={[styles.avatarText, { color: theme.ink(type.color) }]}>{initials(item.name)}</Text>
+          <View style={[styles.typeBadge, { backgroundColor: type.color }]}>
+            <Ionicons name={type.icon} size={10} color="#04121C" />
+          </View>
+        </View>
 
         <View style={styles.cardBody}>
           <Text style={styles.cardTitle}>{item.name}</Text>
@@ -198,34 +236,82 @@ const MyGroupsScreen = ({ navigation, route }) => {
         <Text style={styles.subtitle}>
           You have {groups.length} active group{groups.length === 1 ? '' : 's'} this month
         </Text>
-        <SearchField
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Find a trip..."
-          style={styles.search}
-        />
+        {category !== 'trip' && (
+          <SearchField
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Find a group..."
+            style={styles.search}
+          />
+        )}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.tabs}
+          contentContainerStyle={styles.tabsContent}
+        >
+          {tabs.map((tab) => {
+            const active = category === tab.key;
+            return (
+              <TouchableOpacity
+                key={tab.key}
+                style={[styles.tab, active && { backgroundColor: tab.color, borderColor: tab.color }]}
+                activeOpacity={0.8}
+                onPress={() => setCategory(tab.key)}
+              >
+                <Ionicons name={tab.icon} size={14} color={active ? '#04121C' : theme.ink(tab.color)} />
+                <Text style={[styles.tabText, active && styles.tabTextActive]}>{tab.label}</Text>
+                <Text style={[styles.tabCount, active && styles.tabTextActive]}>{tab.count}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
       </View>
 
       {/* Lower area on the deep base background, holding the group list. */}
       <View style={styles.panel}>
-        <FlatList
-          data={visibleGroups}
+        {category === 'trip' ? (
+          <TripsScreen navigation={navigation} embedded />
+        ) : (
+        <SectionList
+          sections={sections}
           keyExtractor={(item) => item._id}
           renderItem={renderGroup}
+          stickySectionHeadersEnabled={false}
+          renderSectionHeader={({ section }) =>
+            section.meta ? (
+              <View style={styles.sectionHeader}>
+                <Ionicons name={section.meta.icon} size={14} color={theme.ink(section.meta.color)} />
+                <Text style={styles.sectionTitle}>{section.meta.label}</Text>
+                <Text style={styles.sectionCount}>{section.data.length}</Text>
+              </View>
+            ) : null
+          }
           contentContainerStyle={styles.list}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.textMuted} />
           }
           ListEmptyComponent={
+            groups.length ? (
+              <View style={styles.empty}>
+                <Text style={styles.emptyTitle}>No groups here</Text>
+                <Text style={styles.emptyBody}>
+                  {query.trim() ? 'No group matches that name.' : 'Tap + to create one.'}
+                </Text>
+              </View>
+            ) : (
             <View style={styles.empty}>
               <Text style={styles.emptyTitle}>No groups yet</Text>
               <Text style={styles.emptyBody}>
                 Create a group or join one with an invite link to start splitting expenses.
               </Text>
+              <PasteInviteCard style={styles.emptyPaste} />
             </View>
+            )
           }
         />
+        )}
       </View>
 
       <TouchableOpacity
@@ -266,6 +352,7 @@ const MyGroupsScreen = ({ navigation, route }) => {
 };
 
 const makeStyles = (theme) => StyleSheet.create({
+  emptyPaste: { marginTop: spacing.lg, alignSelf: 'stretch' },
   topArea: { backgroundColor: theme.card, paddingHorizontal: spacing.lg },
   headerRow: {
     flexDirection: 'row',
@@ -286,7 +373,45 @@ const makeStyles = (theme) => StyleSheet.create({
 
   title: { color: theme.text, fontSize: 30, fontWeight: '800', marginTop: spacing.sm },
   subtitle: { color: theme.textMuted, fontSize: 14, marginTop: spacing.xs },
-  search: { marginTop: spacing.lg, marginBottom: spacing.lg },
+  search: { marginTop: spacing.lg },
+  tabs: { marginTop: spacing.md, marginBottom: spacing.md, marginHorizontal: -spacing.lg, flexGrow: 0 },
+  tabsContent: { paddingHorizontal: spacing.lg, gap: spacing.sm },
+  tab: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 36,
+    paddingHorizontal: 14,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: theme.border,
+    backgroundColor: theme.background,
+  },
+  tabText: { color: theme.text, fontSize: 13, fontWeight: '700' },
+  tabCount: { color: theme.textMuted, fontSize: 12, fontWeight: '700' },
+  tabTextActive: { color: '#04121C' },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: spacing.xs,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.sm,
+  },
+  sectionTitle: { color: theme.text, fontSize: 13, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.6 },
+  sectionCount: { color: theme.textMuted, fontSize: 12, fontWeight: '700' },
+  typeBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: theme.background,
+  },
 
   panel: {
     flex: 1,

@@ -1,15 +1,19 @@
+import { Platform } from 'react-native';
 import { requireOptionalNativeModule } from 'expo';
 
 /**
- * What rings on this phone (Android only): android/src/main/java/expo/modules/splixalarm.
+ * What rings on this phone: android/src/main/java/expo/modules/splixalarm, and
+ * on iOS 26+ ios/SplixAlarmModule.swift (AlarmKit; reminder alarms only).
  *
- * Null on iOS, and on an Android build made before this module existed. Callers
+ * Null below iOS 26, and on a build made before this module existed. Callers
  * check for that and fall back to ordinary notifications. The app talks to it
  * from two places only: src/utils/reminderAlarms.js and src/utils/incomingCalls.js.
  *
  * Reminder alarms
  *
- *   getPermissions()      { notifications, exactAlarm, exactAlarmIsSetting, fullScreen, fullScreenIsSetting }
+ *   getPermissions()      Android: { notifications, exactAlarm, exactAlarmIsSetting, fullScreen, fullScreenIsSetting }
+ *                         iOS: { alarmKit, alarmKitCanAsk }
+ *   requestAuthorization() iOS only: the "Allow alarms?" popup; resolves to whether it is allowed
  *   openSettings(kind)    'exactAlarm' | 'fullScreen' | 'notifications' | 'app'
  *   sync(alarms)          hold exactly these alarms; resolves to the ids now waiting
  *   upsert(alarm)         set or move one
@@ -46,4 +50,7 @@ import { requireOptionalNativeModule } from 'expo';
  * is null when the caller's app did not say, `at` is when the server sent the
  * ring, in epoch milliseconds.
  */
-export default requireOptionalNativeModule('SplixAlarm');
+const native = requireOptionalNativeModule('SplixAlarm');
+
+// On iOS the module is in every build, but AlarmKit only exists from iOS 26.
+export default Platform.OS === 'ios' && native && !native.isSupported ? null : native;

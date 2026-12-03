@@ -48,7 +48,7 @@ export const InviteLinkProvider = ({ children }) => {
     forgetInvite();
   }, []);
 
-  const value = useMemo(() => ({ pendingCode, consume }), [pendingCode, consume]);
+  const value = useMemo(() => ({ pendingCode, consume, offer }), [pendingCode, consume, offer]);
   return <InviteLinkContext.Provider value={value}>{children}</InviteLinkContext.Provider>;
 };
 

@@ -15,6 +15,11 @@ import DarkScreen from '../components/DarkScreen';
 import GradientButton from '../components/GradientButton';
 import Avatar from '../components/Avatar';
 import { fetchTask, updateTask, deleteTask } from '../api/tasks.api';
+import { fetchGroup } from '../api/groups.api';
+import { useAuth } from '../context/AuthContext';
+import { TIMER_PRESETS, listLayout, listMeta, listOf, sectionLabel } from '../utils/taskLists';
+import { readTimer, startTimer, stopTimer } from '../utils/taskTimer';
+import { usd } from '../utils/format';
 import { radius, spacing, useStyles, useTheme } from '../theme';
 import AppAlert from '../components/AppAlert';
 
@@ -36,12 +41,17 @@ const dueLabel = (value) => {
   return sameDay ? `Today, ${stamp}` : stamp;
 };
 
+// A subtask as the server takes it: with its id when it has one, so the
+// server keeps the same subtask rather than making a new one.
+const subtaskPayload = (s) => ({ ...(s._id ? { _id: s._id } : {}), title: s.title, done: s.done });
+
 // Full task view per the task-detail mockup: chips, due/assignee boxes, notes,
 // checkable subtasks, links, and Mark as Done.
 const TaskDetailScreen = ({ route, navigation }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const { taskId } = route.params;
+  const { user } = useAuth();
   const [task, setTask] = useState(null);
   const [newSubtask, setNewSubtask] = useState('');
   const [busy, setBusy] = useState(false);
@@ -81,7 +91,7 @@ const TaskDetailScreen = ({ route, navigation }) => {
     );
     setTask({ ...task, subtasks });
     patchTask(
-      { subtasks: subtasks.map((s) => ({ title: s.title, done: s.done })) },
+      { subtasks: subtasks.map(subtaskPayload) },
       before
     );
   };
@@ -94,9 +104,32 @@ const TaskDetailScreen = ({ route, navigation }) => {
     const before = task;
     setTask({ ...task, subtasks });
     patchTask(
-      { subtasks: subtasks.map((s) => ({ title: s.title, done: s.done })) },
+      { subtasks: subtasks.map(subtaskPayload) },
       before
     );
+  };
+
+  // Starts the timer and opens its screen. One timer runs at a time on a
+  // phone: starting this one ends another.
+  const beginTimer = async (minutes) => {
+    const running = await readTimer();
+    const start = async () => {
+      const groupId = task.group?._id ?? task.group;
+      // The group's name is for the alarm's wording; the timer starts without it.
+      const name = task.group?.name ?? (await fetchGroup(groupId).then((g) => g?.name).catch(() => null));
+      await startTimer(task, minutes, { _id: groupId, name });
+      navigation.navigate('Timer', { taskId });
+    };
+    if (running && running.taskId !== String(task._id)) {
+      AppAlert.alert('Another timer is running', `Stop the timer on "${running.title}" and start this one?`, [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Start this one', onPress: start },
+      ]);
+    } else if (running) {
+      navigation.navigate('Timer', { taskId });
+    } else {
+      start();
+    }
   };
 
   const toggleDone = async () => {
@@ -106,6 +139,11 @@ const TaskDetailScreen = ({ route, navigation }) => {
         status: task.status === 'done' ? 'open' : 'done',
       });
       setTask(updated);
+      // Done means the timer on it has nothing left to time.
+      if (updated.status === 'done') {
+        const running = await readTimer();
+        if (running?.taskId === String(updated._id)) stopTimer({ tell: false });
+      }
     } catch (err) {
       AppAlert.alert('Could not update task', err.message);
     } finally {
@@ -146,6 +184,22 @@ const TaskDetailScreen = ({ route, navigation }) => {
   const isDone = task.status === 'done';
   const assignee = task.assignees?.[0];
   const doneCount = task.subtasks?.filter((s) => s.done).length ?? 0;
+  const list = listOf(task);
+  const layout = listLayout(list);
+  const claimer = task.claimedBy;
+  const worker = task.activeTimer?.userId;
+  const workerIsMe = worker && String(worker._id ?? worker) === String(user?._id);
+  const timerMinutes = task.alert?.kind === 'timer' ? task.alert.minutes : null;
+  const details = [
+    ['List', listMeta(list).label],
+    task.quantity ? ['Quantity', task.quantity] : null,
+    task.section && layout !== 'board' ? [layout === 'grocery' ? 'Aisle' : 'Section', sectionLabel(task.section)] : null,
+    task.amount != null ? ['Amount', usd(task.amount)] : null,
+    claimer ? ['Bringing it', String(claimer._id ?? claimer) === String(user?._id) ? 'You' : claimer.name ?? 'Someone'] : null,
+    isDone && task.completedBy?.name
+      ? ['Ticked by', String(task.completedBy._id) === String(user?._id) ? 'You' : task.completedBy.name]
+      : null,
+  ].filter(Boolean);
 
   return (
     <DarkScreen>
@@ -214,6 +268,56 @@ const TaskDetailScreen = ({ route, navigation }) => {
             </View>
           </View>
         </View>
+
+        <View style={styles.detailCard}>
+          {details.map(([label, value]) => (
+            <View key={label} style={styles.detailRow}>
+              <Text style={styles.detailLabel}>{label}</Text>
+              <Text style={styles.detailValue} numberOfLines={1}>
+                {value}
+              </Text>
+            </View>
+          ))}
+        </View>
+
+        {worker ? (
+          <TouchableOpacity
+            style={styles.workingCard}
+            activeOpacity={workerIsMe ? 0.8 : 1}
+            onPress={workerIsMe ? () => navigation.navigate('Timer', { taskId }) : undefined}
+          >
+            <Ionicons name="timer-outline" size={16} color={theme.accentGreen} />
+            <Text style={styles.workingText} numberOfLines={1}>
+              {workerIsMe ? 'Your timer is running. Tap to open it' : `${worker.name ?? 'Someone'} is working on this`}
+            </Text>
+          </TouchableOpacity>
+        ) : null}
+
+        {!isDone && !workerIsMe ? (
+          <>
+            <Text style={styles.sectionLabel}>FOCUS TIMER</Text>
+            <View style={styles.timerRow}>
+              {(timerMinutes && !TIMER_PRESETS.includes(timerMinutes)
+                ? [timerMinutes, ...TIMER_PRESETS]
+                : TIMER_PRESETS
+              ).map((minutes) => {
+                const picked = minutes === timerMinutes;
+                return (
+                  <TouchableOpacity
+                    key={minutes}
+                    style={[styles.timerChip, picked && styles.timerChipOn]}
+                    activeOpacity={0.8}
+                    onPress={() => beginTimer(minutes)}
+                    accessibilityLabel={`Start a ${minutes} minute timer`}
+                  >
+                    <Ionicons name="play" size={11} color={picked ? '#04121C' : theme.textMuted} />
+                    <Text style={[styles.timerChipText, picked && styles.timerChipTextOn]}>{minutes} min</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </>
+        ) : null}
 
         <Text style={styles.sectionLabel}>DESCRIPTION & NOTES</Text>
         <View style={styles.notesCard}>
@@ -310,6 +414,44 @@ const TaskDetailScreen = ({ route, navigation }) => {
 };
 
 const makeStyles = (theme) => StyleSheet.create({
+  detailCard: {
+    backgroundColor: theme.surface,
+    borderWidth: 1,
+    borderColor: theme.border,
+    borderRadius: radius.lg,
+    paddingHorizontal: spacing.md,
+    marginBottom: spacing.lg,
+  },
+  detailRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 11 },
+  detailLabel: { color: theme.textMuted, fontSize: 12, fontWeight: '600' },
+  detailValue: { color: theme.text, fontSize: 13, fontWeight: '700', flexShrink: 1, marginLeft: spacing.md },
+  workingCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderColor: `${theme.accentGreen}55`,
+    backgroundColor: `${theme.accentGreen}14`,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    marginBottom: spacing.lg,
+  },
+  workingText: { color: theme.text, fontSize: 13, fontWeight: '700', flexShrink: 1 },
+  timerRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.lg },
+  timerChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderWidth: 1,
+    borderColor: theme.border,
+    backgroundColor: theme.surface,
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+  },
+  timerChipOn: { backgroundColor: theme.accentFill, borderColor: theme.accentFill },
+  timerChipText: { color: theme.textMuted, fontSize: 13, fontWeight: '700' },
+  timerChipTextOn: { color: '#04121C' },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
 
   header: {

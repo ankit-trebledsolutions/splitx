@@ -3,8 +3,8 @@ const mongoose = require('mongoose');
 /**
  * How the app presents itself: its name and its logo. One document, edited by
  * owners in the admin panel (General Settings > Branding); whatever it does
- * not hold comes from DEFAULTS, so with nothing ever saved the app is Splix
- * with the Splix logo, as it always was.
+ * not hold comes from DEFAULTS, so with nothing ever saved the app is Daizo
+ * with the built-in logo.
  *
  *   appName  shown wherever the app names itself: the splash screen wordmark,
  *            the admin panel's sidebar and sign-in page, the invite messages.
@@ -17,8 +17,12 @@ const mongoose = require('mongoose');
 const NAME_MIN = 2;
 const NAME_MAX = 20;
 
+// The name before the app was renamed. A settings document saved back then
+// holds it as its default; it reads as the current name (branding.service).
+const FORMER_NAME = 'Splix';
+
 const DEFAULTS = {
-  appName: 'Splix',
+  appName: 'Daizo',
   logo: null,
 };
 
@@ -45,5 +49,6 @@ const brandingSchema = new mongoose.Schema(
 
 module.exports = mongoose.model('Branding', brandingSchema);
 module.exports.DEFAULTS = DEFAULTS;
+module.exports.FORMER_NAME = FORMER_NAME;
 module.exports.NAME_MIN = NAME_MIN;
 module.exports.NAME_MAX = NAME_MAX;

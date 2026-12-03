@@ -41,7 +41,7 @@ export const messageSnippet = (message) => {
 // A phone still on a build from before these modules were added has no native
 // half for them. Check first: a failing require() is reported by Metro as a
 // fatal red screen and cannot be caught, so try/catch is not enough.
-const OUTDATED_BUILD = 'Install the latest build of Splix to use this.';
+const OUTDATED_BUILD = 'Install the latest build of Daizo to use this.';
 export const canUseVoiceNotes = () => Boolean(requireOptionalNativeModule('ExpoAudio'));
 
 export class PickerPermissionError extends Error {}

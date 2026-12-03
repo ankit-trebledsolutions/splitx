@@ -28,7 +28,7 @@ const welcomeSteps = ({ firstName, hasGroups }) => [
   {
     key: 'hello',
     target: null,
-    title: firstName ? `Welcome to Splix, ${firstName}` : 'Welcome to Splix',
+    title: firstName ? `Welcome to Daizo, ${firstName}` : 'Welcome to Daizo',
     body: hasGroups
       ? 'A quick look at where things are. It takes about half a minute.'
       : "Everything happens inside a group. Let's make yours.",
@@ -64,7 +64,7 @@ const groupSteps = ({ isTrip }) => [
     target: 'group-tab-expenses',
     tab: 'expenses',
     title: 'Expenses',
-    body: 'Add what you paid and Splix splits it. Balances update for everyone.',
+    body: 'Add what you paid and Daizo splits it. Balances update for everyone.',
   },
   {
     key: 'tasks',

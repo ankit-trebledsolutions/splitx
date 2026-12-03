@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Daizo brand gradient, deepened so the light text stays readable. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
   <gradient
-    android:angle="270"
-    android:endColor="#05070A"
-    android:startColor="#0A1614" />
+    android:angle="315"
+    android:startColor="#0E2A66"
+    android:centerColor="#06343F"
+    android:endColor="#033D2E" />
 </shape>

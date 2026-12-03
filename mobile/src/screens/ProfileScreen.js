@@ -5,7 +5,7 @@ import DarkScreen, { TOP_ONLY } from '../components/DarkScreen';
 import Avatar from '../components/Avatar';
 import AppearanceSheet from '../components/AppearanceSheet';
 import { useAuth } from '../context/AuthContext';
-import { profileDefaults, accountSettings, helpSupport } from '../data/profile';
+import { profileDefaults, accountSettings, helpSupport, NOT_ADDED } from '../data/profile';
 import { creditsLabel } from '../data/wallet';
 import useWallet from '../hooks/useWallet';
 import { useTour } from '../tour/TourProvider';
@@ -28,6 +28,8 @@ const ProfileScreen = ({ navigation }) => {
   };
   // Real account fields win; the rest fall back to the design's placeholder data.
   const profile = { ...profileDefaults, ...(user ?? {}) };
+  // "@username · tagline", leaving out whichever the person has not set.
+  const handle = [profile.username && `@${profile.username}`, profile.tagline].filter(Boolean).join(' · ');
 
   // The Wallet row shows the balance; until it loads (or on a server without
   // wallets) it keeps its plain description. The Appearance row shows the
@@ -37,7 +39,7 @@ const ProfileScreen = ({ navigation }) => {
     if (item.key === 'appearance') {
       return THEME_MODES.find((option) => option.key === mode)?.label ?? item.value;
     }
-    return item.value ?? profile[item.valueFrom];
+    return item.value ?? (profile[item.valueFrom] || NOT_ADDED);
   };
 
   return (
@@ -62,9 +64,7 @@ const ProfileScreen = ({ navigation }) => {
           <Avatar name={profile.name} size={56} />
           <View style={styles.profileBody}>
             <Text style={styles.profileName}>{profile.name}</Text>
-            <Text style={styles.profileHandle}>
-              @{profile.username} · {profile.tagline}
-            </Text>
+            {handle ? <Text style={styles.profileHandle}>{handle}</Text> : null}
           </View>
           <Ionicons name="chevron-forward" size={18} color={theme.textMuted} />
         </TouchableOpacity>

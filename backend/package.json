@@ -10,6 +10,8 @@
     "test": "node --test",
     "smoke:ai": "node scripts/smoke-ai-itinerary.js",
     "smoke:reminders": "node scripts/smoke-reminders.js",
+    "smoke:tasks": "node scripts/smoke-tasks.js",
+    "smoke:invites": "node scripts/smoke-invites.js",
     "smoke:cards": "node scripts/smoke-chat-cards.js",
     "smoke:places": "node scripts/smoke-places.js",
     "smoke:wallet": "node scripts/smoke-wallet.js",

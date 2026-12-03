@@ -140,7 +140,7 @@ const AddExpenseScreen = ({ route, navigation }) => {
           <View style={styles.amountCard}>
             <Text style={styles.amountLabel}>AMOUNT SPENT</Text>
             <View style={styles.amountRow}>
-              <Text style={styles.currency}>$</Text>
+              <Text style={styles.currency}>₹</Text>
               <TextInput
                 style={styles.amountInput}
                 value={amountText}

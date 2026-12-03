@@ -18,6 +18,7 @@ import DarkScreen from '../components/DarkScreen';
 import Avatar from '../components/Avatar';
 import AppAlert from '../components/AppAlert';
 import GradientButton from '../components/GradientButton';
+import QRCode from 'react-native-qrcode-svg';
 import { useAuth } from '../context/AuthContext';
 import { useBranding } from '../branding/BrandingProvider';
 import { fetchInviteCode } from '../api/auth.api';
@@ -75,6 +76,7 @@ const InviteFriendsScreen = ({ route, navigation }) => {
   const [personalCode, setPersonalCode] = useState(null);
   const code = group ? groupInviteLink(group.inviteCode, branding) : personalCode;
   const [copied, setCopied] = useState(false);
+  const [showQr, setShowQr] = useState(false);
   const [query, setQuery] = useState('');
   const [contacts, setContacts] = useState([]);
   const [contactsStatus, setContactsStatus] = useState(null); // null while loading
@@ -251,7 +253,7 @@ const InviteFriendsScreen = ({ route, navigation }) => {
         </Text>
         <Text style={styles.subtitle}>
           {group
-            ? 'Share the group link to bring your crew in and start tracking instant split tallies.'
+            ? 'Anyone with the link joins in one tap. Send it on WhatsApp, or let friends nearby scan the QR code.'
             : 'Share your custom referral link to invite your crew and start tracking instant split tallies.'}
         </Text>
 
@@ -271,6 +273,53 @@ const InviteFriendsScreen = ({ route, navigation }) => {
             <Text style={styles.copyText}>{copied ? 'Copied' : 'Copy'}</Text>
           </TouchableOpacity>
         </View>
+
+        {group ? (
+          <>
+            <TouchableOpacity
+              style={styles.whatsappButton}
+              activeOpacity={0.85}
+              onPress={() => shareVia('whatsapp')}
+              disabled={!code}
+            >
+              <Ionicons name="logo-whatsapp" size={22} color="#fff" />
+              <Text style={styles.whatsappText}>Share invite on WhatsApp</Text>
+            </TouchableOpacity>
+            <View style={styles.inviteRow}>
+              <TouchableOpacity
+                style={styles.inviteSecondary}
+                activeOpacity={0.8}
+                onPress={() => inviteViaShareSheet(messageFor())}
+                disabled={!code}
+              >
+                <Ionicons name="share-outline" size={18} color={theme.text} />
+                <Text style={styles.inviteSecondaryText}>Other apps</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.inviteSecondary, showQr && styles.inviteSecondaryOn]}
+                activeOpacity={0.8}
+                onPress={() => setShowQr((v) => !v)}
+                disabled={!code}
+              >
+                <Ionicons name="qr-code-outline" size={18} color={showQr ? theme.accentGreen : theme.text} />
+                <Text style={[styles.inviteSecondaryText, showQr && { color: theme.accentGreen }]}>
+                  {showQr ? 'Hide QR code' : 'Show QR code'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+            {showQr && code ? (
+              <View style={styles.qrCard}>
+                <View style={styles.qrBox}>
+                  <QRCode value={code} size={196} color="#04121C" backgroundColor="#FFFFFF" />
+                </View>
+                <Text style={styles.qrTitle}>Scan to join {group.name}</Text>
+                <Text style={styles.qrBody}>
+                  Friends open their phone camera and point it here. It opens {branding.appName} on the Join screen.
+                </Text>
+              </View>
+            ) : null}
+          </>
+        ) : null}
 
         <Text style={styles.sectionLabel}>QUICK SHARE VIA</Text>
         <View style={styles.channelRow}>
@@ -522,6 +571,44 @@ const makeStyles = (theme) => StyleSheet.create({
   sync: { color: theme.accentGreen, fontSize: 12.5, fontWeight: '700' },
 
   channelRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  whatsappButton: {
+    marginTop: spacing.lg,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: '#1FAF55',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+  },
+  whatsappText: { color: '#fff', fontSize: 16, fontWeight: '800' },
+  inviteRow: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
+  inviteSecondary: {
+    flex: 1,
+    height: 48,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: theme.border,
+    backgroundColor: theme.card,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  inviteSecondaryOn: { borderColor: theme.accentGreen },
+  inviteSecondaryText: { color: theme.text, fontSize: 14, fontWeight: '700' },
+  qrCard: {
+    marginTop: spacing.md,
+    padding: spacing.lg,
+    borderRadius: radius.lg,
+    alignItems: 'center',
+    backgroundColor: theme.card,
+    borderWidth: 1,
+    borderColor: theme.border,
+  },
+  qrBox: { padding: 14, borderRadius: 18, backgroundColor: '#FFFFFF' },
+  qrTitle: { color: theme.text, fontSize: 16, fontWeight: '800', marginTop: spacing.md, textAlign: 'center' },
+  qrBody: { color: theme.textMuted, fontSize: 13, lineHeight: 18, marginTop: 4, textAlign: 'center' },
   channel: { alignItems: 'center', flex: 1 },
   channelCircle: {
     width: 52,

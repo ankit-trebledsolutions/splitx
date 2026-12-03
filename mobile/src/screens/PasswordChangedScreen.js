@@ -27,7 +27,7 @@ const PasswordChangedScreen = ({ navigation }) => {
         text="Need help?"
         linkText="Contact Support"
         linkColor={theme.accentGreen}
-        onPress={() => AppAlert.alert('Support', 'Contact us at support@splix.app')}
+        onPress={() => AppAlert.alert('Support', 'Contact us at support@daizo.app')}
       />
     </AuthLayout>
   );

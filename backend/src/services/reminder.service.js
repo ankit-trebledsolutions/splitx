@@ -33,11 +33,31 @@ const repeatUntilFor = (group) => {
   return new Date(new Date(group.startDate).getTime() + (group.totalDays ?? 1) * DAY_MS);
 };
 
-// Everyone the reminder is for, whether or not it rings for them.
-const audienceOf = (reminder) =>
-  reminder.scope === 'group' && reminder.group
-    ? reminder.group.members.map(String)
-    : [creatorId(reminder)];
+/**
+ * 'me', 'assignees' or 'everyone'. Read from scope first, so reminders from
+ * before `audience` existed, and anything an old app saves with only a scope,
+ * come out right.
+ */
+const audienceKind = (reminder) => {
+  if (reminder.scope !== 'group' || !reminder.group) return 'me';
+  return reminder.audience === 'assignees' ? 'assignees' : 'everyone';
+};
+
+/**
+ * Everyone the reminder is for, whether or not it rings for them. For "the
+ * assignees" that is whoever the task is assigned to and still in the group;
+ * with nobody assigned it falls back to whoever set it, so it never rings for
+ * no one.
+ */
+const audienceOf = (reminder) => {
+  const kind = audienceKind(reminder);
+  if (kind === 'me') return [creatorId(reminder)];
+  const members = reminder.group.members.map(String);
+  if (kind === 'everyone') return members;
+  const assigned = new Set((reminder.assignees ?? []).map(idOf));
+  const picked = members.filter((id) => assigned.has(id));
+  return picked.length ? picked : [creatorId(reminder)];
+};
 
 /**
  * Whether it rings on this person's phone. Their own reminders ring even in a
@@ -68,13 +88,19 @@ const alarmOf = (reminder) => ({
  * else's business, so those lists become `muted` and `rings` for the asker.
  */
 const present = (reminder, userId) => {
-  const { mutedBy, armedBy, group, ...rest } = reminder.toObject();
+  const { mutedBy, armedBy, assignees, group, ...rest } = reminder.toObject();
   return {
     ...rest,
     group: group ? group._id : null,
     groupName: group?.name ?? null,
+    audience: audienceKind(reminder),
+    earlyMinutes: rest.earlyMinutes ?? null,
+    // Set on the extra ring that "also ring 1 hour before" adds: the id of
+    // the reminder it belongs to. Lists show the main one only.
+    earlyOf: rest.earlyOf ?? null,
     muted: has(mutedBy, userId),
-    rings: ringsFor(reminder, userId),
+    // A shared reminder for the assignees is seen by all, heard by them.
+    rings: ringsFor(reminder, userId) && audienceOf(reminder).includes(String(userId)),
     repeatUntil: rest.repeatWeekly ? repeatUntilFor(group) : null,
   };
 };
@@ -125,8 +151,10 @@ const announce = async (reminder, actorId) => {
 const listReminders = async (groupId, userId) => {
   await groupService.getGroupForMember(groupId, userId);
   // Personal reminders are only visible to whoever made them.
+  // The early ring of a reminder is not a row of its own here.
   const reminders = await Reminder.find({
     group: groupId,
+    earlyOf: null,
     $or: [{ scope: 'group' }, { scope: 'me', createdBy: userId }],
   })
     .populate(WITH)
@@ -151,12 +179,116 @@ const listMine = async (userId) => {
   return reminders.map((reminder) => present(reminder, userId));
 };
 
+// "1 hour", "45 min", "1 h 30 min": how early an early ring is, in words.
+const earlyLabel = (minutes) => {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (!hours) return `${rest} min`;
+  if (!rest) return `${hours} hour${hours === 1 ? '' : 's'}`;
+  return `${hours} h ${rest} min`;
+};
+
+/**
+ * When the early ring of a reminder is due, or null when there is none to
+ * set: no `earlyMinutes`, or that moment has already gone by. A weekly one
+ * always has a next turn, a week on.
+ */
+const earlyTimeFor = (reminder, now = new Date()) => {
+  if (!reminder.earlyMinutes) return null;
+  let at = reminder.remindAt.getTime() - reminder.earlyMinutes * 60 * 1000;
+  if (at <= now.getTime()) {
+    if (!reminder.repeatWeekly) return null;
+    while (at <= now.getTime()) at += 7 * DAY_MS;
+  }
+  return new Date(at);
+};
+
+/**
+ * "Also ring 1 hour before". The early ring is kept as a second reminder that
+ * copies the main one and points back at it through `earlyOf`: phones already
+ * know how to set, move and drop an alarm per reminder, so nothing new is
+ * needed on them. Called after every change to the main reminder, this makes
+ * the copy match it again, or removes it when it is no longer wanted.
+ */
+const syncEarly = async (parent) => {
+  const child = await Reminder.findOne({ earlyOf: parent._id }).populate(WITH);
+  const at = earlyTimeFor(parent);
+  if (!at) {
+    if (child) {
+      await child.deleteOne();
+      reminderSync.remove(audienceOf(child), child._id);
+    }
+    return null;
+  }
+
+  const early = child ?? new Reminder({ earlyOf: parent._id, createdBy: creatorId(parent) });
+  const before = child ? ringersOf(child) : [];
+  const moved = !child || child.remindAt.getTime() !== at.getTime();
+  early.set({
+    group: parent.group ? idOf(parent.group) : null,
+    title: parent.title,
+    subtitle: `In ${earlyLabel(parent.earlyMinutes)}`,
+    scope: parent.scope,
+    audience: parent.audience,
+    assignees: parent.assignees,
+    repeatWeekly: parent.repeatWeekly,
+    icon: parent.icon,
+    task: parent.task,
+    enabled: parent.enabled,
+    mutedBy: parent.mutedBy,
+  });
+  if (moved) {
+    early.remindAt = at;
+    // A new time is a new alarm, as for any reminder.
+    early.armedBy = [];
+    early.firedAt = null;
+  }
+  await early.save();
+  await early.populate(WITH);
+
+  const ringers = ringersOf(early);
+  reminderSync.upsert(ringers, alarmOf(early));
+  reminderSync.remove(before.filter((id) => !ringers.includes(id)), early._id);
+  return early;
+};
+
+// The task's "Make sure it gets done" follows its reminder being set or removed.
+const linkTask = async (reminder, alert) => {
+  if (!reminder.task || reminder.earlyOf) return;
+  const filter = alert
+    ? { _id: reminder.task }
+    : { _id: reminder.task, 'alert.kind': 'reminder', 'alert.reminderId': reminder._id };
+  const changed = await Task.updateOne(filter, { $set: { alert } }, { timestamps: false });
+  if (changed.modifiedCount && reminder.group) {
+    const groupId = idOf(reminder.group);
+    realtime.emitToGroup(groupId, 'task:changed', { groupId, taskId: String(reminder.task), action: 'updated' });
+  }
+};
+
+/**
+ * What a request asks about who hears the reminder, as scope and audience
+ * together. `audience` is the newer and finer field; an app that only knows
+ * `scope` ('group' or 'me') still gets what it asked for.
+ */
+const wantedAudience = ({ audience, scope }) => {
+  if (audience) return { scope: audience === 'me' ? 'me' : 'group', audience };
+  if (scope) return { scope, audience: scope === 'me' ? 'me' : 'everyone' };
+  return null;
+};
+
 // groupId null makes a personal reminder: no group, no chat card, only for its owner.
 const createReminder = async (userId, groupId, payload) => {
   if (groupId) await groupService.getGroupForMember(groupId, userId);
   assertFuture(payload.remindAt);
-  if (groupId && payload.task && !(await Task.exists({ _id: payload.task, group: groupId }))) {
-    throw ApiError.badRequest('That task is not in this group');
+  const task =
+    groupId && payload.task
+      ? await Task.findOne({ _id: payload.task, group: groupId }).select('assignees').lean()
+      : null;
+  if (groupId && payload.task && !task) throw ApiError.badRequest('That task is not in this group');
+
+  const who = (groupId && wantedAudience(payload)) || { scope: groupId ? 'group' : 'me', audience: 'everyone' };
+  if (who.audience === 'assignees' && !task) {
+    throw ApiError.badRequest('Only a reminder on a task can be for its assignees');
   }
 
   const reminder = await Reminder.create({
@@ -164,10 +296,13 @@ const createReminder = async (userId, groupId, payload) => {
     title: payload.title,
     subtitle: payload.subtitle,
     remindAt: payload.remindAt,
-    scope: groupId ? payload.scope : 'me',
+    scope: who.scope,
+    audience: who.audience,
+    assignees: task?.assignees ?? [],
+    earlyMinutes: payload.earlyMinutes ?? null,
     repeatWeekly: payload.repeatWeekly ?? false,
     icon: payload.icon,
-    task: groupId ? payload.task ?? null : null,
+    task: task?._id ?? null,
     createdBy: userId,
   });
 
@@ -176,6 +311,8 @@ const createReminder = async (userId, groupId, payload) => {
   if (reminder.scope === 'group') await announce(reminder, userId);
 
   reminderSync.upsert(ringersOf(reminder), alarmOf(reminder));
+  await syncEarly(reminder);
+  await linkTask(reminder, { kind: 'reminder', reminderId: reminder._id });
   broadcast(reminder);
   return present(reminder, userId);
 };
@@ -193,13 +330,18 @@ const getReminderFor = async (reminderId, userId) => {
 
 const updateReminder = async (reminderId, userId, payload) => {
   const reminder = await getReminderFor(reminderId, userId);
+  if (reminder.earlyOf) {
+    throw new ApiError(400, 'This is the early ring of another reminder. Change that one instead.', {
+      code: 'EARLY_RING',
+    });
+  }
   const before = { scope: reminder.scope, ringers: ringersOf(reminder) };
 
   // A one-off that already rang and is now made weekly has turns still to come:
   // the sweep must pick it up again to move it on.
   if (payload.repeatWeekly === true && !reminder.repeatWeekly) reminder.firedAt = null;
 
-  for (const field of ['title', 'subtitle', 'repeatWeekly', 'icon', 'enabled']) {
+  for (const field of ['title', 'subtitle', 'repeatWeekly', 'icon', 'enabled', 'earlyMinutes']) {
     if (payload[field] !== undefined) reminder[field] = payload[field];
   }
 
@@ -211,12 +353,21 @@ const updateReminder = async (reminderId, userId, payload) => {
     reminder.firedAt = null;
   }
 
-  if (payload.scope !== undefined && payload.scope !== reminder.scope) {
+  const who = wantedAudience(payload);
+  // An app that only knows `scope` and sends back 'group' for a reminder that
+  // is for the assignees is not asking to change it.
+  const sameAudience =
+    who && who.scope === reminder.scope && (!payload.audience || who.audience === audienceKind(reminder));
+  if (who && !sameAudience) {
     if (!sameId(creatorId(reminder), userId)) {
       throw ApiError.forbidden('Only the reminder creator can change who it is for');
     }
     if (!reminder.group) throw ApiError.badRequest('A personal reminder is only for you');
-    reminder.scope = payload.scope;
+    if (who.audience === 'assignees' && !reminder.task) {
+      throw ApiError.badRequest('Only a reminder on a task can be for its assignees');
+    }
+    reminder.scope = who.scope;
+    reminder.audience = who.audience;
   }
 
   // Only ever the asker's own switch.
@@ -242,6 +393,8 @@ const updateReminder = async (reminderId, userId, payload) => {
     reminderSync.upsert(ringers, alarmOf(reminder));
     reminderSync.remove(before.ringers.filter((id) => !ringers.includes(id)), reminder._id);
   }
+  // The early ring follows: its time, who it is for, on or off, muted or not.
+  await syncEarly(reminder);
   broadcast(reminder, { toGroup: scopeChanged || reminder.scope === 'group' });
 
   return present(reminder, userId);
@@ -251,6 +404,14 @@ const removeEverywhere = async (reminder) => {
   await messageService.deleteForEntity('reminder', reminder._id);
   await reminder.deleteOne();
   reminderSync.remove(audienceOf(reminder), reminder._id);
+  if (reminder.earlyOf) {
+    // Only the early ring was removed: the main reminder stops asking for one.
+    await Reminder.updateOne({ _id: reminder.earlyOf }, { $set: { earlyMinutes: null } }, { timestamps: false });
+  } else {
+    reminder.earlyMinutes = null;
+    await syncEarly(reminder);
+    await linkTask(reminder, null);
+  }
   broadcast(reminder);
 };
 
@@ -266,8 +427,46 @@ const deleteReminder = async (reminderId, userId) => {
 
 // A deleted task takes its reminders with it, off the phones as well.
 const removeForTask = async (taskId) => {
-  const reminders = await Reminder.find({ task: taskId }).populate(WITH);
+  // The main ones: each takes its early ring along.
+  const reminders = await Reminder.find({ task: taskId, earlyOf: null }).populate(WITH);
   for (const reminder of reminders) await removeEverywhere(reminder);
+};
+
+/**
+ * The task was marked done: its reminders are switched off for everybody, so
+ * nothing rings for work that is finished. They stay listed, switched off,
+ * and can be switched on again by hand if the task is reopened.
+ */
+const disableForTask = async (taskId) => {
+  const reminders = await Reminder.find({ task: taskId, earlyOf: null, enabled: true }).populate(WITH);
+  for (const reminder of reminders) {
+    const ringers = ringersOf(reminder);
+    reminder.enabled = false;
+    await reminder.save();
+    reminderSync.remove(ringers, reminder._id);
+    await syncEarly(reminder);
+    broadcast(reminder);
+  }
+};
+
+/**
+ * The task's assignees changed. Its reminders remember them, and one that is
+ * for "the assignees" moves to the new people's phones and off the old ones'.
+ */
+const syncForTask = async (task) => {
+  const reminders = await Reminder.find({ task: task._id, earlyOf: null }).populate(WITH);
+  for (const reminder of reminders) {
+    const before = ringersOf(reminder);
+    reminder.assignees = (task.assignees ?? []).map((user) => user?._id ?? user);
+    await reminder.save();
+    if (audienceKind(reminder) === 'assignees') {
+      const ringers = ringersOf(reminder);
+      reminderSync.upsert(ringers, alarmOf(reminder));
+      reminderSync.remove(before.filter((id) => !ringers.includes(id)), reminder._id);
+      broadcast(reminder);
+    }
+    await syncEarly(reminder);
+  }
 };
 
 /**
@@ -283,7 +482,7 @@ const forgetMember = async (groupId, userId) => {
   }
   await Reminder.updateMany(
     { group: groupId },
-    { $pull: { mutedBy: userId, armedBy: userId } },
+    { $pull: { mutedBy: userId, armedBy: userId, assignees: userId } },
     { timestamps: false }
   );
   reminderSync.refresh([userId]);
@@ -309,11 +508,17 @@ module.exports = {
   updateReminder,
   deleteReminder,
   removeForTask,
+  disableForTask,
+  syncForTask,
   forgetMember,
   markArmed,
   // For the sweep and the tests.
   WITH,
+  audienceKind,
   audienceOf,
+  wantedAudience,
+  earlyLabel,
+  earlyTimeFor,
   ringsFor,
   ringersOf,
   alarmOf,

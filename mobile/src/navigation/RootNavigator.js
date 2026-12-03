@@ -35,6 +35,7 @@ import AiItineraryPrefsScreen from '../screens/AiItineraryPrefsScreen';
 import UploadPhotosScreen from '../screens/UploadPhotosScreen';
 import FaceScanScreen from '../screens/FaceScanScreen';
 import TaskDetailScreen from '../screens/TaskDetailScreen';
+import TimerScreen from '../screens/TimerScreen';
 import RemindersScreen from '../screens/RemindersScreen';
 import ContributionsScreen from '../screens/ContributionsScreen';
 import ContactUsScreen from '../screens/ContactUsScreen';
@@ -45,6 +46,7 @@ import WalletScreen from '../screens/WalletScreen';
 import CallScreen from '../screens/CallScreen';
 import FaqScreen from '../screens/FaqScreen';
 import PrivacyPolicyScreen from '../screens/PrivacyPolicyScreen';
+import ReminderAlertScreen from '../screens/ReminderAlertScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -100,7 +102,9 @@ const RootNavigator = () => {
       {/* `=== false`, not falsy: a user saved on the phone before the server
           sent this flag must not be held here while offline. The next answer
           from the server refreshes it. */}
-      {user && user.profileComplete === false ? (
+      {/* Only a missing username holds sign-up here now (it is picked automatically);
+          a missing phone number can be added later in Edit Profile. */}
+      {user && user.profileComplete === false && !user.username ? (
         <Stack.Screen
           name="CompleteProfile"
           component={CompleteProfileScreen}
@@ -211,9 +215,19 @@ const RootNavigator = () => {
             options={{ headerShown: false }}
           />
           <Stack.Screen
+            name="Timer"
+            component={TimerScreen}
+            options={{ headerShown: false, animation: 'slide_from_bottom' }}
+          />
+          <Stack.Screen
             name="Reminders"
             component={RemindersScreen}
             options={{ headerShown: false }}
+          />
+          <Stack.Screen
+            name="ReminderAlert"
+            component={ReminderAlertScreen}
+            options={{ headerShown: false, presentation: 'fullScreenModal', animation: 'fade' }}
           />
           <Stack.Screen
             name="Contributions"

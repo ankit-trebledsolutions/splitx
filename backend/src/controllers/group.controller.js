@@ -7,6 +7,11 @@ const createGroup = asyncHandler(async (req, res) => {
   res.status(201).json({ success: true, data: { group } });
 });
 
+const updateGroup = asyncHandler(async (req, res) => {
+  const group = await groupService.updateGroup(req.params.groupId, req.user._id, req.body);
+  res.json({ success: true, data: { group } });
+});
+
 const listGroups = asyncHandler(async (req, res) => {
   const groups = await groupService.listGroupsForUser(req.user._id);
   res.json({ success: true, data: { groups } });
@@ -76,6 +81,7 @@ const getContributions = asyncHandler(async (req, res) => {
 
 module.exports = {
   createGroup,
+  updateGroup,
   listGroups,
   getGroup,
   joinGroup,

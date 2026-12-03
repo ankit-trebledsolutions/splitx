@@ -171,7 +171,7 @@ const WalletScreen = ({ navigation }) => {
               {missing ? 'Wallet is not ready yet' : 'Could not load your wallet'}
             </Text>
             <Text style={styles.emptyText}>
-              {missing ? 'Credits arrive with the next Splix update. Check back soon.' : error.message}
+              {missing ? 'Credits arrive with the next Daizo update. Check back soon.' : error.message}
             </Text>
             {missing ? null : (
               <GradientButton
@@ -324,7 +324,7 @@ const WalletScreen = ({ navigation }) => {
         <View style={styles.rowBody}>
           <Text style={styles.rowTitle}>Need more credits?</Text>
           <Text style={styles.rowDetail}>
-            Credits can’t be bought in the app yet. Ask the Splix team.
+            Credits can’t be bought in the app yet. Ask the Daizo team.
           </Text>
         </View>
         <Ionicons name="chevron-forward" size={16} color={theme.textMuted} />

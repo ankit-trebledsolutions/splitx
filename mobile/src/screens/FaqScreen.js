@@ -33,7 +33,7 @@ const FAQS = [
     id: 'payment-methods',
     question: 'What payment methods are accepted?',
     answer:
-      'Splix tracks who owes whom — settling up happens outside the app for now. Record a payment as settled from the expense detail screen once it has been paid.',
+      'Daizo tracks who owes whom — settling up happens outside the app for now. Record a payment as settled from the expense detail screen once it has been paid.',
   },
   {
     id: 'delete-account',
@@ -80,7 +80,7 @@ const FaqScreen = ({ navigation }) => {
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <Text style={styles.intro}>
-          How can we help you? Find answers to frequently asked questions about Splix.
+          How can we help you? Find answers to frequently asked questions about Daizo.
         </Text>
 
         {FAQS.map((faq) => {

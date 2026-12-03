@@ -1,18 +1,33 @@
 {
   "expo": {
-    "name": "Splix",
+    "name": "Daizo",
     "slug": "splity",
     "scheme": "splix",
     "version": "1.1.0",
     "orientation": "portrait",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "splash": {
       "backgroundColor": "#060D11"
     },
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.splity.app",
-      "buildNumber": "2"
+      "bundleIdentifier": "com.daizo.app",
+      "buildNumber": "10",
+      "config": {
+        "usesNonExemptEncryption": false
+      },
+      "infoPlist": {
+        "NSAlarmKitUsageDescription": "Daizo rings your reminders like an alarm, so you don't miss them."
+      },
+      "splash": {
+        "image": "./assets/splash-ios.png",
+        "resizeMode": "contain",
+        "backgroundColor": "#0A0A0A"
+      },
+      "associatedDomains": [
+        "applinks:srv2035255.hstgr.cloud"
+      ]
     },
     "android": {
       "package": "com.splity.app",
@@ -63,22 +78,22 @@
       [
         "@config-plugins/react-native-webrtc",
         {
-          "cameraPermission": "Splix needs camera access for group video calls",
-          "microphonePermission": "Splix needs microphone access for group calls"
+          "cameraPermission": "Daizo needs camera access for group video calls",
+          "microphonePermission": "Daizo needs microphone access for group calls"
         }
       ],
       [
         "@react-native-google-signin/google-signin",
         {
-          "iosUrlScheme": "com.googleusercontent.apps.PASTE-YOUR-IOS-CLIENT-ID-PREFIX"
+          "iosUrlScheme": "com.googleusercontent.apps.767903745715-drmqg33t25j26vt5prfjtrkjeiqi75k9"
         }
       ],
       "expo-notifications",
       [
         "expo-media-library",
         {
-          "savePhotosPermission": "Splix saves photos from your group galleries to your phone.",
-          "photosPermission": "Splix saves photos from your group galleries to your phone.",
+          "savePhotosPermission": "Daizo saves photos from your group galleries to your phone.",
+          "photosPermission": "Daizo lets you pick photos and videos to share in your groups, and saves group photos to your phone.",
           "isAccessMediaLocationEnabled": false,
           "granularPermissions": []
         }
@@ -86,20 +101,22 @@
       [
         "expo-contacts",
         {
-          "contactsPermission": "Splix shows your contacts so you can invite friends to your groups. They never leave your phone."
+          "contactsPermission": "Daizo shows your contacts so you can invite friends to your groups. They never leave your phone."
         }
       ],
       [
         "expo-audio",
         {
-          "microphonePermission": "Splix uses the microphone to record voice notes and for group calls."
+          "microphonePermission": "Daizo uses the microphone to record voice notes and for group calls."
         }
       ],
       "expo-asset",
       "@react-native-community/datetimepicker",
       "expo-video",
       "expo-secure-store",
-      "./plugins/withReleaseSigning"
+      "./plugins/withReleaseSigning",
+      "./plugins/withPodsDeploymentTarget",
+      "./plugins/withSceneLifecycle"
     ]
   }
 }

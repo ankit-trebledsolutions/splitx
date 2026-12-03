@@ -10,13 +10,19 @@ import { formatTime } from '../utils/format';
 import { alarmsSupported, nextRingAt } from '../utils/reminderAlarms';
 
 
-// Tomorrow at 10:00 AM by default.
-const defaultRemindAt = () => {
+// The next whole minute by default (2:09 pm -> 2:10 pm), so a reminder for
+// "in a couple of minutes" is one nudge of the time away.
+const nextMinute = () => {
   const date = new Date();
-  date.setDate(date.getDate() + 1);
-  date.setHours(10, 0, 0, 0);
+  date.setSeconds(0, 0);
+  date.setMinutes(date.getMinutes() + 1);
   return date;
 };
+const defaultRemindAt = nextMinute;
+
+// A day picked that is today, with a time already gone (e.g. 10:00 AM in the
+// afternoon), moves to the next minute instead of showing an error.
+const notPast = (date) => (date.getTime() <= Date.now() ? nextMinute() : date);
 
 // An alarm rings on the minute, so seconds are dropped from whatever comes in.
 const onTheMinute = (value) => {
@@ -119,7 +125,7 @@ const ReminderSheet = ({
   const shiftDate = (days) => {
     const next = new Date(remindAt);
     next.setDate(next.getDate() + days);
-    change(next);
+    change(notPast(next));
   };
 
   const shiftTime = (minutes) => {
@@ -147,7 +153,13 @@ const ReminderSheet = ({
       setError('What should we remind you about?');
       return;
     }
-    if (timeChanged && remindAt.getTime() <= Date.now()) {
+    let ringAt = remindAt;
+    // The default (next minute) went by while the title was typed: keep it current.
+    if (!editing && remindAt.getTime() === startedAt && remindAt.getTime() <= Date.now()) {
+      ringAt = nextMinute();
+      setRemindAt(ringAt);
+    }
+    if (timeChanged && ringAt.getTime() <= Date.now()) {
       setTimeError('That time has already passed. Pick a later one.');
       return;
     }
@@ -157,7 +169,7 @@ const ReminderSheet = ({
         title: title.trim(),
         // When editing, an emptied note has to be sent to be cleared.
         subtitle: notes.trim() || (editing ? '' : undefined),
-        ...(timeChanged ? { remindAt: remindAt.toISOString() } : {}),
+        ...(timeChanged ? { remindAt: ringAt.toISOString() } : {}),
         ...(personal || !canChangeScope ? {} : { scope }),
         repeatWeekly,
       });
@@ -172,7 +184,7 @@ const ReminderSheet = ({
       title={editing ? 'Edit Reminder' : 'New Reminder'}
       subtitle={
         alarmsSupported
-          ? 'Rings like an alarm, even when Splix is closed'
+          ? 'Rings like an alarm, even when Daizo is closed'
           : 'Never miss what matters on this trip'
       }
       submitLabel={editing ? 'Save Changes' : 'Save Reminder'}
@@ -246,7 +258,7 @@ const ReminderSheet = ({
       </View>
 
       {picker === 'date' ? (
-        <CalendarPanel value={remindAt} onChange={change} onDone={() => setPicker(null)} />
+        <CalendarPanel value={remindAt} onChange={(next) => change(notPast(next))} onDone={() => setPicker(null)} />
       ) : null}
       {picker === 'time' ? (
         <TimeWheel value={remindAt} onChange={change} onDone={() => setPicker(null)} />
