@@ -41,7 +41,7 @@ const AddExpenseScreen = ({ route, navigation }) => {
   const { user } = useAuth();
 
   const [amountText, setAmountText] = useState('');
-  const [description, setDescription] = useState('');
+  const [description, setDescription] = useState(route.params?.description ?? '');
   const [category, setCategory] = useState('general');
   const [paidBy, setPaidBy] = useState(user?._id ?? members[0]?._id);
   const [splitMode, setSplitMode] = useState('equal');

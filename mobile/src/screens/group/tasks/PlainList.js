@@ -1,192 +1,135 @@
-import React, { useMemo } from 'react';
-import { View, Text, SectionList, TouchableOpacity, StyleSheet } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import React from 'react';
+import { View, Text, FlatList, StyleSheet } from 'react-native';
 import MemberAvatars from '../../../components/MemberAvatars';
-import StatTile from '../../../components/StatTile';
-import { radius, spacing, useStyles, useTheme } from '../../../theme';
-import { formatDateTime, isToday, usd } from '../../../utils/format';
+import { Initial, SectionLabel, TaskRow, firstNameOf, sameUser } from '../../../components/tasksUi';
+import { PackingRow } from './PackingList';
+import { minutesLabel } from '../../../utils/taskLists';
+import { formatTime, isToday, usd } from '../../../utils/format';
+import { useStyles } from '../../../theme';
 
-const PRIORITY_COLOR = { high: '#F87171', med: '#F5B342', low: '#17E695' };
-const firstName = (user) => String(user?.name ?? '').trim().split(/\s+/)[0] || 'someone';
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+// "Today 2:30 PM", "Tomorrow 9:00 AM", "Fri 5:00 PM", then "10 Dec".
+export const dueShort = (value) => {
+  if (!value) return null;
+  const due = new Date(value);
+  if (isToday(value)) return `Today ${formatTime(due)}`;
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  const days = Math.floor((due.getTime() - midnight.getTime()) / (24 * 60 * 60 * 1000));
+  if (days === 1) return `Tomorrow ${formatTime(due)}`;
+  if (days > 1 && days < 7) return `${DAYS[due.getDay()]} ${formatTime(due)}`;
+  return `${due.getDate()} ${MONTHS[due.getMonth()]}`;
+};
+
+const names = (users, currentUserId) =>
+  users
+    .slice(0, 2)
+    .map((user) => (sameUser(user, currentUserId) ? 'You' : firstNameOf(user)))
+    .join(', ') + (users.length > 2 ? ` +${users.length - 2}` : '');
 
 /**
- * The Today / Upcoming / Completed layout every list used before lists
- * existed, and still the one for chores, bills, repairs and to-dos. A bill
- * shows its amount; a task with a reminder or a timer shows its little icon.
+ * The line under a task's title: who it is with, what it costs, when it is
+ * due and whether it rings ("Rahul · due 10 Dec 🔔"); for a finished one,
+ * who ticked it.
  */
-const PlainList = ({ tasks, currentUserId, onToggle, onOpenTask, emptyText, header }) => {
-  const theme = useTheme();
+export const taskSubtitle = (task, currentUserId) => {
+  const parts = [];
+  if (task.status === 'done') {
+    const by = task.completedBy;
+    if (by) parts.push(sameUser(by, currentUserId) ? 'You' : firstNameOf(by));
+    if (task.amount != null) parts.push(usd(task.amount));
+    return parts.join(' · ') || null;
+  }
+  if (task.assignees?.length) parts.push(names(task.assignees, currentUserId));
+  if (task.amount != null) parts.push(usd(task.amount));
+  if (task.alert?.kind === 'timer') parts.push(`${minutesLabel(task.alert.minutes ?? 25)} timer`);
+  const due = dueShort(task.dueAt);
+  if (due) {
+    const late = new Date(task.dueAt).getTime() < Date.now();
+    parts.push(`${late ? 'was due' : 'due'} ${due}${task.alert?.kind === 'reminder' ? ' \u{1F514}' : ''}`);
+  }
+  if (!parts.length && task.source?.text) return `From chat: “${task.source.text}”`;
+  return parts.join(' · ') || null;
+};
+
+// What sits on the right of a task's row: who it is with, or that it rings.
+export const taskRight = (task) => {
+  if (task.assignees?.length === 1) return <Initial user={task.assignees[0]} size={28} />;
+  if (task.assignees?.length > 1) return <MemberAvatars users={task.assignees} size={26} max={3} />;
+  if (task.status !== 'done' && task.alert) {
+    return <Text style={{ fontSize: 18 }}>{task.alert.kind === 'timer' ? '⏱️' : '⏰'}</Text>;
+  }
+  return null;
+};
+
+/**
+ * A plain checklist, as "Before we go" is drawn: a tick box, the task, a
+ * quieter line under it, and who it is with on the right. Finished tasks stay
+ * in place, struck through.
+ *
+ *   header   drawn above the rows (a board's view switcher)
+ *   extra    { title, tasks, onClaim }: a second block under the list, for the
+ *            shared things still to pack on a trip's "Before we go"
+ */
+const PlainList = ({ tasks, currentUserId, onToggle, onOpenTask, emptyText, header, extra }) => {
   const styles = useStyles(makeStyles);
-  const { sections, stats } = useMemo(() => {
-    const open = tasks.filter((t) => t.status === 'open');
-    const done = tasks.filter((t) => t.status === 'done');
-    const today = open.filter((t) => isToday(t.dueAt));
-    const upcoming = open.filter((t) => !isToday(t.dueAt));
-
-    const built = [];
-    if (today.length) built.push({ title: 'Today', accent: '#F5B342', data: today });
-    if (upcoming.length) built.push({ title: 'Upcoming', accent: theme.accentBlue, data: upcoming });
-    if (done.length) built.push({ title: 'Completed', accent: theme.accentGreen, data: done });
-
-    return {
-      sections: built,
-      stats: { open: open.length, today: today.length, done: done.length },
-    };
-  }, [tasks, theme]);
-
-  const renderTask = ({ item }) => {
-    const isDone = item.status === 'done';
-    const by = isDone && item.completedBy ? item.completedBy : null;
-    const meta = by
-      ? String(by._id) === String(currentUserId)
-        ? 'Ticked by you'
-        : `Ticked by ${firstName(by)}`
-      : item.dueAt
-        ? `Due ${formatDateTime(item.dueAt)}`
-        : 'No due date';
-    return (
-      <TouchableOpacity style={styles.card} activeOpacity={0.85} onPress={() => onOpenTask?.(item)}>
-        <TouchableOpacity
-          style={[styles.checkbox, isDone && styles.checkboxDone]}
-          onPress={() => onToggle?.(item)}
-          hitSlop={styles.hitSlop}
-          activeOpacity={0.7}
-          accessibilityRole="checkbox"
-          accessibilityState={{ checked: isDone }}
-          accessibilityLabel={item.title}
-        >
-          {isDone && <Ionicons name="checkmark" size={13} color="#04241A" />}
-        </TouchableOpacity>
-
-        <View style={styles.cardBody}>
-          <Text style={[styles.title, isDone && styles.titleDone]} numberOfLines={1}>
-            {item.title}
-          </Text>
-          <View style={styles.metaRow}>
-            {item.alert ? (
-              <Ionicons
-                name={item.alert.kind === 'timer' ? 'timer-outline' : 'alarm-outline'}
-                size={12}
-                color={theme.accentGreen}
-              />
-            ) : null}
-            <Text style={styles.meta} numberOfLines={1}>
-              {meta}
-            </Text>
-          </View>
-          {item.source?.text ? (
-            <Text style={styles.source} numberOfLines={1}>
-              From chat: “{item.source.text}”
-            </Text>
-          ) : null}
-        </View>
-
-        <View style={styles.cardRight}>
-          {item.amount != null ? (
-            <Text style={[styles.amount, isDone && styles.amountDone]}>{usd(item.amount)}</Text>
-          ) : (
-            <View style={[styles.priorityDot, { backgroundColor: PRIORITY_COLOR[item.priority] ?? '#F5B342' }]} />
-          )}
-          {item.assignees?.length ? <MemberAvatars users={item.assignees} size={20} max={3} /> : null}
-        </View>
-      </TouchableOpacity>
-    );
-  };
+  const extras = extra?.tasks ?? [];
 
   return (
-    <SectionList
-      sections={sections}
+    <FlatList
+      data={tasks}
       keyExtractor={(item) => item._id}
-      renderItem={renderTask}
-      stickySectionHeadersEnabled={false}
+      renderItem={({ item, index }) => (
+        <TaskRow
+          title={item.title}
+          subtitle={taskSubtitle(item, currentUserId)}
+          done={item.status === 'done'}
+          last={index === tasks.length - 1}
+          onToggle={() => onToggle?.(item)}
+          onPress={() => onOpenTask?.(item)}
+          right={taskRight(item)}
+        />
+      )}
       contentContainerStyle={styles.list}
       showsVerticalScrollIndicator={false}
-      ListHeaderComponent={
-        <>
-          {header}
-          <View style={styles.statRow}>
-            <StatTile value={stats.open} label="Open" color={theme.accentBlue} />
-            <StatTile value={stats.today} label="Today" color="#F5B342" />
-            <StatTile value={stats.done} label="Done" color={theme.accentGreen} />
+      ListHeaderComponent={header ? <View style={styles.header}>{header}</View> : null}
+      ListEmptyComponent={extras.length ? null : <Text style={styles.empty}>{emptyText}</Text>}
+      ListFooterComponent={
+        extras.length ? (
+          <View>
+            <SectionLabel title={extra.title} />
+            {extras.map((item, index) => (
+              <PackingRow
+                key={item._id}
+                item={item}
+                currentUserId={currentUserId}
+                onToggle={onToggle}
+                onOpenTask={onOpenTask}
+                onClaim={extra.onClaim}
+                last={index === extras.length - 1}
+              />
+            ))}
           </View>
-        </>
+        ) : null
       }
-      renderSectionHeader={({ section }) => (
-        <View style={styles.sectionHeader}>
-          <View style={[styles.sectionDot, { backgroundColor: section.accent }]} />
-          <Text style={styles.sectionTitle}>{section.title.toUpperCase()}</Text>
-          <View style={styles.sectionCount}>
-            <Text style={styles.sectionCountText}>{section.data.length}</Text>
-          </View>
-        </View>
-      )}
-      ListEmptyComponent={<Text style={styles.empty}>{emptyText}</Text>}
     />
   );
 };
 
 const makeStyles = (theme) =>
   StyleSheet.create({
-    hitSlop: { top: 10, bottom: 10, left: 10, right: 10 },
-    list: { paddingHorizontal: spacing.md, paddingBottom: 110 },
-    statRow: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
+    list: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 110 },
+    header: { marginBottom: 6 },
     empty: {
       color: theme.textMuted,
-      fontSize: 13,
-      lineHeight: 20,
+      fontSize: 14,
+      lineHeight: 21,
       textAlign: 'center',
-      marginTop: spacing.xl,
-      paddingHorizontal: spacing.md,
+      marginTop: 32,
+      paddingHorizontal: 16,
     },
-
-    sectionHeader: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      marginTop: spacing.lg,
-      marginBottom: spacing.sm,
-    },
-    sectionDot: { width: 6, height: 6, borderRadius: 3 },
-    sectionTitle: { color: theme.textMuted, fontSize: 10, fontWeight: '800', letterSpacing: 0.9 },
-    sectionCount: {
-      backgroundColor: theme.overlay,
-      borderRadius: 8,
-      paddingHorizontal: 6,
-      paddingVertical: 1,
-    },
-    sectionCountText: { color: theme.textMuted, fontSize: 9, fontWeight: '700' },
-
-    card: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      backgroundColor: theme.surface,
-      borderWidth: 1,
-      borderColor: theme.border,
-      borderRadius: radius.lg,
-      padding: spacing.md,
-      marginBottom: spacing.sm,
-    },
-    checkbox: {
-      width: 22,
-      height: 22,
-      borderRadius: 7,
-      borderWidth: 1.5,
-      borderColor: theme.textMuted,
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginRight: spacing.md,
-    },
-    checkboxDone: { backgroundColor: theme.accentFill, borderColor: theme.accentFill },
-    cardBody: { flex: 1 },
-    title: { color: theme.text, fontSize: 14, fontWeight: '600' },
-    titleDone: { color: theme.textMuted, textDecorationLine: 'line-through' },
-    metaRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 3 },
-    meta: { color: theme.textMuted, fontSize: 11, flexShrink: 1 },
-    source: { color: theme.textMuted, fontSize: 10, fontStyle: 'italic', marginTop: 2 },
-    cardRight: { alignItems: 'flex-end', gap: 6, marginLeft: spacing.sm },
-    priorityDot: { width: 8, height: 8, borderRadius: 4 },
-    amount: { color: theme.text, fontSize: 14, fontWeight: '800' },
-    amountDone: { color: theme.textMuted },
   });
 
 export default PlainList;

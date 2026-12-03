@@ -1,27 +1,29 @@
 import React, { useMemo } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import GroceryList from './tasks/GroceryList';
+import ChoresList from './tasks/ChoresList';
 import PackingList from './tasks/PackingList';
 import WorkBoard from './tasks/WorkBoard';
 import PlainList from './tasks/PlainList';
+import { SegmentedTabs, tasksLook } from '../../components/tasksUi';
 import { listLayout, listMeta, listOf, tabsFor, tripCountdown } from '../../utils/taskLists';
-import { radius, spacing, useStyles, useTheme } from '../../theme';
+import { useStyles, useTheme } from '../../theme';
 
 const EMPTY_TEXT = {
   repair: 'Leaking tap? Add it here.',
   on_trip: 'Nothing here yet. Add what you want to do once you are there.',
-  bill: 'No bills yet. Tap + to add rent, electricity or Wi-Fi.',
-  chore: 'No chores yet. Tap + to add the first one.',
-  todo: 'No tasks yet — mention something like “don\'t forget to book tickets” in chat and Daizo will offer to add it.',
+  bill: 'No bills yet. Tap + Bill to add rent, electricity or Wi-Fi.',
+  todo: 'No tasks yet. Mention something like “don’t forget to book tickets” in chat and Daizo will offer to add it.',
 };
 
 /**
- * A group's Tasks tab. The group's lists are tabs along the top (none when it
- * has just one), and each list is drawn the way that suits it: a shopping
- * list, a packing list, a board, or the plain Today / Upcoming / Completed.
+ * A group's Tasks tab, drawn as in the Tasks concept. A trip opens with its
+ * countdown card; the group's lists are a segmented bar (none when it has
+ * just one); and each list is drawn the way that suits it: a shopping list,
+ * the week's chores, a checklist, a packing list, or a board.
  *
- *   list / onListChange   which tab is showing; the parent owns it so the +
+ *   list / onListChange   which tab is showing; the parent owns it so the add
  *                         button adds to the list on screen
  */
 const TasksTab = ({
@@ -36,18 +38,30 @@ const TasksTab = ({
   onClaim,
   onMove,
   onQuickAdd,
+  onAtShop,
+  onSplitBill,
 }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
+  const look = tasksLook(theme);
   const tabs = useMemo(() => tabsFor(group, tasks), [group, tasks]);
   const active = tabs.includes(list) ? list : tabs[0];
   const shown = useMemo(() => tasks.filter((task) => listOf(task) === active), [tasks, active]);
   const countdown = group?.groupType === 'trip' ? tripCountdown(group.startDate, group.totalDays) : null;
+  const bookings = useMemo(() => tasks.filter((task) => listOf(task) === 'before_trip'), [tasks]);
+  // Shared things nobody has packed yet, shown under "Before we go" too.
+  const toBring = useMemo(
+    () =>
+      active === 'before_trip'
+        ? tasks.filter((task) => listOf(task) === 'packing' && task.section === 'shared' && task.status !== 'done')
+        : [],
+    [tasks, active]
+  );
 
   if (loading) {
     return (
       <View style={styles.loading}>
-        <ActivityIndicator color={theme.accentGreen} />
+        <ActivityIndicator color={look.green} />
       </View>
     );
   }
@@ -58,91 +72,79 @@ const TasksTab = ({
   return (
     <View style={styles.fill}>
       {countdown ? (
-        <View style={styles.countdown}>
-          <Ionicons name="airplane" size={16} color={theme.accentGreen} />
-          <Text style={styles.countdownText}>{countdown}</Text>
-        </View>
+        <LinearGradient
+          colors={theme.isDark ? ['#101C36', '#0E2B27'] : ['#DBEAFE', '#DCFCE7']}
+          start={{ x: 0, y: 0.5 }}
+          end={{ x: 1, y: 0.5 }}
+          style={styles.countdown}
+        >
+          {countdown.big ? <Text style={styles.countdownBig}>{countdown.big}</Text> : null}
+          <View style={styles.countdownBody}>
+            <Text style={styles.countdownLabel} numberOfLines={1}>
+              {countdown.label}
+            </Text>
+            {bookings.length ? (
+              <Text style={styles.countdownSub} numberOfLines={1}>
+                {bookings.filter((task) => task.status === 'done').length} of {bookings.length} bookings done
+              </Text>
+            ) : null}
+          </View>
+          <Text style={styles.countdownEmoji}>{'\u{1F3D6}️'}</Text>
+        </LinearGradient>
       ) : null}
 
       {tabs.length > 1 ? (
-        <View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
-            {tabs.map((key) => {
-              const meta = listMeta(key);
-              const on = key === active;
-              const open = tasks.filter((task) => listOf(task) === key && task.status !== 'done').length;
-              return (
-                <TouchableOpacity
-                  key={key}
-                  style={[styles.tab, on && styles.tabOn]}
-                  activeOpacity={0.8}
-                  onPress={() => onListChange?.(key)}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: on }}
-                  accessibilityLabel={`${meta.label}, ${open} open`}
-                >
-                  <Ionicons name={meta.icon} size={15} color={on ? '#04121C' : theme.textMuted} />
-                  <Text style={[styles.tabText, on && styles.tabTextOn]}>{meta.label}</Text>
-                  {open ? (
-                    <View style={[styles.tabCount, on && styles.tabCountOn]}>
-                      <Text style={[styles.tabCountText, on && styles.tabTextOn]}>{open}</Text>
-                    </View>
-                  ) : null}
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-        </View>
+        <SegmentedTabs
+          style={styles.tabs}
+          items={tabs.map((key) => ({ key, label: listMeta(key).label, emoji: listMeta(key).emoji }))}
+          value={active}
+          onChange={onListChange}
+        />
       ) : null}
 
       <View style={styles.fill}>
-        {layout === 'grocery' ? <GroceryList {...shared} onQuickAdd={onQuickAdd} /> : null}
+        {layout === 'grocery' ? (
+          <GroceryList {...shared} onQuickAdd={onQuickAdd} onAtShop={onAtShop} onSplitBill={onSplitBill} />
+        ) : null}
+        {layout === 'chores' ? <ChoresList {...shared} members={group?.members ?? []} /> : null}
         {layout === 'packing' ? <PackingList {...shared} onClaim={onClaim} /> : null}
         {layout === 'board' ? <WorkBoard {...shared} onMove={onMove} /> : null}
         {layout === 'plain' ? (
-          <PlainList {...shared} emptyText={EMPTY_TEXT[active] ?? 'Nothing here yet. Tap + to add the first one.'} />
+          <PlainList
+            {...shared}
+            emptyText={EMPTY_TEXT[active] ?? 'Nothing here yet. Tap + Task to add the first one.'}
+            extra={toBring.length ? { title: 'Packing · Shared things', tasks: toBring, onClaim } : null}
+          />
         ) : null}
       </View>
     </View>
   );
 };
 
-const makeStyles = (theme) =>
-  StyleSheet.create({
+const makeStyles = (theme) => {
+  const look = tasksLook(theme);
+  return StyleSheet.create({
     fill: { flex: 1 },
     loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
     countdown: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 8,
-      marginHorizontal: spacing.md,
-      marginTop: spacing.sm,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm + 2,
-      borderRadius: radius.lg,
+      gap: 14,
+      marginHorizontal: 20,
+      marginTop: 10,
+      paddingHorizontal: 18,
+      paddingVertical: 14,
+      borderRadius: 22,
       borderWidth: 1,
-      borderColor: `${theme.accentGreen}55`,
-      backgroundColor: `${theme.accentGreen}14`,
+      borderColor: look.cardBorder,
     },
-    countdownText: { color: theme.text, fontSize: 15, fontWeight: '800' },
-    tabs: { paddingHorizontal: spacing.md, paddingTop: spacing.sm, gap: spacing.sm },
-    tab: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      borderWidth: 1,
-      borderColor: theme.border,
-      backgroundColor: theme.surface,
-      borderRadius: 999,
-      paddingHorizontal: 14,
-      paddingVertical: 8,
-    },
-    tabOn: { backgroundColor: theme.accentFill, borderColor: theme.accentFill },
-    tabText: { color: theme.textMuted, fontSize: 13, fontWeight: '700' },
-    tabTextOn: { color: '#04121C' },
-    tabCount: { backgroundColor: theme.overlay, borderRadius: 8, paddingHorizontal: 6, paddingVertical: 1 },
-    tabCountOn: { backgroundColor: 'rgba(4,18,28,0.14)' },
-    tabCountText: { color: theme.textMuted, fontSize: 11, fontWeight: '800' },
+    countdownBig: { color: theme.text, fontSize: 38, fontWeight: '800', letterSpacing: -1 },
+    countdownBody: { flex: 1 },
+    countdownLabel: { color: theme.text, fontSize: 18, fontWeight: '800' },
+    countdownSub: { color: theme.textMuted, fontSize: 14, marginTop: 2 },
+    countdownEmoji: { fontSize: 26 },
+    tabs: { marginHorizontal: 20, marginTop: 12 },
   });
+};
 
 export default TasksTab;

@@ -50,7 +50,8 @@ import { fetchTasks, createTask, updateTask } from '../api/tasks.api';
 import { fetchReminders, createReminder, updateReminder } from '../api/reminders.api';
 import { syncReminderAlarms } from '../utils/reminderAlarms';
 import { ensureAlarmPermissions } from '../components/AlarmPermissionSheet';
-import { isQuietList, listOf, tabsFor } from '../utils/taskLists';
+import { addLabel, isQuietList, listLayout, listOf, tabsFor } from '../utils/taskLists';
+import { AddPill } from '../components/tasksUi';
 import { fetchItinerary, createItineraryDay, updateItineraryActivity } from '../api/itinerary.api';
 import { fetchPhotos, deletePhotos } from '../api/gallery.api';
 import {
@@ -764,6 +765,7 @@ const GroupChatScreen = ({ route, navigation }) => {
             audience: ensure.audience,
             icon: 'alarm-outline',
             ...(ensure.earlyMinutes ? { earlyMinutes: ensure.earlyMinutes } : {}),
+            ...(ensure.repeatWeekly ? { repeatWeekly: true } : {}),
           });
           task = { ...task, alert: { kind: 'reminder', reminderId: reminder._id } };
           upsertTask(task);
@@ -792,6 +794,18 @@ const GroupChatScreen = ({ route, navigation }) => {
       AppAlert.alert('Could not add it', err.message);
       throw err;
     }
+  };
+
+  // "I'm at the shop": tells the group in the chat, so anyone can add what
+  // they need while there is still time. Asked first: it posts a message.
+  const handleAtShop = () => {
+    AppAlert.alert('Tell the group you are at the shop?', 'A message goes in the chat so everyone can add what they need.', [
+      { text: 'Not now', style: 'cancel' },
+      {
+        text: 'Tell them',
+        onPress: () => handleSend("\u{1F6CD}\uFE0F I'm at the shop. Add anything you need to the grocery list now."),
+      },
+    ]);
   };
 
   // "I'll bring it", or giving it back.
@@ -1646,6 +1660,8 @@ const GroupChatScreen = ({ route, navigation }) => {
           onClaim={handleClaimTask}
           onMove={handleMoveTask}
           onQuickAdd={handleQuickAddTask}
+          onAtShop={handleAtShop}
+          onSplitBill={() => navigation.navigate('AddExpense', { groupId, members: group?.members ?? [], description: 'Groceries' })}
         />
       )}
 
@@ -1798,7 +1814,9 @@ const GroupChatScreen = ({ route, navigation }) => {
     <>
       {/* In the chat the button floats above the composer so it never covers
           Send, and steps aside entirely while the keyboard is up. */}
-      {(fabTab !== 'chat' || !suggestion) && !(fabTab === 'chat' && keyboardVisible) ? (
+      {(fabTab !== 'chat' || !suggestion) &&
+      !(fabTab === 'chat' && keyboardVisible) &&
+      !(fabTab === 'tasks' && listLayout(activeTaskList) === 'grocery') ? (
         <View
           style={[
             styles.fabWrap,
@@ -1833,16 +1851,20 @@ const GroupChatScreen = ({ route, navigation }) => {
             </View>
           )}
 
-          <TouchableOpacity ref={fabRef} style={styles.fab} activeOpacity={0.9} onPress={pressFab}>
-            <LinearGradient
-              colors={theme.gradient}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.fabInner}
-            >
-              <Ionicons name={actionsOpen ? 'close' : 'add'} size={26} color="#04121C" />
-            </LinearGradient>
-          </TouchableOpacity>
+          {fabTab === 'tasks' ? (
+            <AddPill innerRef={fabRef} label={addLabel(activeTaskList)} onPress={pressFab} />
+          ) : (
+            <TouchableOpacity ref={fabRef} style={styles.fab} activeOpacity={0.9} onPress={pressFab}>
+              <LinearGradient
+                colors={theme.gradient}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.fabInner}
+              >
+                <Ionicons name={actionsOpen ? 'close' : 'add'} size={26} color="#04121C" />
+              </LinearGradient>
+            </TouchableOpacity>
+          )}
         </View>
       ) : null}
 

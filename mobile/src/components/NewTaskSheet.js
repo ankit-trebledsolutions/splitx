@@ -16,9 +16,10 @@ import TextField from './TextField';
 import GradientButton from './GradientButton';
 import Avatar from './Avatar';
 import CalendarPanel from './CalendarPanel';
+import { firstNameOf, tasksLook } from './tasksUi';
 import useSheetBottom from '../hooks/useSheetBottom';
-import { radius, spacing, useStyles, useTheme } from '../theme';
-import { formatTime } from '../utils/format';
+import { spacing, useStyles, useTheme } from '../theme';
+import { formatTime, isToday } from '../utils/format';
 import {
   DEFAULT_LIST,
   GROCERY_SECTIONS,
@@ -26,38 +27,33 @@ import {
   TIMER_PRESETS,
   listLayout,
   listMeta,
+  minutesLabel,
 } from '../utils/taskLists';
 
 // "Make sure it gets done": nothing, a reminder that rings at the due time,
 // or a timer started later from the task.
 const ENSURE = [
-  { value: 'none', label: 'Nothing', icon: 'remove-circle-outline' },
-  { value: 'reminder', label: 'Reminder', icon: 'alarm-outline' },
-  { value: 'timer', label: 'Timer', icon: 'timer-outline' },
+  { value: 'none', label: 'Nothing', hint: 'Just a task', emoji: null },
+  { value: 'reminder', label: 'Reminder', hint: 'Rings like an alarm', emoji: '⏰' },
+  { value: 'timer', label: 'Timer', hint: 'Focus countdown', emoji: '⏱️' },
 ];
 
-const AUDIENCES = [
-  { value: 'me', label: 'Only me' },
-  { value: 'assignees', label: 'The assignees' },
-  { value: 'everyone', label: 'Everyone' },
+const PRIORITIES = [
+  { value: 'high', label: 'High', emoji: '\u{1F525}' },
+  { value: 'med', label: 'Medium', emoji: '\u{1F538}' },
+  { value: 'low', label: 'Low', emoji: '\u{1F539}' },
 ];
 
 // What each kind of list asks for. Groceries and packing are quick items with
-// no date unless one is switched on; a bill has an amount instead of a priority.
+// no date unless one is set; a bill has an amount instead of a priority.
 const fieldsFor = (list) => {
   const layout = listLayout(list);
   if (layout === 'grocery') return { quantity: true, sections: GROCERY_SECTIONS, dueByDefault: false };
   if (layout === 'packing') return { quantity: true, sections: PACKING_SECTIONS, dueByDefault: false };
-  if (list === 'bill') return { amount: true, assignees: true, dueByDefault: true };
+  if (list === 'bill') return { amount: true, assignees: true, dueByDefault: true, everyone: true };
   if (layout === 'board') return { priority: true, assignees: true, subtasks: true, dueByDefault: true };
   return { priority: true, assignees: true, dueByDefault: true };
 };
-
-const priorities = (theme) => [
-  { value: 'high', label: 'High', color: theme.danger },
-  { value: 'med', label: 'Med', color: theme.warning },
-  { value: 'low', label: 'Low', color: theme.success },
-];
 
 // Rounds to the next half hour so the default due time is never in the past.
 const defaultDueAt = () => {
@@ -67,20 +63,32 @@ const defaultDueAt = () => {
   return date;
 };
 
-const dateLabel = (date) =>
-  date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+// "Fri, 5 Dec"
+const dateLabel = (date) => `${DAYS[date.getDay()]}, ${date.getDate()} ${MONTHS[date.getMonth()]}`;
+
+// The date chip: "Today", "Fri" within the week, then "5 Dec".
+const dayChip = (date) => {
+  if (isToday(date)) return 'Today';
+  const days = Math.round((date.getTime() - Date.now()) / (24 * 60 * 60 * 1000));
+  return days >= 0 && days < 7 ? DAYS[date.getDay()] : `${date.getDate()} ${MONTHS[date.getMonth()]}`;
+};
 
 /**
  * Bottom sheet for creating a task, either from scratch or pre-filled from a
- * chat message the suggest banner picked up.
+ * chat message the suggest banner picked up. Drawn as "Adding a task" in the
+ * Tasks concept: the title, a row of chips (who, when, how urgent, repeat),
+ * three cards under "Make sure it gets done", and who hears it.
  *   suggestion: { title, from: { name }, text, at } | null
- *   lists      the group's lists (keys); more than one shows a "List" choice
+ *   lists      the group's lists (keys); more than one adds a list chip
  *   list       the list the sheet opens on
  *
  * onSubmit(task, ensure): `task` is the createTask payload. `ensure` is what
  * was picked under "Make sure it gets done":
  *   { kind: 'none' } | { kind: 'timer', minutes }
- *   | { kind: 'reminder', audience, earlyMinutes }   (rings at task.dueAt)
+ *   | { kind: 'reminder', audience, earlyMinutes, repeatWeekly }   (rings at task.dueAt)
  */
 const NewTaskSheet = ({ visible, members = [], suggestion, lists = [DEFAULT_LIST], list: openOn, onClose, onSubmit }) => {
   const theme = useTheme();
@@ -98,13 +106,16 @@ const NewTaskSheet = ({ visible, members = [], suggestion, lists = [DEFAULT_LIST
   const [newSubtask, setNewSubtask] = useState('');
   const [ensure, setEnsure] = useState('reminder');
   const [early, setEarly] = useState(false);
+  const [repeat, setRepeat] = useState(false);
   const [audience, setAudience] = useState('me');
   const [minutes, setMinutes] = useState(25);
-  const fields = fieldsFor(list);
+  // Which chip's choices are open under the row: 'list' | 'assign' | 'date' | null
+  const [panel, setPanel] = useState(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
-  const sheetBottom = useSheetBottom(spacing.lg);
+  const sheetBottom = useSheetBottom(spacing.md);
+  const fields = fieldsFor(list);
 
   // Re-seed each time the sheet opens so a new suggestion replaces the old draft.
   useEffect(() => {
@@ -113,6 +124,7 @@ const NewTaskSheet = ({ visible, members = [], suggestion, lists = [DEFAULT_LIST
     setPriority('high');
     setAssignees([]);
     setDueAt(defaultDueAt());
+    setPanel(null);
     setCalendarOpen(false);
     setError('');
     setSaving(false);
@@ -123,7 +135,7 @@ const NewTaskSheet = ({ visible, members = [], suggestion, lists = [DEFAULT_LIST
     setSubtasks([]);
     setNewSubtask('');
     setEarly(false);
-    setAudience('me');
+    setRepeat(false);
     setMinutes(25);
   }, [visible, suggestion]);
 
@@ -134,22 +146,46 @@ const NewTaskSheet = ({ visible, members = [], suggestion, lists = [DEFAULT_LIST
     const next = fieldsFor(list);
     setHasDue(next.dueByDefault);
     setEnsure(next.dueByDefault ? 'reminder' : 'none');
+    // A bill "rings everyone on the due date" unless told otherwise.
+    setAudience(next.everyone ? 'everyone' : 'me');
     setSection(next.sections ? next.sections[next.sections.length - 1].key : '');
     setCalendarOpen(false);
   }, [visible, list]);
+
+  const togglePanel = (name) => {
+    setPanel((open) => (open === name ? null : name));
+    setCalendarOpen(false);
+  };
 
   const pickEnsure = (value) => {
     setEnsure(value);
     // A reminder rings at the due time, so it needs one.
     if (value === 'reminder') setHasDue(true);
+    else setRepeat(false);
   };
 
-  const toggleDue = () => {
-    setHasDue((on) => {
-      if (on && ensure === 'reminder') setEnsure('none');
+  const clearDue = () => {
+    setHasDue(false);
+    if (ensure === 'reminder') setEnsure('none');
+    setRepeat(false);
+    setPanel(null);
+    setCalendarOpen(false);
+  };
+
+  const toggleRepeat = () => {
+    setRepeat((on) => {
+      // Repeating is the reminder's doing: it rings again each week.
+      if (!on) {
+        setEnsure('reminder');
+        setHasDue(true);
+      }
       return !on;
     });
-    setCalendarOpen(false);
+  };
+
+  const cyclePriority = () => {
+    const index = PRIORITIES.findIndex((option) => option.value === priority);
+    setPriority(PRIORITIES[(index + 1) % PRIORITIES.length].value);
   };
 
   const addSubtask = () => {
@@ -160,9 +196,13 @@ const NewTaskSheet = ({ visible, members = [], suggestion, lists = [DEFAULT_LIST
   };
 
   const toggleAssignee = (memberId) => {
-    setAssignees((prev) =>
-      prev.includes(memberId) ? prev.filter((id) => id !== memberId) : [...prev, memberId]
-    );
+    setAssignees((prev) => {
+      const next = prev.includes(memberId) ? prev.filter((id) => id !== memberId) : [...prev, memberId];
+      // Someone was given the task: the reminder is theirs to hear, as drawn.
+      if (next.length && !prev.length && audience === 'me') setAudience('assignees');
+      if (!next.length && audience === 'assignees') setAudience('me');
+      return next;
+    });
   };
 
   const shiftDate = (days) => {
@@ -173,10 +213,10 @@ const NewTaskSheet = ({ visible, members = [], suggestion, lists = [DEFAULT_LIST
     });
   };
 
-  const shiftTime = (minutes) => {
+  const shiftTime = (by) => {
     setDueAt((prev) => {
       const next = new Date(prev);
-      next.setMinutes(next.getMinutes() + minutes);
+      next.setMinutes(next.getMinutes() + by);
       return next;
     });
   };
@@ -192,7 +232,7 @@ const NewTaskSheet = ({ visible, members = [], suggestion, lists = [DEFAULT_LIST
       return;
     }
     if (ensure === 'reminder' && dueAt.getTime() <= Date.now()) {
-      setError('Pick a due time in the future for the reminder');
+      setError('Pick a time in the future for the reminder');
       return;
     }
     const pending = newSubtask.trim();
@@ -220,6 +260,7 @@ const NewTaskSheet = ({ visible, members = [], suggestion, lists = [DEFAULT_LIST
               // "The assignees" with nobody picked would ring for no one but me anyway.
               audience: audience === 'assignees' && !assignees.length ? 'me' : audience,
               earlyMinutes: early ? 60 : null,
+              repeatWeekly: repeat,
             }
           : ensure === 'timer'
             ? { kind: 'timer', minutes }
@@ -230,37 +271,48 @@ const NewTaskSheet = ({ visible, members = [], suggestion, lists = [DEFAULT_LIST
     }
   };
 
+  const picked = members.filter((member) => assignees.includes(member._id));
+  const assigneeLabel = picked.length
+    ? `${firstNameOf(picked[0])}${picked.length > 1 ? ` +${picked.length - 1}` : ''}`
+    : 'Assign';
+  const priorityNow = PRIORITIES.find((option) => option.value === priority) ?? PRIORITIES[0];
+  const audiences = [
+    { value: 'me', label: 'Only me' },
+    ...(fields.assignees && picked.length
+      ? [{ value: 'assignees', label: picked.length === 1 ? `${firstNameOf(picked[0])} (assigned)` : 'Assigned people' }]
+      : []),
+    { value: 'everyone', label: 'Everyone' },
+  ];
+
+  const chip = (key, emoji, label, { on = false, onPress }) => (
+    <TouchableOpacity
+      key={key}
+      style={[styles.chip, on && styles.chipOn]}
+      activeOpacity={0.8}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+    >
+      {emoji ? <Text style={styles.chipEmoji}>{emoji}</Text> : null}
+      <Text style={[styles.chipText, on && styles.chipTextOn]} numberOfLines={1}>
+        {label}
+      </Text>
+    </TouchableOpacity>
+  );
+
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.backdrop}>
         {/* Behind the sheet, so a tap outside closes it. Not around the sheet: on
             Android a pressable ancestor takes slow drags away from the native
             scroll views inside, leaving only flicks (see FormSheet). */}
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.sheetWrap}
-        >
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" />
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.sheetWrap}>
           <View style={[styles.sheet, { paddingBottom: sheetBottom }]}>
             <View style={styles.grabber} />
+            <Text style={styles.title}>{fields.quantity ? 'New item' : 'New task'}</Text>
 
-            <View style={styles.headerRow}>
-              <View style={styles.headerText}>
-                <Text style={styles.title}>{fields.quantity ? 'New Item' : 'New Task'}</Text>
-                <Text style={styles.subtitle}>
-                  {suggestion ? 'Auto-detected from chat' : `Add to ${listMeta(list).label}`}
-                </Text>
-              </View>
-              <TouchableOpacity style={styles.closeButton} onPress={onClose} activeOpacity={0.7}>
-                <Ionicons name="close" size={18} color={theme.text} />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView
-              style={styles.body}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-            >
+            <ScrollView style={styles.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
               {suggestion?.from && (
                 <View style={styles.quote}>
                   <Avatar name={suggestion.from.name} size={28} solid />
@@ -270,115 +322,154 @@ const NewTaskSheet = ({ visible, members = [], suggestion, lists = [DEFAULT_LIST
                       {suggestion.at ? ` · ${formatTime(suggestion.at)}` : ''}
                     </Text>
                     <Text style={styles.quoteText} numberOfLines={2}>
-                      “{suggestion.text}”
+                      {'“'}
+                      {suggestion.text}
+                      {'”'}
                     </Text>
                   </View>
                 </View>
               )}
 
-              {lists.length > 1 ? (
-                <>
-                  <Text style={styles.label}>List</Text>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
-                    <View style={styles.chipRow}>
-                      {lists.map((key) => {
-                        const active = key === list;
-                        return (
-                          <TouchableOpacity
-                            key={key}
-                            style={[styles.chip, active && styles.chipActive]}
-                            activeOpacity={0.8}
-                            onPress={() => setList(key)}
-                          >
-                            <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                              {listMeta(key).label}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </View>
-                  </ScrollView>
-                </>
-              ) : null}
-
-              <Text style={styles.label}>{fields.quantity ? 'Item' : 'Task Title'}</Text>
-              <TextField
+              <TextInput
+                style={styles.titleInput}
                 value={title}
                 onChangeText={(text) => {
                   setTitle(text);
                   if (error) setError('');
                 }}
                 placeholder={fields.quantity ? 'What is needed?' : 'What needs doing?'}
-                error={error || undefined}
+                placeholderTextColor={theme.textMuted}
+                maxLength={200}
+                returnKeyType="done"
               />
+              {error ? <Text style={styles.error}>{error}</Text> : null}
+
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll} keyboardShouldPersistTaps="handled">
+                <View style={styles.chipRow}>
+                  {lists.length > 1
+                    ? chip('list', listMeta(list).emoji, listMeta(list).label, { onPress: () => togglePanel('list') })
+                    : null}
+                  {fields.assignees
+                    ? chip('assign', '\u{1F464}', assigneeLabel, { on: picked.length > 0, onPress: () => togglePanel('assign') })
+                    : null}
+                  {chip('date', '\u{1F4C5}', hasDue ? dayChip(dueAt) : 'No date', {
+                    onPress: () => {
+                      setHasDue(true);
+                      togglePanel('date');
+                    },
+                  })}
+                  {fields.priority ? chip('priority', priorityNow.emoji, priorityNow.label, { onPress: cyclePriority }) : null}
+                  {chip('repeat', '\u{1F501}', repeat ? 'Every week' : 'Repeat', { on: repeat, onPress: toggleRepeat })}
+                </View>
+              </ScrollView>
+
+              {panel === 'list' ? (
+                <View style={styles.panel}>
+                  <View style={styles.wrap}>
+                    {lists.map((key) =>
+                      chip(key, listMeta(key).emoji, listMeta(key).label, {
+                        on: key === list,
+                        onPress: () => {
+                          setList(key);
+                          setPanel(null);
+                        },
+                      })
+                    )}
+                  </View>
+                </View>
+              ) : null}
+
+              {panel === 'assign' ? (
+                <View style={styles.panel}>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                    <View style={styles.people}>
+                      {members.map((member) => {
+                        const active = assignees.includes(member._id);
+                        return (
+                          <TouchableOpacity
+                            key={member._id}
+                            activeOpacity={0.8}
+                            onPress={() => toggleAssignee(member._id)}
+                            style={styles.person}
+                            accessibilityRole="checkbox"
+                            accessibilityState={{ checked: active }}
+                            accessibilityLabel={member.name}
+                          >
+                            <Avatar name={member.name} size={42} solid style={active ? styles.personOn : styles.personOff} />
+                            <Text style={[styles.personName, active && styles.personNameOn]} numberOfLines={1}>
+                              {firstNameOf(member)}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </ScrollView>
+                </View>
+              ) : null}
+
+              {panel === 'date' && hasDue ? (
+                <View style={styles.panel}>
+                  <View style={styles.dueRow}>
+                    <View style={styles.stepper}>
+                      <TouchableOpacity onPress={() => shiftDate(-1)} style={styles.stepButton} accessibilityLabel="A day earlier">
+                        <Ionicons name="chevron-back" size={16} color={theme.textMuted} />
+                      </TouchableOpacity>
+                      <TouchableOpacity style={styles.stepValue} onPress={() => setCalendarOpen((open) => !open)} activeOpacity={0.7}>
+                        <Text style={styles.stepText}>{dateLabel(dueAt)}</Text>
+                        <Ionicons name={calendarOpen ? 'chevron-up' : 'chevron-down'} size={12} color={theme.textMuted} />
+                      </TouchableOpacity>
+                      <TouchableOpacity onPress={() => shiftDate(1)} style={styles.stepButton} accessibilityLabel="A day later">
+                        <Ionicons name="chevron-forward" size={16} color={theme.textMuted} />
+                      </TouchableOpacity>
+                    </View>
+                    <View style={styles.stepper}>
+                      <TouchableOpacity onPress={() => shiftTime(-30)} style={styles.stepButton} accessibilityLabel="Half an hour earlier">
+                        <Ionicons name="chevron-back" size={16} color={theme.textMuted} />
+                      </TouchableOpacity>
+                      <View style={styles.stepValue}>
+                        <Text style={styles.stepText}>{formatTime(dueAt)}</Text>
+                      </View>
+                      <TouchableOpacity onPress={() => shiftTime(30)} style={styles.stepButton} accessibilityLabel="Half an hour later">
+                        <Ionicons name="chevron-forward" size={16} color={theme.textMuted} />
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                  {calendarOpen ? (
+                    <CalendarPanel value={dueAt} onChange={setDueAt} onDone={() => setCalendarOpen(false)} />
+                  ) : null}
+                  <TouchableOpacity onPress={clearDue} style={styles.noDate} accessibilityRole="button">
+                    <Text style={styles.noDateText}>No date</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : null}
 
               {fields.quantity ? (
-                <>
-                  <Text style={styles.label}>Quantity</Text>
-                  <TextField value={quantity} onChangeText={setQuantity} placeholder="e.g. 2 kg, 1 dozen" />
-                </>
+                <View style={styles.field}>
+                  <TextField label="Quantity" value={quantity} onChangeText={setQuantity} placeholder="e.g. 2 kg, 1 dozen" />
+                </View>
               ) : null}
 
               {fields.sections ? (
                 <>
                   <Text style={styles.label}>{listLayout(list) === 'grocery' ? 'Aisle' : 'Who packs it'}</Text>
-                  <View style={styles.chipWrap}>
-                    {fields.sections.map((option) => {
-                      const active = section === option.key;
-                      return (
-                        <TouchableOpacity
-                          key={option.key}
-                          style={[styles.chip, active && styles.chipActive]}
-                          activeOpacity={0.8}
-                          onPress={() => setSection(option.key)}
-                        >
-                          <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                            {option.label.split(':')[0]}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
+                  <View style={styles.wrap}>
+                    {fields.sections.map((option) =>
+                      chip(option.key, null, option.label, { on: section === option.key, onPress: () => setSection(option.key) })
+                    )}
                   </View>
                 </>
               ) : null}
 
               {fields.amount ? (
-                <>
-                  <Text style={styles.label}>Amount (₹)</Text>
-                  <TextField
-                    value={amount}
-                    onChangeText={setAmount}
-                    placeholder="e.g. 18000"
-                    keyboardType="numeric"
-                  />
-                </>
-              ) : null}
-
-              {fields.priority ? (
-              <>
-              <Text style={styles.label}>Priority</Text>
-              <View style={styles.row}>
-                {priorities(theme).map((option) => {
-                  const active = priority === option.value;
-                  return (
-                    <TouchableOpacity
-                      key={option.value}
-                      style={[
-                        styles.priority,
-                        active && { borderColor: option.color, backgroundColor: `${option.color}1F` },
-                      ]}
-                      activeOpacity={0.8}
-                      onPress={() => setPriority(option.value)}
-                    >
-                      <View style={[styles.priorityDot, { backgroundColor: option.color }]} />
-                      <Text style={[styles.priorityText, active && { color: theme.text }]}>
-                        {option.label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-              </>
+                <View style={styles.field}>
+                <TextField
+                  label={'Amount (₹)'}
+                  value={amount}
+                  onChangeText={setAmount}
+                  placeholder="e.g. 18000"
+                  keyboardType="numeric"
+                />
+                </View>
               ) : null}
 
               {fields.subtasks ? (
@@ -405,200 +496,96 @@ const NewTaskSheet = ({ visible, members = [], suggestion, lists = [DEFAULT_LIST
                       value={newSubtask}
                       onChangeText={setNewSubtask}
                       placeholder="Add a step"
-                      placeholderTextColor={theme.placeholder}
+                      placeholderTextColor={theme.textMuted}
                       onSubmitEditing={addSubtask}
                       returnKeyType="done"
                       maxLength={200}
                     />
                     <TouchableOpacity onPress={addSubtask} hitSlop={8} accessibilityLabel="Add the step">
-                      <Ionicons name="add-circle" size={24} color={theme.accentGreen} />
+                      <Ionicons name="add-circle" size={24} color={tasksLook(theme).green} />
                     </TouchableOpacity>
                   </View>
                 </>
               ) : null}
 
-              {fields.assignees ? (
-              <>
-              <Text style={styles.label}>Assign To</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                <View style={styles.row}>
-                  {members.map((member) => {
-                    const active = assignees.includes(member._id);
-                    return (
-                      <TouchableOpacity
-                        key={member._id}
-                        activeOpacity={0.8}
-                        onPress={() => toggleAssignee(member._id)}
-                        style={styles.assignee}
-                      >
-                        <Avatar
-                          name={member.name}
-                          size={40}
-                          solid
-                          style={active ? styles.assigneeActive : styles.assigneeIdle}
-                        />
-                        {active && <View style={styles.assigneeMark} />}
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </ScrollView>
-              </>
-              ) : null}
-
-              <TouchableOpacity
-                style={styles.switchRow}
-                activeOpacity={0.8}
-                onPress={toggleDue}
-                accessibilityRole="switch"
-                accessibilityState={{ checked: hasDue }}
-              >
-                <Text style={styles.switchLabel}>Due date</Text>
-                <View style={[styles.switchTrack, hasDue && styles.switchTrackOn]}>
-                  <View style={[styles.switchThumb, hasDue && styles.switchThumbOn]} />
-                </View>
-              </TouchableOpacity>
-
-              {hasDue ? (
-              <View style={styles.dueRow}>
-                <View style={styles.dueColumn}>
-                  <Text style={styles.label}>Due Date</Text>
-                  <View style={styles.stepper}>
-                    <TouchableOpacity onPress={() => shiftDate(-1)} style={styles.stepButton}>
-                      <Ionicons name="chevron-back" size={16} color={theme.textMuted} />
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.stepValue}
-                      onPress={() => setCalendarOpen((open) => !open)}
-                      activeOpacity={0.7}
-                    >
-                      <Ionicons name="calendar-outline" size={14} color={theme.accentGreen} />
-                      <Text style={styles.stepText}>{dateLabel(dueAt)}</Text>
-                      <Ionicons
-                        name={calendarOpen ? 'chevron-up' : 'chevron-down'}
-                        size={12}
-                        color={theme.textMuted}
-                      />
-                    </TouchableOpacity>
-                    <TouchableOpacity onPress={() => shiftDate(1)} style={styles.stepButton}>
-                      <Ionicons name="chevron-forward" size={16} color={theme.textMuted} />
-                    </TouchableOpacity>
-                  </View>
-                </View>
-
-                <View style={styles.dueColumn}>
-                  <Text style={styles.label}>Due Time</Text>
-                  <View style={styles.stepper}>
-                    <TouchableOpacity onPress={() => shiftTime(-30)} style={styles.stepButton}>
-                      <Ionicons name="chevron-back" size={16} color={theme.textMuted} />
-                    </TouchableOpacity>
-                    <View style={styles.stepValue}>
-                      <Ionicons name="time-outline" size={14} color={theme.accentGreen} />
-                      <Text style={styles.stepText}>{formatTime(dueAt)}</Text>
-                    </View>
-                    <TouchableOpacity onPress={() => shiftTime(30)} style={styles.stepButton}>
-                      <Ionicons name="chevron-forward" size={16} color={theme.textMuted} />
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              </View>
-              ) : null}
-
-              {hasDue && calendarOpen ? (
-                <CalendarPanel
-                  value={dueAt}
-                  onChange={setDueAt}
-                  onDone={() => setCalendarOpen(false)}
-                />
-              ) : null}
-
               <Text style={styles.label}>Make sure it gets done</Text>
-              <View style={styles.row}>
+              <View style={styles.ensureRow}>
                 {ENSURE.map((option) => {
                   const active = ensure === option.value;
                   return (
                     <TouchableOpacity
                       key={option.value}
-                      style={[styles.priority, active && styles.ensureActive]}
+                      style={[styles.ensure, active && styles.ensureOn]}
                       activeOpacity={0.8}
                       onPress={() => pickEnsure(option.value)}
                       accessibilityRole="radio"
                       accessibilityState={{ selected: active }}
+                      accessibilityLabel={`${option.label}: ${option.hint}`}
                     >
-                      <Ionicons
-                        name={option.icon}
-                        size={15}
-                        color={active ? theme.accentGreen : theme.textMuted}
-                      />
-                      <Text style={[styles.priorityText, active && { color: theme.text }]}>{option.label}</Text>
+                      {option.emoji ? <Text style={styles.ensureEmoji}>{option.emoji}</Text> : <View style={styles.ensureDash} />}
+                      <Text style={styles.ensureLabel}>{option.label}</Text>
+                      <Text style={styles.ensureHint}>{option.hint}</Text>
                     </TouchableOpacity>
                   );
                 })}
               </View>
 
-              {ensure === 'reminder' ? (
-                <View style={styles.ensureBox}>
-                  <Text style={styles.ensureNote}>
-                    Rings like an alarm on {dateLabel(dueAt)} at {formatTime(dueAt)}.
+              {hasDue ? (
+                <TouchableOpacity style={styles.line} activeOpacity={0.8} onPress={() => togglePanel('date')}>
+                  <Text style={styles.lineLabel}>When</Text>
+                  <Text style={styles.lineValue}>
+                    {dateLabel(dueAt)} {'·'} {formatTime(dueAt)}
                   </Text>
+                </TouchableOpacity>
+              ) : null}
+
+              {ensure === 'reminder' ? (
+                <>
                   <TouchableOpacity
-                    style={styles.switchRow}
+                    style={styles.line}
                     activeOpacity={0.8}
                     onPress={() => setEarly((on) => !on)}
                     accessibilityRole="switch"
                     accessibilityState={{ checked: early }}
+                    accessibilityLabel="Also ring 1 hour before"
                   >
-                    <Text style={styles.switchLabel}>Also ring 1 hour before</Text>
-                    <View style={[styles.switchTrack, early && styles.switchTrackOn]}>
-                      <View style={[styles.switchThumb, early && styles.switchThumbOn]} />
-                    </View>
+                    <Text style={styles.lineLabel}>Also ring</Text>
+                    <Text style={[styles.lineValue, !early && styles.lineValueOff]}>{early ? '1 hour before' : 'Off'}</Text>
                   </TouchableOpacity>
+
                   <Text style={styles.label}>Who hears it</Text>
-                  <View style={styles.chipWrap}>
-                    {AUDIENCES.filter((option) => option.value !== 'assignees' || fields.assignees).map((option) => {
-                      const active = audience === option.value;
-                      return (
-                        <TouchableOpacity
-                          key={option.value}
-                          style={[styles.chip, active && styles.chipActive]}
-                          activeOpacity={0.8}
-                          onPress={() => setAudience(option.value)}
-                        >
-                          <Text style={[styles.chipText, active && styles.chipTextActive]}>{option.label}</Text>
-                        </TouchableOpacity>
-                      );
-                    })}
+                  <View style={styles.wrap}>
+                    {audiences.map((option) =>
+                      chip(option.value, null, option.label, {
+                        on: audience === option.value,
+                        onPress: () => setAudience(option.value),
+                      })
+                    )}
                   </View>
-                </View>
+                </>
               ) : null}
 
               {ensure === 'timer' ? (
-                <View style={styles.ensureBox}>
-                  <Text style={styles.ensureNote}>Start it from the task when you sit down to do it.</Text>
-                  <View style={styles.chipWrap}>
-                    {TIMER_PRESETS.map((preset) => {
-                      const active = minutes === preset;
-                      return (
-                        <TouchableOpacity
-                          key={preset}
-                          style={[styles.chip, active && styles.chipActive]}
-                          activeOpacity={0.8}
-                          onPress={() => setMinutes(preset)}
-                        >
-                          <Text style={[styles.chipText, active && styles.chipTextActive]}>{preset} min</Text>
-                        </TouchableOpacity>
-                      );
-                    })}
+                <>
+                  <View style={styles.line}>
+                    <Text style={styles.lineLabel}>Timer</Text>
+                    <Text style={styles.lineValue}>{minutesLabel(minutes)}</Text>
                   </View>
-                </View>
+                  <View style={styles.wrap}>
+                    {TIMER_PRESETS.map((preset) =>
+                      chip(preset, null, minutesLabel(preset), { on: minutes === preset, onPress: () => setMinutes(preset) })
+                    )}
+                  </View>
+                  <Text style={styles.note}>Start it from the task when you sit down to do it.</Text>
+                </>
               ) : null}
             </ScrollView>
 
             <GradientButton
-              title={fields.quantity ? 'Add to list' : 'Save Task'}
+              pill
+              title={fields.quantity ? 'Add item' : 'Add task'}
               onPress={submit}
               loading={saving}
-              glow
               style={styles.save}
             />
           </View>
@@ -608,172 +595,158 @@ const NewTaskSheet = ({ visible, members = [], suggestion, lists = [DEFAULT_LIST
   );
 };
 
-const makeStyles = (theme) => StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.65)', justifyContent: 'flex-end' },
-  sheetWrap: { maxHeight: '92%' },
-  sheet: {
-    backgroundColor: theme.sheet,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    borderWidth: 1,
-    borderColor: theme.border,
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.lg,
-  },
-  grabber: {
-    alignSelf: 'center',
-    width: 42,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: theme.overlayBold,
-    marginTop: spacing.sm,
-    marginBottom: spacing.md,
-  },
-  headerRow: { flexDirection: 'row', alignItems: 'flex-start' },
-  headerText: { flex: 1 },
-  title: { color: theme.text, fontSize: 22, fontWeight: '800' },
-  subtitle: { color: theme.textMuted, fontSize: 12, marginTop: 2 },
-  closeButton: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: theme.overlay,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  body: { marginTop: spacing.md },
+const makeStyles = (theme) => {
+  const look = tasksLook(theme);
+  const field = theme.isDark ? '#181C22' : '#F1F4F8';
+  return StyleSheet.create({
+    backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.65)', justifyContent: 'flex-end' },
+    sheetWrap: { maxHeight: '92%' },
+    sheet: {
+      backgroundColor: theme.isDark ? '#0F1217' : '#FFFFFF',
+      borderTopLeftRadius: 32,
+      borderTopRightRadius: 32,
+      borderWidth: 1,
+      borderColor: look.cardBorder,
+      paddingHorizontal: 20,
+    },
+    grabber: {
+      alignSelf: 'center',
+      width: 40,
+      height: 5,
+      borderRadius: 3,
+      backgroundColor: theme.isDark ? '#3A424D' : '#CBD5E1',
+      marginTop: 10,
+      marginBottom: 16,
+    },
+    title: { color: theme.text, fontSize: 24, fontWeight: '800' },
+    body: { marginTop: 14 },
 
-  quote: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: theme.surface,
-    borderWidth: 1,
-    borderColor: theme.border,
-    borderRadius: radius.md,
-    padding: spacing.sm + 2,
-    marginBottom: spacing.md,
-  },
-  quoteBody: { flex: 1, marginLeft: spacing.sm },
-  quoteMeta: { color: theme.textMuted, fontSize: 11 },
-  quoteText: { color: theme.text, fontSize: 12, fontStyle: 'italic', marginTop: 2 },
+    quote: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: field,
+      borderRadius: 16,
+      padding: 12,
+      marginBottom: 12,
+    },
+    quoteBody: { flex: 1, marginLeft: spacing.sm },
+    quoteMeta: { color: theme.textMuted, fontSize: 11 },
+    quoteText: { color: theme.text, fontSize: 12, fontStyle: 'italic', marginTop: 2 },
 
-  label: {
-    color: theme.textMuted,
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.7,
-    textTransform: 'uppercase',
-    marginBottom: spacing.sm,
-  },
-  row: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md },
+    titleInput: {
+      height: 56,
+      borderRadius: 18,
+      backgroundColor: field,
+      color: theme.text,
+      fontSize: 17,
+      fontWeight: '700',
+      paddingHorizontal: 18,
+    },
+    error: { color: theme.danger, fontSize: 12, marginTop: 6 },
 
-  priority: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    borderWidth: 1,
-    borderColor: theme.border,
-    backgroundColor: theme.surface,
-    borderRadius: radius.md,
-    paddingVertical: spacing.sm + 2,
-  },
-  priorityDot: { width: 8, height: 8, borderRadius: 4 },
-  priorityText: { color: theme.textMuted, fontSize: 13, fontWeight: '600' },
+    chipScroll: { marginTop: 12, marginHorizontal: -20 },
+    chipRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 20 },
+    wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+    chip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      height: 44,
+      borderRadius: 22,
+      borderWidth: 1.5,
+      borderColor: look.cardBorder,
+      backgroundColor: field,
+      paddingHorizontal: 16,
+    },
+    chipOn: { borderColor: look.greenBorder, backgroundColor: look.greenTint },
+    chipEmoji: { fontSize: 14 },
+    chipText: { color: theme.text, fontSize: 15, fontWeight: '700' },
+    chipTextOn: { color: look.green },
 
-  assignee: { position: 'relative' },
-  assigneeIdle: { opacity: 0.45 },
-  assigneeActive: { opacity: 1 },
-  assigneeMark: {
-    position: 'absolute',
-    bottom: -5,
-    alignSelf: 'center',
-    width: 5,
-    height: 5,
-    borderRadius: 3,
-    backgroundColor: theme.accentFill,
-  },
+    panel: { backgroundColor: field, borderRadius: 18, padding: 12, marginTop: 10 },
+    people: { flexDirection: 'row', gap: 14 },
+    person: { alignItems: 'center', width: 56 },
+    personOff: { opacity: 0.4 },
+    personOn: { opacity: 1, borderWidth: 2, borderColor: look.greenBorder },
+    personName: { color: theme.textMuted, fontSize: 11, fontWeight: '600', marginTop: 4 },
+    personNameOn: { color: look.green },
 
-  dueRow: { flexDirection: 'row', gap: spacing.sm },
-  dueColumn: { flex: 1 },
-  stepper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: theme.surface,
-    borderWidth: 1,
-    borderColor: theme.border,
-    borderRadius: radius.md,
-    paddingHorizontal: 2,
-    paddingVertical: spacing.sm,
-    marginBottom: spacing.md,
-  },
-  stepButton: { paddingHorizontal: 6, paddingVertical: 2 },
-  stepValue: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  stepText: { color: theme.text, fontSize: 12, fontWeight: '600' },
+    dueRow: { flexDirection: 'row', gap: 8 },
+    stepper: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: theme.isDark ? '#0F1217' : '#FFFFFF',
+      borderRadius: 12,
+      paddingHorizontal: 2,
+      paddingVertical: 10,
+    },
+    stepButton: { paddingHorizontal: 6, paddingVertical: 2 },
+    stepValue: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+    stepText: { color: theme.text, fontSize: 13, fontWeight: '700' },
+    noDate: { alignSelf: 'center', paddingTop: 10, paddingBottom: 2 },
+    noDateText: { color: theme.textMuted, fontSize: 13, fontWeight: '700' },
 
-  save: { marginTop: spacing.sm },
+    label: {
+      color: theme.textMuted,
+      fontSize: 12,
+      fontWeight: '800',
+      letterSpacing: 1.6,
+      textTransform: 'uppercase',
+      marginTop: 20,
+      marginBottom: 10,
+    },
 
-  chipScroll: { marginBottom: spacing.md },
-  chipRow: { flexDirection: 'row', gap: spacing.sm },
-  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.md },
-  chip: {
-    borderWidth: 1,
-    borderColor: theme.border,
-    backgroundColor: theme.surface,
-    borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  chipActive: { backgroundColor: theme.accentFill, borderColor: theme.accentFill },
-  chipText: { color: theme.textMuted, fontSize: 13, fontWeight: '700' },
-  chipTextActive: { color: '#04121C' },
+    ensureRow: { flexDirection: 'row', gap: 10 },
+    ensure: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      minHeight: 104,
+      borderRadius: 20,
+      borderWidth: 1.5,
+      borderColor: look.cardBorder,
+      backgroundColor: field,
+      paddingHorizontal: 6,
+      paddingVertical: 12,
+    },
+    ensureOn: { borderColor: look.greenBorder, backgroundColor: look.greenTint },
+    ensureEmoji: { fontSize: 22, marginBottom: 6 },
+    ensureDash: { width: 22, height: 3, borderRadius: 2, backgroundColor: theme.text, marginTop: 10, marginBottom: 16 },
+    ensureLabel: { color: theme.text, fontSize: 15, fontWeight: '800' },
+    ensureHint: { color: theme.textMuted, fontSize: 12, textAlign: 'center', marginTop: 2 },
 
-  switchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: spacing.md,
-  },
-  switchLabel: { color: theme.text, fontSize: 14, fontWeight: '600' },
-  switchTrack: {
-    width: 44,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: theme.overlayStrong,
-    padding: 3,
-  },
-  switchTrackOn: { backgroundColor: theme.accentFill },
-  switchThumb: { width: 20, height: 20, borderRadius: 10, backgroundColor: '#FFFFFF' },
-  switchThumbOn: { alignSelf: 'flex-end' },
+    line: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      height: 54,
+      borderRadius: 18,
+      backgroundColor: field,
+      paddingHorizontal: 18,
+      marginTop: 10,
+    },
+    lineLabel: { color: theme.text, fontSize: 16 },
+    lineValue: { color: theme.text, fontSize: 15, fontWeight: '800' },
+    lineValueOff: { color: theme.textMuted },
+    note: { color: theme.textMuted, fontSize: 12, marginTop: 10 },
 
-  ensureActive: { borderColor: theme.accentGreen, backgroundColor: `${theme.accentGreen}1F` },
-  ensureBox: {
-    borderWidth: 1,
-    borderColor: theme.border,
-    backgroundColor: theme.surface,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    paddingBottom: 0,
-    marginBottom: spacing.md,
-  },
-  ensureNote: { color: theme.textMuted, fontSize: 12, lineHeight: 17, marginBottom: spacing.md },
+    save: { marginTop: 16 },
+    field: { marginTop: 16, marginBottom: -8 },
 
-  subtaskRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.sm },
-  subtaskText: { flex: 1, color: theme.text, fontSize: 14 },
-  subtaskAdd: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    borderWidth: 1,
-    borderColor: theme.border,
-    backgroundColor: theme.surface,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    marginBottom: spacing.md,
-  },
-  subtaskInput: { flex: 1, height: 44, color: theme.text, fontSize: 14 },
-});
+    subtaskRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.sm },
+    subtaskText: { flex: 1, color: theme.text, fontSize: 14 },
+    subtaskAdd: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      backgroundColor: field,
+      borderRadius: 14,
+      paddingHorizontal: spacing.md,
+    },
+    subtaskInput: { flex: 1, height: 46, color: theme.text, fontSize: 14 },
+  });
+};
 
 export default NewTaskSheet;

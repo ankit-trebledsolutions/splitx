@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
-  SectionList,
   ScrollView,
   TouchableOpacity,
   ActivityIndicator,
@@ -12,32 +11,27 @@ import {
   StyleSheet,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect } from '@react-navigation/native';
 import DarkScreen, { TOP_ONLY } from '../components/DarkScreen';
 import AppAlert from '../components/AppAlert';
+import { AddPill, Card, SectionLabel, TaskRow, tasksLook } from '../components/tasksUi';
 import { useAuth } from '../context/AuthContext';
 import { fetchGroups } from '../api/groups.api';
 import { fetchTasks, fetchMyDay, updateTask } from '../api/tasks.api';
 import { clock, onTimerChange, readTimer, timeLeft } from '../utils/taskTimer';
 import { groupTypeMeta } from '../utils/groupTypes';
-import { formatTime, isToday } from '../utils/format';
-import { radius, spacing, useStyles, useTheme } from '../theme';
+import { formatTime, usd } from '../utils/format';
+import { spacing, useStyles, useTheme } from '../theme';
 
 /**
- * My Day: every task from every group the person is in, on one screen.
- * Today comes from the server in one call (GET /tasks/my-day: what is due
- * today or overdue, and mine or nobody's). Upcoming and Done are read group by
- * group, and stand in for Today on a server from before my-day existed.
+ * My Day: every task from every group the person is in, on one screen, as
+ * "My Day" in the Tasks concept. Today comes from the server in one call
+ * (GET /tasks/my-day: what is due today or overdue, and mine or nobody's).
+ * What was ticked today and what is coming up are read group by group, and
+ * stand in for Today on a server from before my-day existed.
  */
 
-const PRIORITY_COLOR = { high: '#F87171', med: '#F5B342', low: '#17E695' };
-
-const VIEWS = [
-  { key: 'today', label: 'Today' },
-  { key: 'upcoming', label: 'Upcoming' },
-  { key: 'done', label: 'Done' },
-];
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 const startOfToday = () => {
   const d = new Date();
@@ -52,23 +46,25 @@ const greeting = () => {
   return 'Good evening';
 };
 
-// "Tomorrow, 9:00 AM" / "Fri 5 Dec, 6:00 PM"
-const dueLabel = (value) => {
-  if (!value) return 'No due date';
-  const date = new Date(value);
-  if (isToday(value)) return formatTime(date);
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  const day =
-    date.toDateString() === tomorrow.toDateString()
-      ? 'Tomorrow'
-      : date.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
-  return `${day}, ${formatTime(date)}`;
+const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+// The second half of a row's quieter line: "⏰ 2:30 PM", "due in 3 days".
+const whenLabel = (task) => {
+  if (!task.dueAt) return null;
+  const due = new Date(task.dueAt).getTime();
+  const today0 = startOfToday();
+  const days = Math.floor((due - today0) / DAY_MS);
+  const bell = task.alert?.kind === 'reminder' ? '⏰ ' : '';
+  if (days < 0) return `overdue by ${plural(-days, 'day')}`;
+  if (days === 0) return `${bell}${formatTime(task.dueAt)}`;
+  if (days === 1) return `${bell}tomorrow, ${formatTime(task.dueAt)}`;
+  return `due in ${days} days`;
 };
 
 const MyTasksScreen = ({ navigation }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
+  const look = tasksLook(theme);
   const { user } = useAuth();
   const firstName = (user?.name || '').split(' ')[0];
 
@@ -78,13 +74,12 @@ const MyTasksScreen = ({ navigation }) => {
   const [day, setDay] = useState(null);
   const [timer, setTimer] = useState(null);
   const [now, setNow] = useState(Date.now());
-  const [view, setView] = useState('today');
   const [refreshing, setRefreshing] = useState(false);
   const [picking, setPicking] = useState(false);
 
   const load = useCallback(async () => {
     fetchMyDay()
-      .then((result) => setDay(Array.isArray(result?.tasks) ? result.tasks : null))
+      .then((result) => setDay(Array.isArray(result) ? result : Array.isArray(result?.tasks) ? result.tasks : null))
       .catch(() => setDay(null));
     try {
       const list = await fetchGroups();
@@ -117,7 +112,7 @@ const MyTasksScreen = ({ navigation }) => {
     }, [load])
   );
 
-  // The running timer's banner counts down.
+  // The running timer's card counts down.
   useEffect(() => {
     if (!timer?.endsAt) return undefined;
     const id = setInterval(() => setNow(Date.now()), 1000);
@@ -133,54 +128,33 @@ const MyTasksScreen = ({ navigation }) => {
   const buckets = useMemo(() => {
     const all = tasks ?? [];
     const today0 = startOfToday();
-    const tomorrow0 = today0 + 24 * 60 * 60 * 1000;
+    const tomorrow0 = today0 + DAY_MS;
     const due = (t) => (t.dueAt ? new Date(t.dueAt).getTime() : null);
     const byDue = (a, b) => (due(a) ?? Infinity) - (due(b) ?? Infinity);
     const open = all.filter((t) => t.status !== 'done');
     const mine = day ? day.filter((t) => t.status !== 'done') : open;
-    const overdue = mine.filter((t) => due(t) !== null && due(t) < today0).sort(byDue);
-    const today = mine.filter((t) => due(t) !== null && due(t) >= today0 && due(t) < tomorrow0).sort(byDue);
-    const upcoming = open.filter((t) => due(t) === null || due(t) >= tomorrow0).sort(byDue);
-    const done = all
-      .filter((t) => t.status === 'done')
-      .sort((a, b) => new Date(b.updatedAt ?? 0) - new Date(a.updatedAt ?? 0));
-    return { overdue, today, upcoming, done };
+    // Overdue first, then today in the order things are due.
+    const today = mine.filter((t) => due(t) !== null && due(t) < tomorrow0).sort(byDue);
+    const upcoming = open.filter((t) => due(t) !== null && due(t) >= tomorrow0).sort(byDue);
+    const doneAt = (t) => new Date(t.completedAt ?? t.updatedAt ?? 0).getTime();
+    const doneToday = all.filter((t) => t.status === 'done' && doneAt(t) >= today0).sort((a, b) => doneAt(b) - doneAt(a));
+    return { today, upcoming, doneToday };
   }, [tasks, day]);
 
-  const sections = useMemo(() => {
-    if (view === 'today') {
-      return [
-        buckets.overdue.length && { key: 'overdue', title: 'Overdue', accent: '#F87171', data: buckets.overdue },
-        buckets.today.length && { key: 'today', title: 'Today', accent: '#F5B342', data: buckets.today },
-      ].filter(Boolean);
-    }
-    if (view === 'upcoming') {
-      return buckets.upcoming.length
-        ? [{ key: 'upcoming', title: 'Coming up', accent: theme.accentBlue, data: buckets.upcoming }]
-        : [];
-    }
-    return buckets.done.length
-      ? [{ key: 'done', title: 'Completed', accent: theme.accentGreen, data: buckets.done }]
-      : [];
-  }, [view, buckets, theme]);
-
-  const counts = {
-    today: buckets.overdue.length + buckets.today.length,
-    upcoming: buckets.upcoming.length,
-    done: buckets.done.length,
-  };
-  const groupsToday = new Set([...buckets.overdue, ...buckets.today].map((t) => t.group._id)).size;
+  const groupsToday = new Set(buckets.today.map((t) => String(t.group?._id ?? t.group))).size;
 
   const toggle = async (task) => {
     const nextStatus = task.status === 'done' ? 'open' : 'done';
-    const set = (status) => (prev) => prev && prev.map((t) => (t._id === task._id ? { ...t, status } : t));
-    setTasks(set(nextStatus));
-    setDay(set(nextStatus));
+    const stamp = nextStatus === 'done' ? new Date().toISOString() : null;
+    const set = (status, completedAt) => (prev) =>
+      prev && prev.map((t) => (t._id === task._id ? { ...t, status, completedAt } : t));
+    setTasks(set(nextStatus, stamp));
+    setDay(set(nextStatus, stamp));
     try {
       await updateTask(task._id, { status: nextStatus });
     } catch (err) {
-      setTasks(set(task.status));
-      setDay(set(task.status));
+      setTasks(set(task.status, task.completedAt));
+      setDay(set(task.status, task.completedAt));
       AppAlert.alert('Could not update task', err.message);
     }
   };
@@ -195,156 +169,107 @@ const MyTasksScreen = ({ navigation }) => {
     });
   };
 
-  const renderTask = ({ item }) => {
-    const done = item.status === 'done';
-    const type = groupTypeMeta(item.group.groupType);
-    const late = !done && item.dueAt && new Date(item.dueAt).getTime() < startOfToday();
-    return (
-      <TouchableOpacity
-        style={styles.card}
-        activeOpacity={0.85}
-        onPress={() => navigation.navigate('TaskDetail', { taskId: item._id })}
-      >
-        <TouchableOpacity
-          style={[styles.check, done && styles.checkDone]}
-          onPress={() => toggle(item)}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-          activeOpacity={0.7}
-          accessibilityRole="checkbox"
-          accessibilityState={{ checked: done }}
-        >
-          {done && <Ionicons name="checkmark" size={14} color="#04241A" />}
-        </TouchableOpacity>
-        <View style={styles.cardBody}>
-          <Text style={[styles.title, done && styles.titleDone]} numberOfLines={2}>
-            {item.title}
-          </Text>
-          <View style={styles.metaRow}>
-            <View style={[styles.groupChip, { backgroundColor: `${type.color}22` }]}>
-              <Ionicons name={type.icon} size={10} color={theme.ink(type.color)} />
-              <Text style={[styles.groupChipText, { color: theme.ink(type.color) }]} numberOfLines={1}>
-                {item.group.name}
-              </Text>
-            </View>
-            {item.alert ? (
-              <Ionicons
-                name={item.alert.kind === 'timer' ? 'timer-outline' : 'alarm-outline'}
-                size={12}
-                color={theme.accentGreen}
-              />
-            ) : null}
-            <Text style={[styles.due, late && { color: '#F87171' }]} numberOfLines={1}>
-              {dueLabel(item.dueAt)}
-            </Text>
-          </View>
-        </View>
-        {!!PRIORITY_COLOR[item.priority] && !done && (
-          <View style={[styles.priority, { backgroundColor: PRIORITY_COLOR[item.priority] }]} />
-        )}
-      </TouchableOpacity>
-    );
+  // "💼 Marketing Team · ⏰ 2:30 PM"
+  const subtitleOf = (task) => {
+    const group = task.group ?? {};
+    const parts = [`${groupTypeMeta(group.groupType).emoji}  ${group.name ?? 'Group'}`];
+    if (task.amount != null) parts.push(usd(task.amount));
+    if (task.status !== 'done') {
+      const when = whenLabel(task);
+      if (when) parts.push(when);
+    }
+    return parts.join(' · ');
   };
 
-  const emptyText = {
-    today: tasks?.length ? 'Nothing due today. Enjoy it.' : 'No tasks yet',
-    upcoming: 'Nothing coming up.',
-    done: 'Nothing ticked off yet.',
-  }[view];
+  const block = (items) => (
+    <Card style={styles.card}>
+      {items.map((task, index) => (
+        <TaskRow
+          key={task._id}
+          title={task.title}
+          subtitle={subtitleOf(task)}
+          done={task.status === 'done'}
+          last={index === items.length - 1}
+          onToggle={() => toggle(task)}
+          onPress={() => navigation.navigate('TaskDetail', { taskId: task._id })}
+        />
+      ))}
+    </Card>
+  );
+
+  const loadingFirst = tasks === null && day === null;
+  const sub = loadingFirst
+    ? 'Gathering your tasks...'
+    : buckets.today.length
+      ? `${plural(buckets.today.length, 'thing')} today across ${plural(groupsToday, 'group')}`
+      : 'Nothing due today. Enjoy it.';
 
   return (
     <DarkScreen edges={TOP_ONLY}>
-      <View style={styles.top}>
-        <Text style={styles.kicker}>MY DAY</Text>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.textMuted} />}
+      >
         <Text style={styles.heading}>
           {greeting()}
           {firstName ? `, ${firstName}` : ''}
         </Text>
-        <Text style={styles.sub}>
-          {tasks === null
-            ? 'Gathering your tasks...'
-            : counts.today
-              ? `${counts.today} task${counts.today === 1 ? '' : 's'} today across ${groupsToday} group${groupsToday === 1 ? '' : 's'}`
-              : 'All your tasks from every group, in one place'}
-        </Text>
+        <Text style={styles.sub}>{sub}</Text>
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.views} contentContainerStyle={styles.viewsContent}>
-          {VIEWS.map((option) => {
-            const active = view === option.key;
-            return (
-              <TouchableOpacity
-                key={option.key}
-                style={[styles.view, active && styles.viewActive]}
-                activeOpacity={0.8}
-                onPress={() => setView(option.key)}
-              >
-                <Text style={[styles.viewText, active && styles.viewTextActive]}>{option.label}</Text>
-                <Text style={[styles.viewCount, active && styles.viewTextActive]}>{counts[option.key]}</Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-      </View>
+        {timer ? (
+          <TouchableOpacity
+            style={styles.timer}
+            activeOpacity={0.85}
+            onPress={() => navigation.navigate('Timer', { taskId: timer.taskId })}
+            accessibilityRole="button"
+            accessibilityLabel={`Timer on ${timer.title}. Open it`}
+          >
+            <Text style={styles.timerEmoji}>{'⏱️'}</Text>
+            <Text style={styles.timerTitle} numberOfLines={1}>
+              {timer.title} {'·'} {timer.endsAt ? `${clock(timeLeft(timer, now))} left` : 'paused'}
+            </Text>
+            <Text style={styles.timerOpen}>Open</Text>
+          </TouchableOpacity>
+        ) : null}
 
-      {timer ? (
-        <TouchableOpacity
-          style={styles.timerBanner}
-          activeOpacity={0.85}
-          onPress={() => navigation.navigate('Timer', { taskId: timer.taskId })}
-          accessibilityLabel={`Timer on ${timer.title}. Open it`}
-        >
-          <Ionicons name="timer-outline" size={18} color={theme.accentGreen} />
-          <Text style={styles.timerTitle} numberOfLines={1}>
-            {timer.title}
-          </Text>
-          <Text style={styles.timerClock}>{timer.endsAt ? clock(timeLeft(timer, now)) : 'Paused'}</Text>
-        </TouchableOpacity>
-      ) : null}
+        {loadingFirst ? (
+          <View style={styles.center}>
+            <ActivityIndicator color={look.green} />
+          </View>
+        ) : (
+          <>
+            <SectionLabel title="Today" />
+            {buckets.today.length ? (
+              block(buckets.today)
+            ) : (
+              <Card style={styles.card}>
+                <Text style={styles.empty}>
+                  {tasks?.length
+                    ? 'Nothing left for today.'
+                    : 'Groceries, rent, packing lists, work: tasks from every group show up here.'}
+                </Text>
+              </Card>
+            )}
 
-      {tasks === null && day === null ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={theme.accentGreen} />
-        </View>
-      ) : (
-        <SectionList
-          sections={sections}
-          keyExtractor={(item) => item._id}
-          renderItem={renderTask}
-          stickySectionHeadersEnabled={false}
-          contentContainerStyle={styles.list}
-          showsVerticalScrollIndicator={false}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.textMuted} />}
-          renderSectionHeader={({ section }) => (
-            <View style={styles.sectionHeader}>
-              <View style={[styles.sectionDot, { backgroundColor: section.accent }]} />
-              <Text style={styles.sectionTitle}>{section.title}</Text>
-              <Text style={styles.sectionCount}>{section.data.length}</Text>
-            </View>
-          )}
-          ListEmptyComponent={
-            <View style={styles.empty}>
-              <LinearGradient colors={theme.gradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.emptyIcon}>
-                <Ionicons name="checkbox" size={28} color="#04121C" />
-              </LinearGradient>
-              <Text style={styles.emptyTitle}>{emptyText}</Text>
-              <Text style={styles.emptyBody}>
-                Groceries, rent, packing lists, work: tasks from every group show up here.
-              </Text>
-            </View>
-          }
-        />
-      )}
+            <SectionLabel title={`Done today · ${buckets.doneToday.length}`} />
+            {buckets.doneToday.length ? block(buckets.doneToday) : null}
 
-      <TouchableOpacity
+            {buckets.upcoming.length ? (
+              <>
+                <SectionLabel title={`Coming up · ${buckets.upcoming.length}`} />
+                {block(buckets.upcoming)}
+              </>
+            ) : null}
+          </>
+        )}
+      </ScrollView>
+
+      <AddPill
+        label="Task"
         style={styles.fab}
-        activeOpacity={0.9}
         onPress={() => (groups.length ? setPicking(true) : navigation.navigate('GroupAction'))}
-        accessibilityLabel="Add a task"
-      >
-        <LinearGradient colors={theme.gradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.fabInner}>
-          <Ionicons name="add" size={22} color="#04121C" />
-          <Text style={styles.fabText}>Task</Text>
-        </LinearGradient>
-      </TouchableOpacity>
+      />
 
       {/* Every task belongs to a group, so adding one starts with which. */}
       <Modal visible={picking} transparent animationType="slide" onRequestClose={() => setPicking(false)}>
@@ -354,20 +279,17 @@ const MyTasksScreen = ({ navigation }) => {
             <View style={styles.handle} />
             <Text style={styles.sheetTitle}>Add a task to...</Text>
             <ScrollView style={styles.sheetList}>
-              {groups.map((group) => {
-                const type = groupTypeMeta(group.groupType);
-                return (
-                  <TouchableOpacity key={group._id} style={styles.pickRow} activeOpacity={0.8} onPress={() => openGroupTasks(group)}>
-                    <View style={[styles.pickIcon, { backgroundColor: `${type.color}26` }]}>
-                      <Ionicons name={type.icon} size={16} color={theme.ink(type.color)} />
-                    </View>
-                    <Text style={styles.pickName} numberOfLines={1}>
-                      {group.name}
-                    </Text>
-                    <Ionicons name="chevron-forward" size={16} color={theme.textMuted} />
-                  </TouchableOpacity>
-                );
-              })}
+              {groups.map((group) => (
+                <TouchableOpacity key={group._id} style={styles.pickRow} activeOpacity={0.8} onPress={() => openGroupTasks(group)}>
+                  <View style={styles.pickIcon}>
+                    <Text style={styles.pickEmoji}>{groupTypeMeta(group.groupType).emoji}</Text>
+                  </View>
+                  <Text style={styles.pickName} numberOfLines={1}>
+                    {group.name}
+                  </Text>
+                  <Ionicons name="chevron-forward" size={16} color={theme.textMuted} />
+                </TouchableOpacity>
+              ))}
             </ScrollView>
           </View>
         </View>
@@ -376,101 +298,35 @@ const MyTasksScreen = ({ navigation }) => {
   );
 };
 
-const makeStyles = (theme) =>
-  StyleSheet.create({
-    timerBanner: {
+const makeStyles = (theme) => {
+  const look = tasksLook(theme);
+  return StyleSheet.create({
+    content: { paddingHorizontal: 20, paddingTop: spacing.md, paddingBottom: 130 },
+    heading: { color: theme.text, fontSize: 30, lineHeight: 36, fontWeight: '800', letterSpacing: -0.5 },
+    sub: { color: theme.textMuted, fontSize: 16, marginTop: 6 },
+
+    timer: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 8,
-      marginHorizontal: spacing.md,
-      marginBottom: spacing.sm,
-      paddingHorizontal: spacing.md,
-      paddingVertical: 12,
-      borderRadius: radius.lg,
-      borderWidth: 1,
-      borderColor: `${theme.accentGreen}55`,
-      backgroundColor: `${theme.accentGreen}14`,
-    },
-    timerTitle: { flex: 1, color: theme.text, fontSize: 14, fontWeight: '700' },
-    timerClock: { color: theme.text, fontSize: 15, fontWeight: '800', fontVariant: ['tabular-nums'] },
-    top: { paddingHorizontal: spacing.lg, paddingTop: spacing.md },
-    kicker: { color: theme.accentGreen, fontSize: 12, fontWeight: '800', letterSpacing: 1.2 },
-    heading: { color: theme.text, fontSize: 28, fontWeight: '800', marginTop: 4 },
-    sub: { color: theme.textMuted, fontSize: 14, marginTop: 4 },
-    views: { marginTop: spacing.lg, marginHorizontal: -spacing.lg, flexGrow: 0 },
-    viewsContent: { paddingHorizontal: spacing.lg, gap: spacing.sm },
-    view: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      height: 36,
+      gap: 12,
+      marginTop: 18,
       paddingHorizontal: 16,
-      borderRadius: 18,
+      height: 58,
+      borderRadius: 22,
       borderWidth: 1,
-      borderColor: theme.border,
-      backgroundColor: theme.card,
+      borderColor: theme.isDark ? '#1B5A48' : look.greenBorder,
+      backgroundColor: look.greenTint,
     },
-    viewActive: { backgroundColor: theme.accentGreen, borderColor: theme.accentGreen },
-    viewText: { color: theme.text, fontSize: 13, fontWeight: '700' },
-    viewCount: { color: theme.textMuted, fontSize: 12, fontWeight: '700' },
-    viewTextActive: { color: '#04121C' },
-    center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-    list: { paddingHorizontal: spacing.md, paddingTop: spacing.md, paddingBottom: 120 },
-    sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: spacing.xs, paddingVertical: spacing.sm },
-    sectionDot: { width: 8, height: 8, borderRadius: 4 },
-    sectionTitle: { color: theme.text, fontSize: 13, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.6 },
-    sectionCount: { color: theme.textMuted, fontSize: 12, fontWeight: '700' },
-    card: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.md,
-      padding: spacing.md,
-      marginBottom: spacing.sm,
-      borderRadius: radius.lg,
-      backgroundColor: theme.overlayFaint,
-      borderWidth: 1,
-      borderColor: theme.border,
-    },
-    check: {
-      width: 24,
-      height: 24,
-      borderRadius: 12,
-      borderWidth: 2,
-      borderColor: theme.textMuted,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    checkDone: { backgroundColor: theme.accentGreen, borderColor: theme.accentGreen },
-    cardBody: { flex: 1 },
-    title: { color: theme.text, fontSize: 15, fontWeight: '700' },
-    titleDone: { color: theme.textMuted, textDecorationLine: 'line-through' },
-    metaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 },
-    groupChip: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      paddingHorizontal: 8,
-      height: 20,
-      borderRadius: 10,
-      maxWidth: '60%',
-    },
-    groupChipText: { fontSize: 11, fontWeight: '700' },
-    due: { color: theme.textMuted, fontSize: 12, flexShrink: 1 },
-    priority: { width: 8, height: 8, borderRadius: 4 },
-    empty: { alignItems: 'center', paddingVertical: spacing.xl * 2, paddingHorizontal: spacing.lg },
-    emptyIcon: { width: 64, height: 64, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-    emptyTitle: { color: theme.text, fontSize: 17, fontWeight: '700', marginTop: spacing.md },
-    emptyBody: { color: theme.textMuted, fontSize: 13, lineHeight: 20, textAlign: 'center', marginTop: spacing.sm },
-    fab: { position: 'absolute', right: spacing.lg, bottom: spacing.lg },
-    fabInner: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      height: 52,
-      paddingHorizontal: 20,
-      borderRadius: 26,
-    },
-    fabText: { color: '#04121C', fontSize: 15, fontWeight: '800' },
+    timerEmoji: { fontSize: 18 },
+    timerTitle: { flex: 1, color: theme.text, fontSize: 16, fontWeight: '800' },
+    timerOpen: { color: look.green, fontSize: 15, fontWeight: '800' },
+
+    center: { paddingVertical: 60, alignItems: 'center' },
+    card: { paddingVertical: 6, marginTop: 4 },
+    empty: { color: theme.textMuted, fontSize: 14, lineHeight: 21, textAlign: 'center', paddingVertical: 22 },
+
+    fab: { position: 'absolute', right: 20, bottom: spacing.lg },
+
     backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.5)' },
     sheet: {
       backgroundColor: theme.card,
@@ -491,8 +347,17 @@ const makeStyles = (theme) =>
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: theme.border,
     },
-    pickIcon: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+    pickIcon: {
+      width: 36,
+      height: 36,
+      borderRadius: 11,
+      backgroundColor: theme.overlay,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    pickEmoji: { fontSize: 16 },
     pickName: { flex: 1, color: theme.text, fontSize: 15, fontWeight: '600' },
   });
+};
 
 export default MyTasksScreen;

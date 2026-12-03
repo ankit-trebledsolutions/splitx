@@ -17,7 +17,7 @@ import Avatar from '../components/Avatar';
 import { fetchTask, updateTask, deleteTask } from '../api/tasks.api';
 import { fetchGroup } from '../api/groups.api';
 import { useAuth } from '../context/AuthContext';
-import { TIMER_PRESETS, listLayout, listMeta, listOf, sectionLabel } from '../utils/taskLists';
+import { TIMER_PRESETS, listLayout, listMeta, listOf, minutesLabel, sectionLabel } from '../utils/taskLists';
 import { readTimer, startTimer, stopTimer } from '../utils/taskTimer';
 import { usd } from '../utils/format';
 import { radius, spacing, useStyles, useTheme } from '../theme';
@@ -311,7 +311,7 @@ const TaskDetailScreen = ({ route, navigation }) => {
                     accessibilityLabel={`Start a ${minutes} minute timer`}
                   >
                     <Ionicons name="play" size={11} color={picked ? '#04121C' : theme.textMuted} />
-                    <Text style={[styles.timerChipText, picked && styles.timerChipTextOn]}>{minutes} min</Text>
+                    <Text style={[styles.timerChipText, picked && styles.timerChipTextOn]}>{minutesLabel(minutes)}</Text>
                   </TouchableOpacity>
                 );
               })}

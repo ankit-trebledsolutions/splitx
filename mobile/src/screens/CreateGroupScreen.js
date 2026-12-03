@@ -1,30 +1,40 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import {
+  View,
+  Text,
+  ScrollView,
+  TouchableOpacity,
+  KeyboardAvoidingView,
+  Platform,
+  StyleSheet,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
-import AuthLayout from '../components/AuthLayout';
+import SplashGlow from '../assets/splash-glow.svg';
 import TextField from '../components/TextField';
 import StepperField from '../components/StepperField';
 import DateField from '../components/DateField';
 import DestinationFields from '../components/DestinationFields';
 import GradientButton from '../components/GradientButton';
+import { tasksLook } from '../components/tasksUi';
 import { createGroup } from '../api/groups.api';
 import { createTask } from '../api/tasks.api';
 import { groupTypeMeta } from '../utils/groupTypes';
 import { listMeta, listsForType, starterTasks } from '../utils/taskLists';
-import { radius, spacing, useStyles, useTheme } from '../theme';
+import { spacing, useStyles, useTheme } from '../theme';
 import AppAlert from '../components/AppAlert';
 
-// The cards of step 1, two to a row. "Start blank" ('other') is drawn apart,
-// full width, under them.
+// The cards of "What is this group for?", two to a row.
 const TYPE_CARDS = [
   { value: 'home', label: 'Home', hint: 'Groceries, chores, bills' },
-  { value: 'trip', label: 'Trip', hint: 'Plan, pack, split' },
-  { value: 'work', label: 'Work', hint: 'A board for the team' },
-  { value: 'event', label: 'Event', hint: 'Party, wedding, meet-up' },
-  { value: 'family', label: 'Family', hint: 'Health, dates, errands' },
-  { value: 'couple', label: 'Couple', hint: 'Just the two of you' },
-  { value: 'study', label: 'Study', hint: 'Exams and projects' },
-  { value: 'habits', label: 'Habits', hint: 'Keep each other going' },
+  { value: 'trip', label: 'Trip', hint: 'Packing, bookings, plan' },
+  { value: 'work', label: 'Work', hint: 'Projects, deadlines' },
+  { value: 'event', label: 'Event', hint: 'Wedding, party, puja' },
+  { value: 'family', label: 'Family', hint: 'Medicines, birthdays' },
+  { value: 'couple', label: 'Couple', hint: 'To-dos, dates, savings' },
+  { value: 'study', label: 'Study', hint: 'Assignments, exams' },
+  { value: 'habits', label: 'Habits', hint: 'Gym, steps, streaks' },
 ];
 
 // Kept for screens that list the kinds of group by name.
@@ -32,6 +42,8 @@ export const GROUP_TYPES = [...TYPE_CARDS, { value: 'other', label: 'Other' }].m
   label,
   value,
 }));
+
+const typeLabel = (value) => TYPE_CARDS.find((card) => card.value === value)?.label ?? 'New';
 
 const defaultLists = (groupType) =>
   listsForType(groupType)
@@ -63,14 +75,60 @@ const addStarterTasks = async (group, lists) => {
   );
 };
 
-const CreateGroupScreen = ({ navigation }) => {
+/**
+ * The frame every step shares: the glow, a round back button with the step's
+ * name beside it, the big question, and one button pinned to the bottom.
+ */
+const Step = ({ header, title, subtitle, onBack, footer, children }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
-  const [step, setStep] = useState(1);
+  return (
+    <View style={styles.screen}>
+      <SplashGlow width="100%" height="100%" preserveAspectRatio="xMidYMid slice" style={StyleSheet.absoluteFill} />
+      <StatusBar style={theme.statusBar} />
+      <SafeAreaView style={styles.flex}>
+        <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <View style={styles.header}>
+            {onBack ? (
+              <TouchableOpacity
+                style={styles.back}
+                onPress={onBack}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel="Back"
+              >
+                <Ionicons name="chevron-back" size={20} color={theme.text} />
+              </TouchableOpacity>
+            ) : null}
+            <Text style={styles.headerTitle} numberOfLines={1}>
+              {header}
+            </Text>
+          </View>
+          <ScrollView
+            style={styles.flex}
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <Text style={styles.title}>{title}</Text>
+            {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+            {children}
+          </ScrollView>
+          <View style={styles.footer}>{footer}</View>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </View>
+  );
+};
+
+const CreateGroupScreen = ({ navigation }) => {
+  const styles = useStyles(makeStyles);
+  // 'type' (what is it for) -> 'details' (its name) -> 'lists' (what it manages)
+  const [step, setStep] = useState('type');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [groupType, setGroupType] = useState('trip');
-  const [lists, setLists] = useState(() => defaultLists('trip'));
+  const [groupType, setGroupType] = useState('home');
+  const [lists, setLists] = useState(() => defaultLists('home'));
   const [totalDays, setTotalDays] = useState(2);
   const [startDate, setStartDate] = useState(null);
   // Where a trip is going, picked from the lists: suggestions and the place
@@ -126,7 +184,7 @@ const CreateGroupScreen = ({ navigation }) => {
     }
   };
 
-  const handleContinue = () => {
+  const finishDetails = () => {
     if (name.trim().length < 2) {
       setErrors({ name: 'Group name must be at least 2 characters' });
       return;
@@ -136,17 +194,19 @@ const CreateGroupScreen = ({ navigation }) => {
       return;
     }
     setErrors({});
-    // Trip, Work and the one-list kinds have nothing to choose in step 2.
+    // Trip, Work and the one-list kinds have nothing to choose in the last step.
     if (typeLists.fixed) create();
-    else setStep(2);
+    else setStep('lists');
   };
 
-  if (step === 2) {
+  if (step === 'lists') {
     return (
-      <AuthLayout
+      <Step
+        header={`${typeLabel(groupType)} group`}
         title={`What will ${name.trim()} manage?`}
-        subtitle="Each one becomes a tab in Tasks. You can change this later in the group's settings."
-        onBack={() => !loading && setStep(1)}
+        subtitle="Each one becomes a tab in Tasks, with a starter list you can edit."
+        onBack={() => !loading && setStep('details')}
+        footer={<GradientButton pill title="Create group" onPress={create} loading={loading} />}
       >
         {typeLists.lists.map(({ key }) => {
           const meta = listMeta(key);
@@ -154,74 +214,105 @@ const CreateGroupScreen = ({ navigation }) => {
           return (
             <TouchableOpacity
               key={key}
-              style={[styles.listCard, on && styles.listCardOn]}
+              style={styles.listCard}
               activeOpacity={0.85}
               onPress={() => toggleList(key)}
               accessibilityRole="switch"
               accessibilityState={{ checked: on }}
-              accessibilityLabel={meta.label}
+              accessibilityLabel={meta.setupLabel}
             >
-              <View style={[styles.listIcon, on && styles.listIconOn]}>
-                <Ionicons name={meta.icon} size={20} color={on ? theme.accentGreen : theme.textMuted} />
+              <View style={styles.listIcon}>
+                <Text style={styles.listEmoji}>{meta.emoji}</Text>
               </View>
               <View style={styles.listBody}>
-                <Text style={styles.listLabel}>{meta.label}</Text>
+                <Text style={styles.listLabel}>{meta.setupLabel}</Text>
                 <Text style={styles.listHint}>{meta.hint}</Text>
               </View>
-              <View style={[styles.tick, on && styles.tickOn]}>
-                {on ? <Ionicons name="checkmark" size={14} color="#04121C" /> : null}
+              <View style={[styles.switchTrack, on && styles.switchTrackOn]}>
+                <View style={[styles.switchThumb, on && styles.switchThumbOn]} />
               </View>
             </TouchableOpacity>
           );
         })}
         {errors.lists ? <Text style={styles.error}>{errors.lists}</Text> : null}
+      </Step>
+    );
+  }
 
-        <View style={styles.spacer} />
-        <GradientButton title="Create group" onPress={create} loading={loading} style={styles.button} />
-      </AuthLayout>
+  if (step === 'details') {
+    return (
+      <Step
+        header={`${typeLabel(groupType)} group`}
+        title="What is it called?"
+        subtitle={isTrip ? 'A name, and when the trip starts.' : 'Give the group a name everyone will recognise.'}
+        onBack={() => !loading && setStep('type')}
+        footer={
+          <GradientButton
+            pill
+            title={typeLists.fixed ? 'Create group' : 'Continue'}
+            onPress={finishDetails}
+            loading={loading}
+          />
+        }
+      >
+        <TextField
+          label="Group Name"
+          value={name}
+          onChangeText={setName}
+          placeholder={isTrip ? 'e.g. Goa Trip' : groupType === 'home' ? 'e.g. Flat 302' : 'e.g. Marketing Team'}
+          error={errors.name}
+        />
+
+        <TextField
+          label="Group Description (optional)"
+          value={description}
+          onChangeText={setDescription}
+          placeholder="What is this group for?"
+          multiline
+        />
+
+        {isTrip && (
+          <>
+            <DestinationFields value={destination} onChange={setDestination} />
+
+            <DateField
+              label="Start Date"
+              value={startDate}
+              onChange={setStartDate}
+              minDate={new Date()}
+              placeholder="When does the trip start?"
+              error={errors.startDate}
+            />
+
+            <StepperField label="Total Days" value={totalDays} onChange={setTotalDays} min={1} max={90} />
+          </>
+        )}
+      </Step>
     );
   }
 
   return (
-    <AuthLayout
-      title="Create Group"
-      subtitle="Set up your group details"
+    <Step
+      header="New group"
+      title="What is this group for?"
+      subtitle="We set up the right lists for you. You can change it any time."
       onBack={navigation.canGoBack() ? navigation.goBack : undefined}
+      footer={<GradientButton pill title="Continue" onPress={() => setStep('details')} />}
     >
-      <TextField
-        label="Group Name"
-        value={name}
-        onChangeText={setName}
-        placeholder="e.g. Summer Trip 2026"
-        error={errors.name}
-      />
-
-      <TextField
-        label="Group Description (optional)"
-        value={description}
-        onChangeText={setDescription}
-        placeholder="What is this group for?"
-        multiline
-      />
-
-      <Text style={styles.label}>What kind of group is it?</Text>
       <View style={styles.grid}>
         {TYPE_CARDS.map((card) => {
-          const meta = groupTypeMeta(card.value);
           const active = groupType === card.value;
           return (
             <TouchableOpacity
               key={card.value}
-              style={[styles.typeCard, active && { borderColor: meta.color, backgroundColor: `${meta.color}14` }]}
+              style={[styles.typeCard, active && styles.typeCardOn]}
               activeOpacity={0.85}
               onPress={() => pickType(card.value)}
               accessibilityRole="radio"
               accessibilityState={{ selected: active }}
               accessibilityLabel={card.label}
             >
-              <View style={[styles.typeIcon, { backgroundColor: `${meta.color}22` }]}>
-                <Ionicons name={meta.icon} size={22} color={meta.color} />
-              </View>
+              <Text style={styles.typeEmoji}>{groupTypeMeta(card.value).emoji}</Text>
               <Text style={styles.typeLabel}>{card.label}</Text>
               <Text style={styles.typeHint} numberOfLines={1}>
                 {card.hint}
@@ -231,129 +322,106 @@ const CreateGroupScreen = ({ navigation }) => {
         })}
       </View>
       <TouchableOpacity
-        style={[styles.blankCard, groupType === 'other' && styles.blankCardOn]}
-        activeOpacity={0.85}
-        onPress={() => pickType('other')}
-        accessibilityRole="radio"
-        accessibilityState={{ selected: groupType === 'other' }}
-        accessibilityLabel="Start blank"
+        style={styles.blank}
+        activeOpacity={0.7}
+        onPress={() => {
+          pickType('other');
+          setStep('details');
+        }}
+        accessibilityRole="button"
+        accessibilityLabel="Something else? Start blank"
       >
-        <Ionicons name="add-circle-outline" size={22} color={theme.textMuted} />
-        <View style={styles.listBody}>
-          <Text style={styles.typeLabel}>Start blank</Text>
-          <Text style={styles.typeHint}>One plain to-do list. Add more later.</Text>
-        </View>
+        <Text style={styles.blankText}>
+          Something else? <Text style={styles.blankLink}>Start blank</Text>
+        </Text>
       </TouchableOpacity>
-
-      {isTrip && (
-        <>
-          <DestinationFields value={destination} onChange={setDestination} />
-
-          <DateField
-            label="Start Date"
-            value={startDate}
-            onChange={setStartDate}
-            minDate={new Date()}
-            placeholder="When does the trip start?"
-            error={errors.startDate}
-          />
-
-          <StepperField
-            label="Total Days"
-            value={totalDays}
-            onChange={setTotalDays}
-            min={1}
-            max={90}
-          />
-        </>
-      )}
-
-      <View style={styles.spacer} />
-
-      <GradientButton
-        title={typeLists.fixed ? 'Create group' : 'Continue'}
-        onPress={handleContinue}
-        loading={loading}
-        style={styles.button}
-      />
-    </AuthLayout>
+    </Step>
   );
 };
 
-const makeStyles = (theme) =>
-  StyleSheet.create({
-    spacer: { flex: 1, minHeight: spacing.xl },
-    button: { marginBottom: spacing.md },
-    label: { color: theme.textMuted, fontSize: 13, fontWeight: '600', marginBottom: spacing.sm },
+const makeStyles = (theme) => {
+  const look = tasksLook(theme);
+  return StyleSheet.create({
+    screen: { flex: 1, backgroundColor: theme.background },
+    flex: { flex: 1 },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 14,
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.sm,
+      minHeight: 52,
+    },
+    back: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      backgroundColor: theme.overlay,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    headerTitle: { flex: 1, color: theme.text, fontSize: 20, fontWeight: '800' },
+    content: { flexGrow: 1, paddingHorizontal: spacing.lg, paddingTop: spacing.md, paddingBottom: spacing.lg },
+    title: { color: theme.text, fontSize: 30, lineHeight: 36, fontWeight: '800', letterSpacing: -0.5 },
+    subtitle: { color: theme.textMuted, fontSize: 16, lineHeight: 23, marginTop: 8, marginBottom: spacing.lg },
+    footer: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.md },
     error: { color: theme.danger, fontSize: 12, marginTop: spacing.xs },
 
     grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
     typeCard: {
-      width: '48.5%',
-      borderWidth: 1,
-      borderColor: theme.border,
-      backgroundColor: theme.surface,
-      borderRadius: radius.lg,
-      padding: spacing.md,
-      marginBottom: spacing.sm,
+      width: '48.3%',
+      borderWidth: 1.5,
+      borderColor: look.cardBorder,
+      backgroundColor: look.card,
+      borderRadius: 20,
+      paddingHorizontal: 14,
+      paddingTop: 14,
+      paddingBottom: 16,
+      marginBottom: 12,
     },
-    typeIcon: {
-      width: 40,
-      height: 40,
-      borderRadius: 12,
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginBottom: spacing.sm,
-    },
-    typeLabel: { color: theme.text, fontSize: 15, fontWeight: '800' },
-    typeHint: { color: theme.textMuted, fontSize: 12, marginTop: 2 },
-    blankCard: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.md,
-      borderWidth: 1,
-      borderColor: theme.border,
-      borderStyle: 'dashed',
-      borderRadius: radius.lg,
-      padding: spacing.md,
-      marginBottom: spacing.md,
-    },
-    blankCardOn: { borderColor: theme.accentGreen, borderStyle: 'solid', backgroundColor: `${theme.accentGreen}14` },
+    typeCardOn: { borderColor: look.greenBorder, backgroundColor: look.greenTint },
+    typeEmoji: { fontSize: 26, marginBottom: 10 },
+    typeLabel: { color: theme.text, fontSize: 17, fontWeight: '800' },
+    typeHint: { color: theme.textMuted, fontSize: 13, marginTop: 3 },
+    blank: { alignSelf: 'center', paddingVertical: spacing.sm, marginTop: 4 },
+    blankText: { color: theme.textMuted, fontSize: 15, fontWeight: '600' },
+    blankLink: { color: look.green, fontWeight: '800' },
 
     listCard: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: spacing.md,
+      gap: 14,
       borderWidth: 1,
-      borderColor: theme.border,
-      backgroundColor: theme.surface,
-      borderRadius: radius.lg,
-      padding: spacing.md,
-      marginBottom: spacing.sm,
+      borderColor: look.cardBorder,
+      backgroundColor: look.card,
+      borderRadius: 20,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      marginBottom: 10,
     },
-    listCardOn: { borderColor: theme.accentGreen, backgroundColor: `${theme.accentGreen}14` },
     listIcon: {
-      width: 40,
-      height: 40,
+      width: 42,
+      height: 42,
       borderRadius: 12,
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: theme.overlay,
     },
-    listIconOn: { backgroundColor: `${theme.accentGreen}1F` },
+    listEmoji: { fontSize: 19 },
     listBody: { flex: 1 },
-    listLabel: { color: theme.text, fontSize: 15, fontWeight: '800' },
-    listHint: { color: theme.textMuted, fontSize: 12, marginTop: 2 },
-    tick: {
-      width: 24,
-      height: 24,
-      borderRadius: 12,
-      borderWidth: 1.5,
-      borderColor: theme.textMuted,
-      alignItems: 'center',
-      justifyContent: 'center',
+    listLabel: { color: theme.text, fontSize: 16, fontWeight: '800' },
+    listHint: { color: theme.textMuted, fontSize: 13, lineHeight: 19, marginTop: 3 },
+    switchTrack: {
+      width: 48,
+      height: 28,
+      borderRadius: 14,
+      backgroundColor: theme.isDark ? '#2A3038' : '#CBD5E1',
+      padding: 3,
     },
-    tickOn: { backgroundColor: theme.accentFill, borderColor: theme.accentFill },
+    switchTrackOn: { backgroundColor: look.greenFill },
+    switchThumb: { width: 22, height: 22, borderRadius: 11, backgroundColor: '#FFFFFF' },
+    switchThumbOn: { alignSelf: 'flex-end' },
   });
+};
 
 export default CreateGroupScreen;

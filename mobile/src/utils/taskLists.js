@@ -9,17 +9,19 @@
 
 export const DEFAULT_LIST = 'todo';
 
+// `label` is the tab's name; `setupLabel` and `hint` are how step 2 of Create
+// group offers the list.
 const LISTS = {
-  todo: { label: 'To-dos', icon: 'checkbox-outline', hint: 'Anything else that needs doing' },
-  grocery: { label: 'Groceries', icon: 'cart-outline', hint: 'One shared shopping list' },
-  chore: { label: 'Chores', icon: 'sparkles-outline', hint: 'Who does what around the house' },
-  bill: { label: 'Bills', icon: 'receipt-outline', hint: 'Rent, electricity, Wi-Fi' },
-  repair: { label: 'Repairs', icon: 'construct-outline', hint: 'Leaking tap? Add it here' },
-  plant_pet: { label: 'Plants and pets', icon: 'leaf-outline', hint: 'Watering and feeding' },
-  before_trip: { label: 'Before we go', icon: 'clipboard-outline', hint: 'Bookings and papers' },
-  packing: { label: 'Packing', icon: 'briefcase-outline', hint: 'What to bring, and who brings it' },
-  on_trip: { label: 'On the trip', icon: 'map-outline', hint: 'Things to do once you are there' },
-  work: { label: 'Work', icon: 'albums-outline', hint: 'A board of cards' },
+  todo: { label: 'To-dos', emoji: '\u{1F4DD}', icon: 'checkbox-outline', setupLabel: 'General to-dos', hint: 'Anything else' },
+  grocery: { label: 'Groceries', emoji: '\u{1F6D2}', icon: 'cart-outline', setupLabel: 'Grocery list', hint: 'Starts with milk, bread, eggs...' },
+  chore: { label: 'Chores', emoji: '\u{1F9F9}', icon: 'sparkles-outline', setupLabel: 'Chores rotation', hint: 'Trash, dishes, cleaning. See whose turn it is' },
+  bill: { label: 'Bills', emoji: '\u{1F4A1}', icon: 'receipt-outline', setupLabel: 'Bills and rent', hint: 'Rings everyone on the due date' },
+  repair: { label: 'Repairs', emoji: '\u{1F527}', icon: 'construct-outline', setupLabel: 'Repairs', hint: 'Plumber, AC service, Wi-Fi' },
+  plant_pet: { label: 'Plants and pets', emoji: '\u{1F331}', icon: 'leaf-outline', setupLabel: 'Plants and pets', hint: 'Water, feed, vet visits' },
+  before_trip: { label: 'Before we go', emoji: '\u2705', icon: 'clipboard-outline', hint: 'Bookings and papers' },
+  packing: { label: 'Packing', emoji: '\u{1F392}', icon: 'briefcase-outline', hint: 'What to bring, and who brings it' },
+  on_trip: { label: 'On the trip', emoji: '\u{1F4CD}', icon: 'map-outline', hint: 'Things to do once you are there' },
+  work: { label: 'Work', emoji: '\u{1F4BC}', icon: 'albums-outline', hint: 'A board of cards' },
 };
 
 // "plant_pet" -> "Plant pet", for a key from a newer build.
@@ -30,7 +32,15 @@ const readable = (key) => {
 
 export const listMeta = (key) => {
   const known = LISTS[key];
-  return { key, label: known?.label ?? readable(key), icon: known?.icon ?? 'list-outline', hint: known?.hint ?? '' };
+  const label = known?.label ?? readable(key);
+  return {
+    key,
+    label,
+    setupLabel: known?.setupLabel ?? label,
+    emoji: known?.emoji ?? '\u{1F4CB}',
+    icon: known?.icon ?? 'list-outline',
+    hint: known?.hint ?? '',
+  };
 };
 
 /**
@@ -46,7 +56,7 @@ const TYPE_LISTS = {
       { key: 'bill', on: true },
       { key: 'repair', on: false },
       { key: 'plant_pet', on: false },
-      { key: 'todo', on: false },
+      { key: 'todo', on: true },
     ],
   },
   trip: { fixed: true, lists: [{ key: 'before_trip', on: true }, { key: 'packing', on: true }, { key: 'on_trip', on: true }] },
@@ -64,23 +74,24 @@ export const listLayout = (key) => {
   if (key === 'grocery') return 'grocery';
   if (key === 'packing') return 'packing';
   if (key === 'work') return 'board';
+  if (key === 'chore') return 'chores';
   return 'plain';
 };
 
 // ---- Sections ----------------------------------------------------------------
 
 export const GROCERY_SECTIONS = [
-  { key: 'vegetables', label: 'Fruit and vegetables' },
-  { key: 'dairy', label: 'Dairy and eggs' },
+  { key: 'dairy', label: 'Dairy' },
+  { key: 'vegetables', label: 'Fruit and veg' },
   { key: 'staples', label: 'Staples' },
   { key: 'snacks', label: 'Snacks and drinks' },
-  { key: 'household', label: 'Household' },
+  { key: 'household', label: 'Home' },
   { key: 'other', label: 'Other' },
 ];
 
 export const PACKING_SECTIONS = [
-  { key: 'shared', label: 'Shared: one of us brings it' },
-  { key: 'personal', label: 'Personal: everyone packs their own' },
+  { key: 'shared', label: 'Shared things' },
+  { key: 'personal', label: 'Personal things' },
 ];
 
 const SECTION_LABELS = Object.fromEntries(
@@ -94,7 +105,10 @@ export const STAGES = [
   { key: 'done', label: 'Done' },
 ];
 
-export const TIMER_PRESETS = [15, 25, 45, 60];
+export const TIMER_PRESETS = [5, 25, 45, 60];
+// "25 min", "1 hour"
+export const minutesLabel = (minutes) =>
+  minutes % 60 === 0 ? `${minutes / 60} hour${minutes === 60 ? '' : 's'}` : `${minutes} min`;
 
 // ---- Starter items -----------------------------------------------------------
 
@@ -191,7 +205,9 @@ export const tabsFor = (group, tasks = []) => {
   return lists;
 };
 
-// "12 days to go", "Starts tomorrow", "Day 3 of 5". Null without a start date.
+// The trip's countdown card: a big figure and the words beside it.
+// "12 / days to go", "1 / day to go", "0 / days to go", "Day 3 / of 5", then
+// nothing big once it is over. Null without a start date.
 export const tripCountdown = (startDate, totalDays, now = new Date()) => {
   if (!startDate) return null;
   const dayMs = 24 * 60 * 60 * 1000;
@@ -199,13 +215,16 @@ export const tripCountdown = (startDate, totalDays, now = new Date()) => {
   const startDay = Date.UTC(start.getFullYear(), start.getMonth(), start.getDate());
   const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
   const days = Math.round((startDay - today) / dayMs);
-  if (days > 1) return `${days} days to go`;
-  if (days === 1) return 'Starts tomorrow';
-  if (days === 0) return 'Starts today';
+  if (days > 1) return { big: String(days), label: 'days to go' };
+  if (days === 1) return { big: '1', label: 'day to go' };
+  if (days === 0) return { big: '0', label: 'days to go: it starts today' };
   const day = 1 - days;
-  if (totalDays && day <= totalDays) return `Day ${day} of ${totalDays}`;
-  return 'Trip is over';
+  if (totalDays && day <= totalDays) return { big: String(day), label: `day ${day} of ${totalDays}` };
+  return { big: '', label: 'The trip is over' };
 };
 
 // Shopping and packing items come and go quickly: no chat card, no prompts.
 export const isQuietList = (key) => ['grocery', 'packing'].includes(listLayout(key));
+
+// What the add button says on each list.
+export const addLabel = (key) => (key === 'chore' ? 'Chore' : key === 'bill' ? 'Bill' : listLayout(key) === 'packing' ? 'Item' : 'Task');
