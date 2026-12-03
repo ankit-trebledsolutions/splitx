@@ -104,6 +104,9 @@ const makeStyles = (theme) => StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.65)', justifyContent: 'flex-end' },
   sheetWrap: { maxHeight: '92%' },
   sheet: {
+    // Lets the sheet stop at the wrapper's height, so a long form scrolls
+    // inside it instead of running past the bottom of the screen.
+    flexShrink: 1,
     backgroundColor: theme.sheet,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,

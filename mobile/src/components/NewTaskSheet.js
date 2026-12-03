@@ -602,6 +602,10 @@ const makeStyles = (theme) => {
     backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.65)', justifyContent: 'flex-end' },
     sheetWrap: { maxHeight: '92%' },
     sheet: {
+      // Lets the sheet stop at the wrapper's height, so a long form scrolls
+      // inside it. Without this it grows past the bottom of the screen and
+      // the last rows and the button cannot be reached.
+      flexShrink: 1,
       backgroundColor: theme.isDark ? '#0F1217' : '#FFFFFF',
       borderTopLeftRadius: 32,
       borderTopRightRadius: 32,
