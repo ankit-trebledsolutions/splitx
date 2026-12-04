@@ -15,6 +15,7 @@ import DarkScreen from '../components/DarkScreen';
 import GradientButton from '../components/GradientButton';
 import Avatar from '../components/Avatar';
 import { fetchTask, updateTask, deleteTask } from '../api/tasks.api';
+import { afterTaskStatus, afterTaskDeleted } from '../utils/taskEffects';
 import { fetchGroup } from '../api/groups.api';
 import { useAuth } from '../context/AuthContext';
 import { TIMER_PRESETS, listLayout, listMeta, listOf, minutesLabel, sectionLabel } from '../utils/taskLists';
@@ -135,15 +136,13 @@ const TaskDetailScreen = ({ route, navigation }) => {
   const toggleDone = async () => {
     setBusy(true);
     try {
-      const updated = await updateTask(taskId, {
+      let updated = await updateTask(taskId, {
         status: task.status === 'done' ? 'open' : 'done',
       });
+      if (!updated.alert && task.alert) updated = { ...updated, alert: task.alert };
       setTask(updated);
-      // Done means the timer on it has nothing left to time.
-      if (updated.status === 'done') {
-        const running = await readTimer();
-        if (running?.taskId === String(updated._id)) stopTimer({ tell: false });
-      }
+      // Done means the timer on it has nothing left to time, and its reminder goes quiet.
+      afterTaskStatus(updated, updated.status);
     } catch (err) {
       AppAlert.alert('Could not update task', err.message);
     } finally {
@@ -160,6 +159,7 @@ const TaskDetailScreen = ({ route, navigation }) => {
         onPress: async () => {
           try {
             await deleteTask(taskId);
+            afterTaskDeleted(task);
             navigation.goBack();
           } catch (err) {
             AppAlert.alert('Could not delete task', err.message);

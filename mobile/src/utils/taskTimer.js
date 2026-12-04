@@ -4,6 +4,7 @@ import * as Notifications from 'expo-notifications';
 import SplixAlarm from '../../modules/splix-alarm';
 import { updateTask } from '../api/tasks.api';
 import { isServerId } from './serverId';
+import { alarmChannel } from './alarmChannel';
 
 /**
  * The focus timer on a task ("Start 25 min").
@@ -98,14 +99,14 @@ const arm = async (timer) => {
     content: {
       title: alarm.title,
       body: alarm.body,
-      sound: Platform.OS === 'ios' ? 'daizo_alarm_v2.caf' : 'default',
+      sound: Platform.OS === 'ios' ? 'daizo_alarm_v2.caf' : 'splix_alarm.ogg',
       // The shape a task push carries, so a tap opens the task.
       data: { type: 'task', entityId: timer.taskId, ...(alarm.groupId ? { groupId: alarm.groupId } : {}) },
     },
     trigger: {
       type: Notifications.SchedulableTriggerInputTypes.DATE,
       date: new Date(timer.endsAt),
-      channelId: 'default',
+      channelId: await alarmChannel(),
     },
   }).catch(() => {});
 };
@@ -166,15 +167,18 @@ export const resumeTimer = async () => {
   return next;
 };
 
-/** Ends the timer, whether it ran out, was stopped, or its task was ticked. */
-export const stopTimer = async ({ tell = true } = {}) => {
+/**
+ * Ends the timer, whether it ran out, was stopped, or its task was ticked.
+ * `ringing`: it just ran out, so its alarm is ringing now and must be left alone.
+ */
+export const stopTimer = async ({ tell = true, ringing = false } = {}) => {
   let taskId = null;
   try {
     taskId = JSON.parse((await AsyncStorage.getItem(KEY)) ?? 'null')?.taskId ?? null;
   } catch {
     // Nothing stored.
   }
-  await disarm(isServerId(taskId) ? taskId : null);
+  if (!ringing) await disarm(isServerId(taskId) ? taskId : null);
   if (tell && isServerId(taskId)) tellServer(taskId, null);
   await save(null);
 };

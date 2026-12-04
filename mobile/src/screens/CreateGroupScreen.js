@@ -67,8 +67,9 @@ const addStarterTasks = async (group, lists) => {
         try {
           await createTask(group._id, task);
         } catch {
-          // A server from before lists existed refuses the new fields.
-          return;
+          // One item that fails (a blip, or a server that refuses a field)
+          // only loses that item; the rest of the list still gets added.
+          continue;
         }
       }
     })
@@ -121,14 +122,16 @@ const Step = ({ header, title, subtitle, onBack, footer, children }) => {
   );
 };
 
-const CreateGroupScreen = ({ navigation }) => {
+const CreateGroupScreen = ({ navigation, route }) => {
+  // "Plan a trip" buttons open this with { groupType: 'trip' } already picked.
+  const startType = route?.params?.groupType ?? 'home';
   const styles = useStyles(makeStyles);
   // 'type' (what is it for) -> 'details' (its name) -> 'lists' (what it manages)
   const [step, setStep] = useState('type');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [groupType, setGroupType] = useState('home');
-  const [lists, setLists] = useState(() => defaultLists('home'));
+  const [groupType, setGroupType] = useState(startType);
+  const [lists, setLists] = useState(() => defaultLists(startType));
   const [totalDays, setTotalDays] = useState(2);
   const [startDate, setStartDate] = useState(null);
   // Where a trip is going, picked from the lists: suggestions and the place

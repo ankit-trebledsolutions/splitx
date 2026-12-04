@@ -1,5 +1,5 @@
-import React from 'react';
-import { View, Text, FlatList, StyleSheet } from 'react-native';
+import React, { useMemo } from 'react';
+import { View, Text, SectionList, StyleSheet } from 'react-native';
 import MemberAvatars from '../../../components/MemberAvatars';
 import { Initial, SectionLabel, TaskRow, firstNameOf, sameUser } from '../../../components/tasksUi';
 import { PackingRow } from './PackingList';
@@ -64,10 +64,29 @@ export const taskRight = (task) => {
   return null;
 };
 
+// Today (and anything overdue), then what is coming up, then what is done:
+// the layout the Tasks tab always had.
+const groupByWhen = (tasks) => {
+  const midnight = new Date();
+  midnight.setHours(24, 0, 0, 0);
+  const due = (task) => (task.dueAt ? new Date(task.dueAt).getTime() : Infinity);
+  const open = tasks.filter((task) => task.status !== 'done').sort((a, b) => due(a) - due(b));
+  const stamp = (task) => new Date(task.completedAt ?? task.updatedAt ?? 0).getTime();
+  return [
+    { key: 'today', title: 'Today', data: open.filter((task) => due(task) < midnight.getTime()) },
+    { key: 'upcoming', title: 'Upcoming', data: open.filter((task) => due(task) >= midnight.getTime()) },
+    {
+      key: 'done',
+      title: 'Completed',
+      data: tasks.filter((task) => task.status === 'done').sort((a, b) => stamp(b) - stamp(a)),
+    },
+  ].filter((section) => section.data.length);
+};
+
 /**
  * A plain checklist, as "Before we go" is drawn: a tick box, the task, a
- * quieter line under it, and who it is with on the right. Finished tasks stay
- * in place, struck through.
+ * quieter line under it, and who it is with on the right, under Today,
+ * Upcoming and Completed headings.
  *
  *   header   drawn above the rows (a board's view switcher)
  *   extra    { title, tasks, onClaim }: a second block under the list, for the
@@ -76,17 +95,20 @@ export const taskRight = (task) => {
 const PlainList = ({ tasks, currentUserId, onToggle, onOpenTask, emptyText, header, extra }) => {
   const styles = useStyles(makeStyles);
   const extras = extra?.tasks ?? [];
+  const sections = useMemo(() => groupByWhen(tasks), [tasks]);
 
   return (
-    <FlatList
-      data={tasks}
+    <SectionList
+      sections={sections}
       keyExtractor={(item) => item._id}
-      renderItem={({ item, index }) => (
+      stickySectionHeadersEnabled={false}
+      renderSectionHeader={({ section }) => <SectionLabel title={section.title} right={`${section.data.length}`} />}
+      renderItem={({ item, index, section }) => (
         <TaskRow
           title={item.title}
           subtitle={taskSubtitle(item, currentUserId)}
           done={item.status === 'done'}
-          last={index === tasks.length - 1}
+          last={index === section.data.length - 1}
           onToggle={() => onToggle?.(item)}
           onPress={() => onOpenTask?.(item)}
           right={taskRight(item)}

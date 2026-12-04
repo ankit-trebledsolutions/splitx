@@ -49,6 +49,7 @@ import { fetchMessages, sendMessage, sendAttachment, deleteMessage } from '../ap
 import { fetchTasks, createTask, updateTask } from '../api/tasks.api';
 import { fetchReminders, createReminder, updateReminder } from '../api/reminders.api';
 import { syncReminderAlarms } from '../utils/reminderAlarms';
+import { afterTaskStatus, linkReminder } from '../utils/taskEffects';
 import { ensureAlarmPermissions } from '../components/AlarmPermissionSheet';
 import { addLabel, isQuietList, listLayout, listOf, tabsFor } from '../utils/taskLists';
 import { AddPill } from '../components/tasksUi';
@@ -769,6 +770,7 @@ const GroupChatScreen = ({ route, navigation }) => {
           });
           task = { ...task, alert: { kind: 'reminder', reminderId: reminder._id } };
           upsertTask(task);
+          linkReminder(task, reminder._id);
           refreshReminders();
           syncReminderAlarms();
           ensureAlarmPermissions().then((allowed) => allowed && syncReminderAlarms());
@@ -881,8 +883,11 @@ const GroupChatScreen = ({ route, navigation }) => {
       prev.map((t) => (t._id === task._id ? { ...t, status: nextStatus } : t))
     );
     try {
-      const updated = await updateTask(task._id, { status: nextStatus });
+      let updated = await updateTask(task._id, { status: nextStatus });
+      // Keep the reminder link if the server's answer leaves it out.
+      if (!updated.alert && task.alert) updated = { ...updated, alert: task.alert };
       setTasks((prev) => prev.map((t) => (t._id === updated._id ? updated : t)));
+      if (nextStatus === 'done') afterTaskStatus(updated, 'done').then(refreshReminders);
       // "Task completed" comes and goes in the chat with this.
       await refreshMessages();
       // Ticking a task switched its reminder off. Unticking leaves it off

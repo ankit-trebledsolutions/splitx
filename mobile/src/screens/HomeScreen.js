@@ -137,7 +137,7 @@ const HomeScreen = ({ navigation }) => {
 
   const loadHome = useCallback(async () => {
     fetchMyDay()
-      .then((result) => setDueToday((result?.tasks ?? []).filter((task) => task.status !== 'done').length))
+      .then((result) => setDueToday((Array.isArray(result) ? result : result?.tasks ?? []).filter((task) => task.status !== 'done').length))
       .catch(() => {});
     fetchGroups()
       .then((groups) => setNoGroups(groups.length === 0))
@@ -394,11 +394,11 @@ const HomeScreen = ({ navigation }) => {
           title="Upcoming Trips"
           actionLabel="Plan new"
           actionIcon="chevron-down"
-          onActionPress={() => navigation.navigate('CreateGroup')}
+          onActionPress={() => navigation.navigate('CreateGroup', { groupType: 'trip' })}
           style={styles.sectionSpacing}
         />
         {loaded && !upcomingTrips.length ? (
-          <EmptyCard icon="airplane-outline" tint={theme.accentBlue} title="No trips planned yet" body="Plan a trip with your group and it shows up here." action="Plan a trip" onPress={() => navigation.navigate('CreateGroup')} />
+          <EmptyCard icon="airplane-outline" tint={theme.accentBlue} title="No trips planned yet" body="Plan a trip with your group and it shows up here." action="Plan a trip" onPress={() => navigation.navigate('CreateGroup', { groupType: 'trip' })} />
         ) : null}
         {upcomingTrips.length > 0 && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hList}>

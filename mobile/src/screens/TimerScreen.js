@@ -9,6 +9,7 @@ import GradientButton from '../components/GradientButton';
 import AppAlert from '../components/AppAlert';
 import { tasksLook } from '../components/tasksUi';
 import { updateTask } from '../api/tasks.api';
+import { afterTaskStatus } from '../utils/taskEffects';
 import { useAuth } from '../context/AuthContext';
 import {
   clock,
@@ -71,15 +72,17 @@ const TimerScreen = ({ navigation }) => {
   // Ran out while this screen was open: the alarm rings by itself; here the
   // timer is put away so the group stops seeing it as being worked on.
   useEffect(() => {
-    if (finished) stopTimer();
+    if (finished) stopTimer({ ringing: true });
   }, [finished]);
 
   const markDone = async () => {
     if (!timer) return;
     setBusy(true);
     try {
-      await updateTask(timer.taskId, { status: 'done' });
-      await stopTimer({ tell: false });
+      const updated = await updateTask(timer.taskId, { status: 'done' });
+      // Stops the timer (clearing "working on this" for the group) and quiets its reminder.
+      await afterTaskStatus({ _id: timer.taskId, ...updated }, 'done');
+      await stopTimer();
       navigation.goBack();
     } catch (err) {
       AppAlert.alert('Could not mark it done', err.message);

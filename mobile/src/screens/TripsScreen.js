@@ -154,7 +154,7 @@ const TripsScreen = ({ navigation, embedded = false }) => {
   const openTrip = (trip, tab = 'chat') =>
     navigation.navigate('GroupChat', { groupId: trip._id, initialTab: tab });
 
-  const planTrip = () => navigation.navigate('CreateGroup');
+  const planTrip = () => navigation.navigate('CreateGroup', { groupType: 'trip' });
 
   if (!data && !error) {
     return (

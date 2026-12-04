@@ -105,7 +105,7 @@ export const STAGES = [
   { key: 'done', label: 'Done' },
 ];
 
-export const TIMER_PRESETS = [5, 25, 45, 60];
+export const TIMER_PRESETS = [5, 15, 25, 45, 60];
 // "25 min", "1 hour"
 export const minutesLabel = (minutes) =>
   minutes % 60 === 0 ? `${minutes / 60} hour${minutes === 60 ? '' : 's'}` : `${minutes} min`;

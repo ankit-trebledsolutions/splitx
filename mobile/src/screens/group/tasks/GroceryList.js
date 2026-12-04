@@ -41,8 +41,8 @@ export const parseItem = (text) => {
 
 /**
  * A shared shopping list, grouped by aisle. Each aisle says how many items
- * are left; a bought item stays where it was, struck through, with who got
- * it. One field on top adds an item ("2 kg onions" fills the quantity too).
+ * are left; a bought item moves down to "Bought", struck through, with who
+ * ticked it. One field on top adds an item ("2 kg onions" fills the quantity too).
  * At the bottom: tell the group you are at the shop, or split the bill.
  */
 const GroceryList = ({ tasks, currentUserId, onToggle, onOpenTask, onQuickAdd, onAtShop, onSplitBill }) => {
@@ -55,12 +55,17 @@ const GroceryList = ({ tasks, currentUserId, onToggle, onOpenTask, onQuickAdd, o
   const sections = useMemo(() => {
     const known = new Set(GROCERY_SECTIONS.map((section) => section.key));
     const aisleOf = (task) => (known.has(task.section) ? task.section : 'other');
-    return GROCERY_SECTIONS.map((section) => {
-      const items = tasks.filter((task) => aisleOf(task) === section.key);
-      // Still to buy first, then what is in the basket.
-      const data = [...items.filter((task) => task.status !== 'done'), ...items.filter((task) => task.status === 'done')];
-      return { key: section.key, title: section.label, left: items.filter((task) => task.status !== 'done').length, data };
+    const toBuy = tasks.filter((task) => task.status !== 'done');
+    const aisles = GROCERY_SECTIONS.map((section) => {
+      const data = toBuy.filter((task) => aisleOf(task) === section.key);
+      return { key: section.key, title: section.label, right: `${data.length} left`, data };
     }).filter((section) => section.data.length);
+    // Everything ticked, newest first, in one "Bought" section at the end.
+    const stamp = (task) => new Date(task.completedAt ?? task.updatedAt ?? 0).getTime();
+    const bought = tasks.filter((task) => task.status === 'done').sort((a, b) => stamp(b) - stamp(a));
+    return bought.length
+      ? [...aisles, { key: 'bought', title: 'Bought', right: `${bought.length}`, data: bought }]
+      : aisles;
   }, [tasks]);
 
   const add = async () => {
@@ -83,7 +88,7 @@ const GroceryList = ({ tasks, currentUserId, onToggle, onOpenTask, onQuickAdd, o
     if (done) {
       const who = item.completedBy ? (sameUser(item.completedBy, currentUserId) ? 'you' : firstNameOf(item.completedBy)) : null;
       const at = item.completedAt ? formatTime(item.completedAt) : null;
-      subtitle = who ? `Got by ${who}${at ? ` · ${at}` : ''}` : null;
+      subtitle = who ? `Ticked by ${who}${at ? ` · ${at}` : ''}` : null;
     } else if (item.notes) {
       subtitle = item.notes;
     } else if (item.createdBy && !sameUser(item.createdBy, currentUserId)) {
@@ -140,7 +145,7 @@ const GroceryList = ({ tasks, currentUserId, onToggle, onOpenTask, onQuickAdd, o
           </View>
         }
         renderSectionHeader={({ section }) => (
-          <SectionLabel title={section.title} right={section.left ? `${section.left} left` : 'All got'} />
+          <SectionLabel title={section.title} right={section.right} />
         )}
         ListEmptyComponent={<Text style={styles.empty}>The list is empty. Add what you need from the shop.</Text>}
       />

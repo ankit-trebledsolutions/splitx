@@ -18,6 +18,7 @@ import { AddPill, Card, SectionLabel, TaskRow, tasksLook } from '../components/t
 import { useAuth } from '../context/AuthContext';
 import { fetchGroups } from '../api/groups.api';
 import { fetchTasks, fetchMyDay, updateTask } from '../api/tasks.api';
+import { afterTaskStatus } from '../utils/taskEffects';
 import { clock, onTimerChange, readTimer, timeLeft } from '../utils/taskTimer';
 import { groupTypeMeta } from '../utils/groupTypes';
 import { formatTime, usd } from '../utils/format';
@@ -152,6 +153,7 @@ const MyTasksScreen = ({ navigation }) => {
     setDay(set(nextStatus, stamp));
     try {
       await updateTask(task._id, { status: nextStatus });
+      afterTaskStatus(task, nextStatus);
     } catch (err) {
       setTasks(set(task.status, task.completedAt));
       setDay(set(task.status, task.completedAt));

@@ -23,7 +23,7 @@ import {
   setSimplifyDebts,
   updateGroupLists,
 } from '../api/groups.api';
-import { listMeta, listsForType } from '../utils/taskLists';
+import { ALL_LIST_KEYS, DEFAULT_LIST, listMeta, listsForType } from '../utils/taskLists';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketProvider';
 import { radius, spacing, useStyles, useTheme } from '../theme';
@@ -125,9 +125,12 @@ const GroupDetailScreen = ({ route, navigation }) => {
 
   const adminId = group.admin ?? group.createdBy?._id ?? group.createdBy;
   const iAmAdmin = adminId === currentUserId;
-  // The lists this kind of group can have (a trip's and a work group's are fixed).
-  const typeLists = listsForType(group.groupType);
-  const listChoices = typeLists.fixed ? [] : typeLists.lists.map((item) => item.key);
+  // Every list the admin can switch on: this kind of group's own lists first,
+  // then the rest, so any group (also an old one with no lists yet) can add
+  // Groceries, Bills and so on later.
+  const typeKeys = listsForType(group.groupType).lists.map((item) => item.key);
+  const listChoices = [...typeKeys, ...ALL_LIST_KEYS.filter((key) => !typeKeys.includes(key))];
+  const groupLists = group.lists?.length ? group.lists : [DEFAULT_LIST];
   const others = group.members.filter((m) => m._id !== currentUserId);
   const memberCount = group.members?.length ?? 0;
   const tripLabel = group.totalDays
@@ -175,7 +178,7 @@ const GroupDetailScreen = ({ route, navigation }) => {
   // The admin picks which lists the group's Tasks tab has. A list that is
   // switched off keeps its tasks: it shows again while it still holds any.
   const toggleList = async (key) => {
-    const current = group.lists ?? [];
+    const current = group.lists?.length ? group.lists : [DEFAULT_LIST];
     const next = current.includes(key) ? current.filter((item) => item !== key) : [...current, key];
     if (!next.length) {
       AppAlert.alert('Keep one list', 'A group needs at least one list for its tasks.');
@@ -346,7 +349,7 @@ const GroupDetailScreen = ({ route, navigation }) => {
           })}
         </View>
 
-        {iAmAdmin && Array.isArray(group.lists) && listChoices.length > 1 ? (
+        {iAmAdmin ? (
           <>
             <Text style={[styles.sectionLabel, styles.prefsLabel]}>LISTS IN THIS GROUP</Text>
             <View style={styles.card}>
@@ -362,7 +365,7 @@ const GroupDetailScreen = ({ route, navigation }) => {
                       {meta.hint ? <Text style={styles.prefHint}>{meta.hint}</Text> : null}
                     </View>
                     <Switch
-                      value={group.lists.includes(key)}
+                      value={groupLists.includes(key)}
                       onValueChange={() => toggleList(key)}
                       trackColor={{ false: theme.overlayStrong, true: '#22C55E' }}
                       thumbColor="#FFFFFF"
