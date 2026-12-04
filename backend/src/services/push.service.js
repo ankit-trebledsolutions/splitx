@@ -99,13 +99,16 @@ const checkReceipts = async (tokenByTicket) => {
 };
 
 // A push the person sees, on the "default" channel the app creates.
-const visibleMessage = ({ title, body, data }) => ({
+// `categoryId` names a set of buttons the app has registered (a chat message's
+// "Reply" and "Mark as read"); a phone that does not know it shows none.
+const visibleMessage = ({ title, body, data, categoryId }) => ({
   title,
   body,
   data,
   sound: 'default',
   priority: 'high',
   channelId: 'default',
+  ...(categoryId ? { categoryId } : {}),
 });
 
 // A push nobody sees: no title or body, so the phone hands it to the app's
@@ -129,10 +132,10 @@ const silentMessage = ({ data }) => ({
  * the push services' own weeks. For what is only worth having now, such as a
  * ringing call.
  */
-const sendToUsers = async (userIds, { title, body, data = {} }, { silent = false, ttl } = {}) => {
+const sendToUsers = async (userIds, { title, body, data = {}, categoryId }, { silent = false, ttl } = {}) => {
   try {
     if (!userIds.length) return;
-    const message = silent ? silentMessage({ data }) : visibleMessage({ title, body, data });
+    const message = silent ? silentMessage({ data }) : visibleMessage({ title, body, data, categoryId });
     if (ttl !== undefined) message.ttl = ttl;
     const users = await User.find({ _id: { $in: userIds }, 'pushTokens.0': { $exists: true } })
       .select('pushTokens')

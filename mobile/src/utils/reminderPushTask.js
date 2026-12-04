@@ -2,6 +2,7 @@ import { requireOptionalNativeModule } from 'expo';
 import * as Notifications from 'expo-notifications';
 import { applyReminderPush } from './reminderAlarms';
 import { callsSupported } from './incomingCalls';
+import { handleChatAction } from './chatNotifications';
 
 /**
  * Runs when a silent reminder push arrives, including while the app is closed:
@@ -61,8 +62,14 @@ export const defineReminderPushTask = () => {
   if (TaskManager.isTaskDefined(TASK)) return;
 
   TaskManager.defineTask(TASK, async ({ data, error }) => {
-    // A tap on a notification also lands here; only deliveries matter.
-    if (error || !data || 'actionIdentifier' in data) return;
+    if (error || !data) return;
+    // A press on a notification also lands here. "Reply" and "Mark as read"
+    // on a chat message are done from here when the app is not running; any
+    // other press opens the app, which deals with it.
+    if ('actionIdentifier' in data) {
+      await handleChatAction(data).catch(() => {});
+      return;
+    }
     try {
       const carried = dataOf(data);
       if (carried?.type === 'call') await showCallNotification(carried);

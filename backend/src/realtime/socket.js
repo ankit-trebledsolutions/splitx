@@ -158,6 +158,7 @@ const init = (httpServer) => {
     socket.data.groupIds = new Set();
     socket.data.dmPeers = new Map();
     socket.data.activeConversation = null;
+    socket.data.activeGroup = null;
     socket.join(userRoom(userId));
     const ready = (async () => {
       socket.data.groupIds = new Set(await memberGroupIds(userId));
@@ -193,6 +194,23 @@ const init = (httpServer) => {
       if (!groupId || !socket.data.groupIds.has(String(groupId))) return;
       const typing = Boolean(payload.typing);
       socket.to(groupRoom(groupId)).emit('typing', { groupId, userId, name, typing });
+    });
+
+    // Which group's chat this device has on screen, so a message that lands
+    // while they are reading it does not also buzz their phone.
+    socket.on('chat:open', async (payload) => {
+      await ready;
+      const groupId = payload && payload.groupId;
+      if (!groupId) return;
+      // A group joined after connecting may not be in the set yet.
+      const isMember =
+        socket.data.groupIds.has(String(groupId)) || (await Group.exists({ _id: groupId, members: userId }));
+      if (!isMember) return;
+      socket.data.activeGroup = String(groupId);
+    });
+
+    socket.on('chat:close', () => {
+      socket.data.activeGroup = null;
     });
 
     // ---- Direct (one-to-one) chat ------------------------------------------
@@ -255,6 +273,16 @@ const emitToGroup = (groupId, event, payload) => {
 // Reaches every device a person has connected.
 const emitToUser = (userId, event, payload) => {
   if (io) io.to(userRoom(userId)).emit(event, payload);
+};
+
+// True when any of the user's devices has this group's chat open right now.
+const isViewingGroup = (userId, groupId) => {
+  if (!io) return false;
+  for (const socketId of connections.get(String(userId)) ?? []) {
+    const socket = io.sockets.sockets.get(socketId);
+    if (socket && socket.data.activeGroup === String(groupId)) return true;
+  }
+  return false;
 };
 
 // True when any of the user's devices has this conversation open right now.
@@ -321,6 +349,7 @@ module.exports = {
   emitToGroup,
   emitToUser,
   isViewingConversation,
+  isViewingGroup,
   removeFromGroup,
   closeGroup,
   disconnectUser,

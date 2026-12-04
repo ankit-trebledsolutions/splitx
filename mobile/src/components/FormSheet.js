@@ -13,6 +13,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import GradientButton from './GradientButton';
 import useSheetBottom from '../hooks/useSheetBottom';
+import useSheetFrame from '../hooks/useSheetFrame';
 import { spacing, useStyles, useTheme } from '../theme';
 
 /**
@@ -33,18 +34,21 @@ const FormSheet = ({
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const sheetBottom = useSheetBottom(spacing.lg);
+  // Keeps the sheet between the status bar and the keyboard, so the body
+  // scrolls and the button stays in reach.
+  const frame = useSheetFrame();
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.backdrop}>
+      <View style={styles.backdrop} {...frame.backdropProps}>
         {/* Behind the sheet, so a tap outside closes it. Not around the sheet: on
             Android a pressable ancestor takes slow drags away from the native
             scroll views inside (the body, a date wheel), leaving only flicks. */}
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.sheetWrap}
+          style={frame.wrapStyle}
         >
-          <View style={[styles.sheet, { paddingBottom: sheetBottom }]}>
+          <View style={[styles.sheet, { paddingBottom: frame.keyboardOpen ? spacing.md : sheetBottom }]}>
             <View style={styles.grabber} />
 
             <View style={styles.headerRow}>
@@ -61,6 +65,7 @@ const FormSheet = ({
               style={styles.body}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
+              nestedScrollEnabled
             >
               {children}
             </ScrollView>
@@ -102,7 +107,6 @@ export const makeSheetStyles = (theme) => StyleSheet.create({
 
 const makeStyles = (theme) => StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.65)', justifyContent: 'flex-end' },
-  sheetWrap: { maxHeight: '92%' },
   sheet: {
     // Lets the sheet stop at the wrapper's height, so a long form scrolls
     // inside it instead of running past the bottom of the screen.

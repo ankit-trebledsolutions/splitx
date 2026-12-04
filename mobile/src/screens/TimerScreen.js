@@ -21,7 +21,8 @@ import {
   stopTimer,
   timeLeft,
 } from '../utils/taskTimer';
-import { TIMER_PRESETS, minutesLabel } from '../utils/taskLists';
+import { minutesLabel } from '../utils/taskLists';
+import TimerLengths from '../components/TimerLengths';
 import { spacing, useStyles, useTheme } from '../theme';
 
 const SIZE = 264;
@@ -158,7 +159,6 @@ const TimerScreen = ({ navigation }) => {
   const paused = !timer.endsAt;
   const total = timer.minutes * 60 * 1000;
   const share = Math.min(1, Math.max(0, left / total));
-  const lengths = TIMER_PRESETS.includes(timer.minutes) ? TIMER_PRESETS : [timer.minutes, ...TIMER_PRESETS];
 
   return (
     <DarkScreen>
@@ -203,24 +203,7 @@ const TimerScreen = ({ navigation }) => {
 
         <Text style={styles.note}>Rings when it ends, even if your phone is locked.</Text>
 
-        <View style={styles.lengths}>
-          {lengths.map((minutes) => {
-            const on = minutes === timer.minutes;
-            return (
-              <TouchableOpacity
-                key={minutes}
-                style={[styles.length, on && styles.lengthOn]}
-                activeOpacity={0.8}
-                onPress={() => restart(minutes)}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: on }}
-                accessibilityLabel={`${minutesLabel(minutes)} timer`}
-              >
-                <Text style={[styles.lengthText, on && styles.lengthTextOn]}>{minutesLabel(minutes)}</Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+        <TimerLengths value={timer.minutes} onChange={restart} confirmLabel="Set" center style={styles.lengths} />
 
         <View style={styles.seen}>
           <Text style={styles.seenEmoji}>{'\u{1F440}'}</Text>
@@ -298,19 +281,7 @@ const makeStyles = (theme) => {
     timeNote: { color: theme.textMuted, fontSize: 16, marginTop: 2 },
     note: { color: theme.textMuted, fontSize: 15, textAlign: 'center', marginTop: 36 },
 
-    lengths: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 20 },
-    length: {
-      height: 36,
-      borderRadius: 18,
-      borderWidth: 1.5,
-      borderColor: look.cardBorder,
-      backgroundColor: look.card,
-      paddingHorizontal: 14,
-      justifyContent: 'center',
-    },
-    lengthOn: { borderColor: look.greenBorder, backgroundColor: look.greenTint },
-    lengthText: { color: theme.text, fontSize: 14, fontWeight: '700' },
-    lengthTextOn: { color: look.green },
+    lengths: { marginTop: 20, alignSelf: 'stretch' },
 
     seen: {
       alignSelf: 'stretch',

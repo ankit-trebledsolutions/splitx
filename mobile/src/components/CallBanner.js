@@ -31,8 +31,11 @@ const useLiveDuration = () => {
 const JoinBanner = ({ onJoin }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
-  const { useCallSession } = useCallStateHooks();
+  const { useCallSession, useCallCustomData } = useCallStateHooks();
   const session = useCallSession();
+  // Set by the server when the call starts. A call that does not say is
+  // joined as a voice call: nobody's camera comes on unasked.
+  const isVideo = useCallCustomData()?.video === true;
   const count = session?.participants?.length ?? 0;
   const seconds = useLiveDuration();
 
@@ -40,11 +43,11 @@ const JoinBanner = ({ onJoin }) => {
 
   return (
     <View style={styles.joinBanner}>
-      <Ionicons name="videocam" size={16} color={theme.accentGreen} />
+      <Ionicons name={isVideo ? 'videocam' : 'call'} size={16} color={theme.accentGreen} />
       <Text style={styles.joinText} numberOfLines={1}>
-        Group call · {count} in call · {formatDuration(seconds)}
+        {isVideo ? 'Video call' : 'Voice call'} · {count} in call · {formatDuration(seconds)}
       </Text>
-      <TouchableOpacity style={styles.joinBtn} onPress={onJoin} activeOpacity={0.85}>
+      <TouchableOpacity style={styles.joinBtn} onPress={() => onJoin(isVideo)} activeOpacity={0.85}>
         <Text style={styles.joinBtnText}>Join</Text>
       </TouchableOpacity>
     </View>
@@ -136,8 +139,8 @@ const CallBanner = ({ groupId, groupName, navigation }) => {
   return (
     <StreamCall call={watchCall}>
       <JoinBanner
-        onJoin={() => {
-          join(groupId, { audioOnly: false, groupName });
+        onJoin={(isVideo) => {
+          join(groupId, { audioOnly: !isVideo, groupName });
           navigation.navigate('Call');
         }}
       />

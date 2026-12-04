@@ -106,9 +106,12 @@ export const STAGES = [
 ];
 
 export const TIMER_PRESETS = [5, 15, 25, 45, 60];
-// "25 min", "1 hour"
-export const minutesLabel = (minutes) =>
-  minutes % 60 === 0 ? `${minutes / 60} hour${minutes === 60 ? '' : 's'}` : `${minutes} min`;
+// "25 min", "1 hour", "1 h 30 min"
+export const minutesLabel = (minutes) => {
+  if (minutes % 60 === 0) return `${minutes / 60} hour${minutes === 60 ? '' : 's'}`;
+  if (minutes > 60) return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+  return `${minutes} min`;
+};
 
 // ---- Starter items -----------------------------------------------------------
 

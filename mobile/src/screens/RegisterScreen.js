@@ -164,7 +164,8 @@ const RegisterScreen = ({ navigation }) => {
       <AuthFooter
         text="Already have an account?"
         linkText="Log In"
-        onPress={() => navigation.goBack()}
+        // Not goBack: after the intro slides this screen is the first in the stack.
+        onPress={() => navigation.navigate('Login')}
       />
     </AuthLayout>
   );

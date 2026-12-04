@@ -250,7 +250,26 @@ const removeEveryone = async (groupId) => {
   return userIds;
 };
 
+/**
+ * Writes on the call whether it was started as a voice or a video call, so a
+ * member who joins from the chat joins it the same way. Only the server can:
+ * a member's own role may not change a call. Never throws; a call without it
+ * is joined as a voice call.
+ */
+const setCallKind = async (groupId, video) => {
+  try {
+    const client = serverClient();
+    if (!client) return false;
+    await callOf(client, groupId).update({ custom: { video: video === true } });
+    return true;
+  } catch (err) {
+    console.error('Call kind not saved:', err.message);
+    return false;
+  }
+};
+
 module.exports = {
+  setCallKind,
   CALL_TYPE,
   MEMBER_ROLE,
   outside,

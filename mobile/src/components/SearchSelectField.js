@@ -16,6 +16,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { radius, spacing, useStyles, useTheme } from '../theme';
 import useSheetBottom from '../hooks/useSheetBottom';
+import useSheetFrame from '../hooks/useSheetFrame';
 
 // "india" and "Índia" look for the same thing.
 const fold = (text) =>
@@ -70,6 +71,7 @@ const SearchSelectField = ({
   const styles = useStyles(makeStyles);
   const { height } = useWindowDimensions();
   const sheetBottom = useSheetBottom(spacing.lg);
+  const frame = useSheetFrame();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
 
@@ -120,12 +122,12 @@ const SearchSelectField = ({
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
       <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
-        <View style={styles.backdrop}>
+        <View style={styles.backdrop} {...frame.backdropProps}>
           {/* Behind the sheet, not around it: on Android a pressable ancestor
               takes slow drags away from the list (see SelectField). */}
           <Pressable style={StyleSheet.absoluteFill} onPress={() => setOpen(false)} />
-          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-            <View style={[styles.sheet, { height: height * 0.8, paddingBottom: sheetBottom }]}>
+          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={frame.wrapStyle}>
+            <View style={[styles.sheet, { height: height * 0.8, flexShrink: 1, paddingBottom: frame.keyboardOpen ? 12 : sheetBottom }]}>
               <View style={styles.sheetHeader}>
                 <Text style={styles.sheetTitle}>{label}</Text>
                 <TouchableOpacity

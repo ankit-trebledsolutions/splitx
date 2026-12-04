@@ -23,6 +23,11 @@ const sendMessage = asyncHandler(async (req, res) => {
   res.status(201).json({ success: true, data: { message } });
 });
 
+const markRead = asyncHandler(async (req, res) => {
+  const data = await messageService.markRead(req.user._id, req.params.groupId);
+  res.json({ success: true, data });
+});
+
 const deleteMessage = asyncHandler(async (req, res) => {
   const message = await messageService.deleteMessage(
     req.params.messageId,
@@ -81,4 +86,4 @@ const sendAttachment = asyncHandler(async (req, res) => {
   res.status(201).json({ success: true, data: { message } });
 });
 
-module.exports = { listMessages, sendMessage, sendAttachment, deleteMessage };
+module.exports = { listMessages, sendMessage, sendAttachment, deleteMessage, markRead };

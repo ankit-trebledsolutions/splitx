@@ -87,7 +87,14 @@ export const helpSupport = [
     key: 'privacy',
     icon: 'shield-checkmark',
     label: 'Privacy Policy',
-    value: 'Data & usage terms',
+    value: 'What we collect and why',
     screen: 'PrivacyPolicy',
+  },
+  {
+    key: 'terms',
+    icon: 'document-text',
+    label: 'Terms of Service',
+    value: 'The rules for using Daizo',
+    screen: 'TermsOfService',
   },
 ];

@@ -107,7 +107,9 @@ const sendMessage = async (userId, conversationId, text) => {
       pushService.sendToUsers([recipient._id], {
         title: message.sender.name,
         body: message.text,
-        data: { type: 'dm', conversationId: String(conversationId) },
+        data: { type: 'dm', conversationId: String(conversationId), messageId: String(message._id) },
+        // "Reply" and "Mark as read" on the notification itself.
+        categoryId: 'chat-message',
       });
     }
   }

@@ -58,7 +58,7 @@ const ResetPasswordScreen = ({ route, navigation }) => {
       <AuthFooter
         text="Remember your password?"
         linkText="Back to Login"
-        onPress={() => navigation.popToTop()}
+        onPress={() => navigation.navigate('Login')}
       />
     </AuthLayout>
   );

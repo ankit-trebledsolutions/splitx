@@ -31,7 +31,7 @@
     },
     "android": {
       "package": "com.splity.app",
-      "versionCode": 2,
+      "versionCode": 3,
       "allowBackup": false,
       "permissions": [
         "android.permission.FOREGROUND_SERVICE",

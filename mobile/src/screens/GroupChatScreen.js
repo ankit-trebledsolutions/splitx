@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, ScrollView, StyleSheet, useWindowDimensio
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
+import useChatOnScreen from '../hooks/useChatOnScreen';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import DarkScreen, { TOP_ONLY } from '../components/DarkScreen';
 import Avatar from '../components/Avatar';
@@ -153,6 +154,8 @@ const GroupChatScreen = ({ route, navigation }) => {
   // Guided tour: whether this screen is the one on top, the + button, and the
   // pieces of the tab strip it points at (see the tour effects further down).
   const isFocused = useIsFocused();
+  // No push for a message that arrives while this chat is being read.
+  useChatOnScreen(groupId, isFocused && tab === 'chat');
   const tour = useTour();
   const fabRef = useTourTarget('group-fab', { enabled: isFocused });
   const stripFrameRef = useRef(null);

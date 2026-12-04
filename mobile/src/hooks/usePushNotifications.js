@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useNavigation } from '@react-navigation/native';
 import * as Notifications from 'expo-notifications';
 import { registerForPush, routeForPush } from '../utils/pushNotifications';
+import { handleChatAction, registerChatCategory } from '../utils/chatNotifications';
 
 /**
  * Registers this device for pushes once a user is signed in, and opens the
@@ -15,6 +16,17 @@ const usePushNotifications = ({ userId, ready }) => {
 
   useEffect(() => {
     if (userId) registerForPush();
+  }, [userId]);
+
+  // "Reply" and "Mark as read" on a chat message's notification, pressed
+  // while the app is running. (Pressed while it is not: reminderPushTask.)
+  useEffect(() => {
+    if (!userId) return undefined;
+    registerChatCategory();
+    const listener = Notifications.addNotificationResponseReceivedListener((pressed) => {
+      handleChatAction(pressed);
+    });
+    return () => listener.remove();
   }, [userId]);
 
   useEffect(() => {

@@ -217,7 +217,7 @@ test('"started" posts the chat card and rings the group', async (t) => {
   const answer = await post({ groupId: String(group._id), event: 'started', video: false });
 
   assert.equal(answer.success, true);
-  assert.deepEqual(calls.messages, ['Asha started a call']);
+  assert.deepEqual(calls.messages, ['Asha started a voice call']);
   assert.equal(calls.rings.length, 1);
   assert.equal(calls.rings[0].group, group);
   assert.equal(String(calls.rings[0].caller._id), ASHA);

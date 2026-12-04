@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, Modal, Pressable, TouchableOpacity, AppState, Platform, StyleSheet } from 'react-native';
+import { View, Text, Modal, Pressable, ScrollView, TouchableOpacity, AppState, Platform, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Notifications from 'expo-notifications';
 import GradientButton from './GradientButton';
@@ -149,9 +149,14 @@ export const AlarmPermissionHost = () => {
 
   return (
     <Modal visible transparent animationType="slide" statusBarTranslucent onRequestClose={close}>
-      <Pressable style={styles.backdrop} onPress={close}>
-        <Pressable style={[styles.sheet, { paddingBottom: sheetBottom }]}>
+      <View style={styles.backdrop}>
+        {/* Behind the sheet, not around it: a pressable ancestor takes slow
+            drags away from the scroll view inside on Android. */}
+        <Pressable style={StyleSheet.absoluteFill} onPress={close} />
+        <View style={[styles.sheet, { paddingBottom: sheetBottom }]}>
           <View style={styles.grabber} />
+          {/* Scrolls when the rows do not fit: a small phone, large text. */}
+          <ScrollView showsVerticalScrollIndicator={false} bounces={false}>
 
           <View style={styles.badge}>
             <Ionicons name="alarm-outline" size={26} color={theme.accentGreen} />
@@ -214,8 +219,9 @@ export const AlarmPermissionHost = () => {
               </TouchableOpacity>
             </>
           )}
-        </Pressable>
-      </Pressable>
+          </ScrollView>
+        </View>
+      </View>
     </Modal>
   );
 };
@@ -223,6 +229,7 @@ export const AlarmPermissionHost = () => {
 const makeStyles = (theme) => StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.65)', justifyContent: 'flex-end' },
   sheet: {
+    maxHeight: '90%',
     backgroundColor: theme.sheet,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,

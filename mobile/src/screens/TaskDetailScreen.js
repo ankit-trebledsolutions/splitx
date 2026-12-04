@@ -18,8 +18,10 @@ import { fetchTask, updateTask, deleteTask } from '../api/tasks.api';
 import { afterTaskStatus, afterTaskDeleted } from '../utils/taskEffects';
 import { fetchGroup } from '../api/groups.api';
 import { useAuth } from '../context/AuthContext';
-import { TIMER_PRESETS, listLayout, listMeta, listOf, minutesLabel, sectionLabel } from '../utils/taskLists';
+import { listLayout, listMeta, listOf, sectionLabel } from '../utils/taskLists';
 import { readTimer, startTimer, stopTimer } from '../utils/taskTimer';
+import TimerLengths from '../components/TimerLengths';
+import NewTaskSheet from '../components/NewTaskSheet';
 import { usd } from '../utils/format';
 import { radius, spacing, useStyles, useTheme } from '../theme';
 import AppAlert from '../components/AppAlert';
@@ -56,6 +58,9 @@ const TaskDetailScreen = ({ route, navigation }) => {
   const [task, setTask] = useState(null);
   const [newSubtask, setNewSubtask] = useState('');
   const [busy, setBusy] = useState(false);
+  // The three dots: the task opened for editing, with Delete under the form.
+  const [editOpen, setEditOpen] = useState(false);
+  const [members, setMembers] = useState([]);
 
   useFocusEffect(
     useCallback(() => {
@@ -150,6 +155,27 @@ const TaskDetailScreen = ({ route, navigation }) => {
     }
   };
 
+  const openEdit = () => {
+    setEditOpen(true);
+    // The people who can be given the task. The sheet opens without waiting.
+    if (!members.length) {
+      fetchGroup(task.group?._id ?? task.group)
+        .then((group) => setMembers((group?.members ?? []).filter((m) => m?._id)))
+        .catch(() => {});
+    }
+  };
+
+  const saveEdit = async (payload) => {
+    try {
+      let updated = await updateTask(taskId, payload);
+      if (!updated.alert && task.alert) updated = { ...updated, alert: task.alert };
+      setTask(updated);
+      setEditOpen(false);
+    } catch (err) {
+      AppAlert.alert('Could not save the task', err.message);
+    }
+  };
+
   const confirmDelete = () => {
     AppAlert.alert('Delete task', `Delete "${task.title}"? This cannot be undone.`, [
       { text: 'Cancel', style: 'cancel' },
@@ -160,6 +186,7 @@ const TaskDetailScreen = ({ route, navigation }) => {
           try {
             await deleteTask(taskId);
             afterTaskDeleted(task);
+            setEditOpen(false);
             navigation.goBack();
           } catch (err) {
             AppAlert.alert('Could not delete task', err.message);
@@ -215,7 +242,9 @@ const TaskDetailScreen = ({ route, navigation }) => {
         <TouchableOpacity
           style={styles.backButton}
           activeOpacity={0.7}
-          onPress={confirmDelete}
+          onPress={openEdit}
+          accessibilityRole="button"
+          accessibilityLabel="Edit or delete this task"
         >
           <Ionicons name="ellipsis-horizontal" size={16} color={theme.text} />
         </TouchableOpacity>
@@ -296,26 +325,13 @@ const TaskDetailScreen = ({ route, navigation }) => {
         {!isDone && !workerIsMe ? (
           <>
             <Text style={styles.sectionLabel}>FOCUS TIMER</Text>
-            <View style={styles.timerRow}>
-              {(timerMinutes && !TIMER_PRESETS.includes(timerMinutes)
-                ? [timerMinutes, ...TIMER_PRESETS]
-                : TIMER_PRESETS
-              ).map((minutes) => {
-                const picked = minutes === timerMinutes;
-                return (
-                  <TouchableOpacity
-                    key={minutes}
-                    style={[styles.timerChip, picked && styles.timerChipOn]}
-                    activeOpacity={0.8}
-                    onPress={() => beginTimer(minutes)}
-                    accessibilityLabel={`Start a ${minutes} minute timer`}
-                  >
-                    <Ionicons name="play" size={11} color={picked ? '#04121C' : theme.textMuted} />
-                    <Text style={[styles.timerChipText, picked && styles.timerChipTextOn]}>{minutesLabel(minutes)}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
+            <TimerLengths
+              value={timerMinutes}
+              onChange={beginTimer}
+              confirmLabel="Start"
+              startIcon
+              style={styles.timerRow}
+            />
           </>
         ) : null}
 
@@ -409,6 +425,14 @@ const TaskDetailScreen = ({ route, navigation }) => {
           loading={busy}
         />
       </View>
+      <NewTaskSheet
+        visible={editOpen}
+        task={task}
+        members={members}
+        onClose={() => setEditOpen(false)}
+        onSubmit={saveEdit}
+        onDelete={confirmDelete}
+      />
     </DarkScreen>
   );
 };
@@ -437,21 +461,7 @@ const makeStyles = (theme) => StyleSheet.create({
     marginBottom: spacing.lg,
   },
   workingText: { color: theme.text, fontSize: 13, fontWeight: '700', flexShrink: 1 },
-  timerRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.lg },
-  timerChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    borderWidth: 1,
-    borderColor: theme.border,
-    backgroundColor: theme.surface,
-    borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-  },
-  timerChipOn: { backgroundColor: theme.accentFill, borderColor: theme.accentFill },
-  timerChipText: { color: theme.textMuted, fontSize: 13, fontWeight: '700' },
-  timerChipTextOn: { color: '#04121C' },
+  timerRow: { marginBottom: spacing.lg },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
 
   header: {

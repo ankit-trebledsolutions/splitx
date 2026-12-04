@@ -177,6 +177,57 @@ const TimeWheel = ({ value, onChange, onDone }) => {
   );
 };
 
+// ---- A length of time (the focus timer) --------------------------------------
+
+// Up to 9 h 59 min; the server takes a timer of 1 to 600 minutes.
+const DURATION_HOURS = Array.from({ length: 10 }, (_, i) => ({ key: String(i), label: `${i} h` }));
+const DURATION_MINUTES = Array.from({ length: 60 }, (_, i) => ({
+  key: String(i),
+  label: `${String(i).padStart(2, '0')} min`,
+}));
+
+/**
+ * A length of time picked on the same wheels as the time of day: hours and
+ * minutes, any value from 1 minute up.
+ *
+ *   <DurationWheel minutes={25} onChange={(minutes) => ...} onDone={() => ...} />
+ *
+ * `doneLabel` renames the link under the wheels ("Start", "Set").
+ */
+export const DurationWheel = ({ minutes, onChange, onDone, doneLabel = 'Done' }) => {
+  const theme = useTheme();
+  const panelStyles = useStyles(makePanelStyles);
+  const styles = useStyles(makeStyles);
+  const safe = Math.max(1, Math.min(Math.round(Number(minutes) || 0), 599));
+  const hourIndex = Math.floor(safe / 60);
+  const minuteIndex = safe % 60;
+  // Never zero: "0 h 00 min" comes back as one minute.
+  const set = (hour, minute) => onChange(Math.max(1, hour * 60 + minute));
+
+  return (
+    <View style={panelStyles.panel}>
+      <View style={styles.wheels}>
+        <View pointerEvents="none" style={styles.selection} />
+        <Wheel items={DURATION_HOURS} index={hourIndex} onChange={(hour) => set(hour, minuteIndex)} />
+        <Wheel items={DURATION_MINUTES} index={minuteIndex} onChange={(minute) => set(hourIndex, minute)} cyclic />
+        <LinearGradient
+          pointerEvents="none"
+          colors={[theme.panel, theme.panelClear]}
+          style={[styles.fade, styles.fadeTop]}
+        />
+        <LinearGradient
+          pointerEvents="none"
+          colors={[theme.panelClear, theme.panel]}
+          style={[styles.fade, styles.fadeBottom]}
+        />
+      </View>
+      <TouchableOpacity style={panelStyles.done} onPress={onDone} activeOpacity={0.7}>
+        <Text style={panelStyles.doneText}>{doneLabel}</Text>
+      </TouchableOpacity>
+    </View>
+  );
+};
+
 const makeStyles = (theme) => StyleSheet.create({
   wheels: {
     flexDirection: 'row',

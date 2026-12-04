@@ -5,6 +5,7 @@ const ApiError = require('../utils/ApiError');
 const groupService = require('./group.service');
 const storedFileService = require('./storedFile.service');
 const faceScanWorker = require('./faceScan.worker');
+const pushService = require('./push.service');
 // Called as realtime.emitToGroup(...), never destructured, so tests can swap the function.
 const realtime = require('../realtime/socket');
 
@@ -100,6 +101,58 @@ const publishUpdate = (message) => {
   return message;
 };
 
+// What a notification says for a message without words.
+const SNIPPETS = { image: '\u{1F4F7} Photo', audio: '\u{1F3A4} Voice message', file: '\u{1F4CE} File' };
+const snippetOf = (message) => {
+  const text = (message.text ?? '').trim();
+  if (text) return text.length > 160 ? `${text.slice(0, 157)}...` : text;
+  if (message.type === 'file' && /^video\//.test(message.attachment?.mimeType ?? '')) return '\u{1F3A5} Video';
+  return SNIPPETS[message.type] ?? 'New message';
+};
+
+/**
+ * Tells the group's other members about a new chat message, as a push with
+ * "Reply" and "Mark as read" on it. Not those who muted the group, and not
+ * anyone with this chat on screen right now. Not awaited by the sender, and
+ * never throws: a push that fails must not fail the message.
+ */
+const notifyChat = (group, message) => {
+  try {
+    const senderId = String(message.sender?._id ?? message.sender);
+    const muted = new Set((group.mutedBy ?? []).map(String));
+    const to = group.members
+      .map((member) => String(member._id ?? member))
+      .filter((id) => id !== senderId && !muted.has(id) && !realtime.isViewingGroup(id, group._id));
+    if (!to.length) return;
+    pushService.sendToUsers(to, {
+      title: group.name,
+      body: `${message.sender?.name ?? 'Someone'}: ${snippetOf(message)}`,
+      data: {
+        type: 'chat',
+        groupId: String(group._id),
+        groupName: group.name,
+        messageId: String(message._id),
+      },
+      categoryId: 'chat-message',
+    });
+  } catch (err) {
+    console.error('[chat] notification not sent:', err.message);
+  }
+};
+
+/**
+ * "Mark as read": everything in the group's chat up to now counts as read by
+ * this person. Resolves to how many messages that changed.
+ */
+const markRead = async (userId, groupId) => {
+  await groupService.getGroupForMember(groupId, userId);
+  const result = await Message.updateMany(
+    { group: groupId, readBy: { $ne: userId } },
+    { $addToSet: { readBy: userId } }
+  );
+  return { marked: result.modifiedCount ?? 0 };
+};
+
 // A reply must quote a person's message from this same group.
 const resolveReplyTo = async (groupId, replyToId) => {
   if (!replyToId) return null;
@@ -109,7 +162,7 @@ const resolveReplyTo = async (groupId, replyToId) => {
 };
 
 const sendMessage = async (userId, groupId, text, replyToId) => {
-  await groupService.getGroupForMember(groupId, userId);
+  const group = await groupService.getGroupForMember(groupId, userId);
   const message = await Message.create({
     group: groupId,
     sender: userId,
@@ -118,7 +171,9 @@ const sendMessage = async (userId, groupId, text, replyToId) => {
     replyTo: await resolveReplyTo(groupId, replyToId),
     readBy: [userId],
   });
-  return publish(groupId, await message.populate(POPULATE));
+  await message.populate(POPULATE);
+  notifyChat(group, message);
+  return publish(groupId, message);
 };
 
 // Photos show inline and audio gets a player; everything else is a download.
@@ -133,7 +188,7 @@ const attachmentType = (mimeType = '') => {
  * does the upload). `attachment` is the storage result plus the file's details.
  */
 const sendAttachment = async (userId, groupId, { attachment, text = '', replyToId }) => {
-  await groupService.getGroupForMember(groupId, userId);
+  const group = await groupService.getGroupForMember(groupId, userId);
   const type = attachmentType(attachment.mimeType);
   const message = await Message.create({
     group: groupId,
@@ -167,7 +222,9 @@ const sendAttachment = async (userId, groupId, { attachment, text = '', replyToI
     }
   }
 
-  return publish(groupId, await message.populate(POPULATE));
+  await message.populate(POPULATE);
+  notifyChat(group, message);
+  return publish(groupId, message);
 };
 
 /**
@@ -310,6 +367,8 @@ const dropFromGalleryCards = async (photoIds) => {
 
 module.exports = {
   listMessages,
+  markRead,
+  notifyChat,
   sendMessage,
   sendAttachment,
   deleteMessage,

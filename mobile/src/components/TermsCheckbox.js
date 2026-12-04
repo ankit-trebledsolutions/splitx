@@ -2,14 +2,13 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { spacing, useStyles } from '../theme';
-import AppAlert from './AppAlert';
-
-const showDoc = (name) => AppAlert.alert(name, `${name} will be available soon.`);
+import { useNavigation } from '@react-navigation/native';
 
 // "I agree to the Terms of Service and Privacy Policy" row with a round
-// checkbox, shown under the sign-up fields.
+// checkbox, shown under the sign-up fields. Each name opens its document.
 const TermsCheckbox = ({ checked, onToggle }) => {
   const styles = useStyles(makeStyles);
+  const navigation = useNavigation();
   return (
     <View style={styles.row}>
       <TouchableOpacity
@@ -21,11 +20,11 @@ const TermsCheckbox = ({ checked, onToggle }) => {
       </TouchableOpacity>
       <Text style={styles.text}>
         I agree to the{' '}
-        <Text style={styles.link} onPress={() => showDoc('Terms of Service')}>
+        <Text style={styles.link} onPress={() => navigation.navigate('TermsOfService')}>
           Terms of Service
         </Text>{' '}
         and{' '}
-        <Text style={styles.link} onPress={() => showDoc('Privacy Policy')}>
+        <Text style={styles.link} onPress={() => navigation.navigate('PrivacyPolicy')}>
           Privacy Policy
         </Text>
       </Text>

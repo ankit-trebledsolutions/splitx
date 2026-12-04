@@ -401,6 +401,8 @@ router.get('/:groupId/expenses', validate(groupParams), expenseController.listEx
 
 router.get('/:groupId/messages', validate(groupParams), messageController.listMessages);
 router.post('/:groupId/messages', validate(sendMessageSchema), messageController.sendMessage);
+// "Mark as read" on a chat notification.
+router.post('/:groupId/messages/read', validate(groupParams), messageController.markRead);
 router.post(
   '/:groupId/messages/upload',
   validate(groupParams),

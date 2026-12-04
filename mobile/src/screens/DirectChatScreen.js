@@ -28,6 +28,7 @@ import {
   sendDirectMessage,
 } from '../api/direct.api';
 import { presenceFrom } from '../utils/presence';
+import { clearChatNotifications } from '../utils/chatNotifications';
 import { formatTime } from '../utils/format';
 import { spacing, useStyles, useTheme } from '../theme';
 
@@ -158,6 +159,7 @@ const DirectChatScreen = ({ route, navigation }) => {
 
     // Tells the server this chat is on screen, so it doesn't also send a push.
     socket.emit('dm:open', { conversationId });
+    clearChatNotifications({ conversationId });
     socket.emit('dm:presence', { conversationId }, (state) => state && setPresence(state));
 
     (async () => {

@@ -36,7 +36,7 @@ const idOf = (value) => String(value?._id ?? value);
 // this long. Kept apart from the same-call memory, which end() clears so that a
 // new call rings straight away: without this, a phone posting "started" and
 // "ended" in turn would ring every member full-screen again and again.
-const RING_LIMIT = 3;
+const RING_LIMIT = 6;
 const RING_WINDOW_MS = 5 * 60 * 1000;
 
 // groupId -> when its phones were last told to ring.
@@ -91,12 +91,17 @@ const ring = async ({ group, caller, video, now = Date.now() }) => {
     const previous = lastRing.get(groupId);
     if (previous !== undefined && now - previous < SAME_CALL_MS) return null;
     const recent = ringsWithin(groupId, now);
-    if (recent.length >= RING_LIMIT) return null;
+    if (recent.length >= RING_LIMIT) {
+      // Said in the log: a call whose phones stay quiet is otherwise a mystery.
+      console.warn(`Call ring skipped: group ${groupId} has rung ${recent.length} times in the last ${RING_WINDOW_MS / 60000} minutes`);
+      return null;
+    }
     forgetOldRings(now);
     lastRing.set(groupId, now);
     recentRings.set(groupId, [...recent, now]);
 
     const to = ringersOf(group, caller);
+    if (!to.length) console.warn(`Call ring: nobody to ring in group ${groupId} (alone, or everyone muted it)`);
     const kind = typeof video === 'boolean' ? video : null;
     const data = {
       type: TYPE,

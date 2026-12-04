@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { ensureCallPermissions } from '../components/AlarmPermissionSheet';
 import AppAlert from '../components/AppAlert';
 import { useSocket } from '../context/SocketProvider';
 import { useStreamClient } from '../context/StreamVideoProvider';
@@ -20,6 +22,11 @@ import {
 // How long an accepted call waits for the app to be able to join it (it may
 // have only just been opened) before the person is told it did not work.
 const JOIN_WAIT_MS = 30 * 1000;
+
+// Whether this phone has been asked, once, to let calls ring.
+const ASKED_KEY = 'daizo.calls.askedToRing.v1';
+// After the first screen has settled, so the question is not the first thing seen.
+const ASK_AFTER_MS = 6000;
 
 const couldNotJoin = () =>
   AppAlert.alert('Could not join the call', 'Open the group to try again.');
@@ -45,6 +52,24 @@ const useIncomingCalls = ({ userId, ready }) => {
     // An answer must not outlive the person who gave it.
     else forgetAcceptedCall();
   }, [userId]);
+
+  // A call can only ring where notifications and the full-screen call screen
+  // are allowed. Someone who only ever receives calls was never asked (the
+  // question came on starting one), so their phone stayed quiet: asked here
+  // once per install, and only if something is still switched off.
+  useEffect(() => {
+    if (!callsSupported || !ready || !userId) return undefined;
+    const timer = setTimeout(async () => {
+      try {
+        if (await AsyncStorage.getItem(ASKED_KEY)) return;
+        await AsyncStorage.setItem(ASKED_KEY, '1');
+        await ensureCallPermissions();
+      } catch {
+        // Asked again another day.
+      }
+    }, ASK_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [ready, userId]);
 
   // While the app is open the socket brings a ring sooner than the push does.
   useEffect(() => {

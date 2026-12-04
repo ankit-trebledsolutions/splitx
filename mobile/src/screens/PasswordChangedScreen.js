@@ -21,7 +21,7 @@ const PasswordChangedScreen = ({ navigation }) => {
       <View style={styles.spacer} />
       <GradientButton
         title="Back to Login"
-        onPress={() => navigation.popToTop()}
+        onPress={() => navigation.navigate('Login')}
       />
       <AuthFooter
         text="Need help?"

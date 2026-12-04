@@ -266,6 +266,11 @@ const RootNavigator = () => {
             component={PrivacyPolicyScreen}
             options={{ headerShown: false }}
           />
+          <Stack.Screen
+            name="TermsOfService"
+            component={PrivacyPolicyScreen}
+            options={{ headerShown: false }}
+          />
         </>
       ) : (
         <>
@@ -298,6 +303,17 @@ const RootNavigator = () => {
           <Stack.Screen
             name="PasswordChanged"
             component={PasswordChangedScreen}
+            options={{ headerShown: false }}
+          />
+          {/* Linked from the sign-up checkbox, so readable before signing in. */}
+          <Stack.Screen
+            name="TermsOfService"
+            component={PrivacyPolicyScreen}
+            options={{ headerShown: false }}
+          />
+          <Stack.Screen
+            name="PrivacyPolicy"
+            component={PrivacyPolicyScreen}
             options={{ headerShown: false }}
           />
         </>

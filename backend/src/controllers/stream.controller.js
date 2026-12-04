@@ -19,7 +19,10 @@ const callEvent = asyncHandler(async (req, res) => {
   // Authorize: only a member of the group may post its call activity.
   const group = await groupService.getGroupForMember(groupId, req.user._id);
 
-  const text = event === 'started' ? `${req.user.name} started a call` : 'Call ended';
+  const kind = video === true ? 'video call' : video === false ? 'voice call' : 'call';
+  const text = event === 'started' ? `${req.user.name} started a ${kind}` : 'Call ended';
+  // Before the phones ring, so whoever joins finds the kind on the call.
+  if (event === 'started' && typeof video === 'boolean') await streamService.setCallKind(groupId, video);
   const message = await messageService.postSystem(groupId, text);
 
   // Not awaited: like every push, ringing must not slow the request down.

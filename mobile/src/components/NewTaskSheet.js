@@ -16,17 +16,19 @@ import TextField from './TextField';
 import GradientButton from './GradientButton';
 import Avatar from './Avatar';
 import CalendarPanel from './CalendarPanel';
+import TimerLengths from './TimerLengths';
 import { firstNameOf, tasksLook } from './tasksUi';
 import useSheetBottom from '../hooks/useSheetBottom';
+import useSheetFrame from '../hooks/useSheetFrame';
 import { spacing, useStyles, useTheme } from '../theme';
 import { formatTime, isToday } from '../utils/format';
 import {
   DEFAULT_LIST,
   GROCERY_SECTIONS,
   PACKING_SECTIONS,
-  TIMER_PRESETS,
   listLayout,
   listMeta,
+  listOf,
   minutesLabel,
 } from '../utils/taskLists';
 
@@ -85,12 +87,17 @@ const dayChip = (date) => {
  *   lists      the group's lists (keys); more than one adds a list chip
  *   list       the list the sheet opens on
  *
+ * Editing: pass `task` (the saved task) and the sheet opens filled in, as
+ * "Edit task". It then changes only the task's own fields (the reminder and
+ * the timer are set from the task's screen), onSubmit gets the changed
+ * fields alone, and `onDelete` adds "Delete task" under the form.
+ *
  * onSubmit(task, ensure): `task` is the createTask payload. `ensure` is what
  * was picked under "Make sure it gets done":
  *   { kind: 'none' } | { kind: 'timer', minutes }
  *   | { kind: 'reminder', audience, earlyMinutes, repeatWeekly }   (rings at task.dueAt)
  */
-const NewTaskSheet = ({ visible, members = [], suggestion, lists = [DEFAULT_LIST], list: openOn, onClose, onSubmit }) => {
+const NewTaskSheet = ({ visible, members = [], suggestion, lists = [DEFAULT_LIST], list: openOn, task: editing = null, onClose, onSubmit, onDelete }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const [title, setTitle] = useState('');
@@ -115,11 +122,34 @@ const NewTaskSheet = ({ visible, members = [], suggestion, lists = [DEFAULT_LIST
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const sheetBottom = useSheetBottom(spacing.md);
+  // Keeps the sheet between the status bar and the keyboard, so the form
+  // scrolls and the button stays in reach.
+  const frame = useSheetFrame();
   const fields = fieldsFor(list);
 
   // Re-seed each time the sheet opens so a new suggestion replaces the old draft.
   useEffect(() => {
     if (!visible) return;
+    if (editing) {
+      setTitle(editing.title ?? '');
+      setPriority(editing.priority ?? 'med');
+      setAssignees((editing.assignees ?? []).map((person) => String(person?._id ?? person)));
+      setDueAt(editing.dueAt ? new Date(editing.dueAt) : defaultDueAt());
+      setHasDue(Boolean(editing.dueAt));
+      setList(listOf(editing));
+      setQuantity(editing.quantity ?? '');
+      setSection(editing.section ?? '');
+      setAmount(editing.amount != null ? String(editing.amount) : '');
+      setSubtasks([]);
+      setNewSubtask('');
+      setEnsure('none');
+      setRepeat(false);
+      setPanel(null);
+      setCalendarOpen(false);
+      setError('');
+      setSaving(false);
+      return;
+    }
     setTitle(suggestion?.title ?? '');
     setPriority('high');
     setAssignees([]);
@@ -137,12 +167,13 @@ const NewTaskSheet = ({ visible, members = [], suggestion, lists = [DEFAULT_LIST
     setEarly(false);
     setRepeat(false);
     setMinutes(25);
-  }, [visible, suggestion]);
+  }, [visible, suggestion, editing]);
 
   // The list decides which fields there are, and whether a date starts on. A
   // reminder is the default whenever there is a due time to ring at.
   useEffect(() => {
-    if (!visible) return;
+    // A saved task keeps what it has.
+    if (!visible || editing) return;
     const next = fieldsFor(list);
     setHasDue(next.dueByDefault);
     setEnsure(next.dueByDefault ? 'reminder' : 'none');
@@ -150,7 +181,7 @@ const NewTaskSheet = ({ visible, members = [], suggestion, lists = [DEFAULT_LIST
     setAudience(next.everyone ? 'everyone' : 'me');
     setSection(next.sections ? next.sections[next.sections.length - 1].key : '');
     setCalendarOpen(false);
-  }, [visible, list]);
+  }, [visible, list, editing]);
 
   const togglePanel = (name) => {
     setPanel((open) => (open === name ? null : name));
@@ -231,6 +262,23 @@ const NewTaskSheet = ({ visible, members = [], suggestion, lists = [DEFAULT_LIST
       setError('The amount should be a number');
       return;
     }
+    if (editing) {
+      setSaving(true);
+      try {
+        await onSubmit({
+          title: title.trim(),
+          ...(fields.priority ? { priority } : {}),
+          ...(fields.assignees ? { assignees } : {}),
+          dueAt: hasDue ? dueAt.toISOString() : null,
+          ...(fields.quantity ? { quantity: quantity.trim() } : {}),
+          ...(fields.sections && section ? { section } : {}),
+          ...(fields.amount && amount.trim() ? { amount: rupees } : {}),
+        });
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
     if (ensure === 'reminder' && dueAt.getTime() <= Date.now()) {
       setError('Pick a time in the future for the reminder');
       return;
@@ -302,17 +350,19 @@ const NewTaskSheet = ({ visible, members = [], suggestion, lists = [DEFAULT_LIST
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.backdrop}>
+      <View style={styles.backdrop} {...frame.backdropProps}>
         {/* Behind the sheet, so a tap outside closes it. Not around the sheet: on
             Android a pressable ancestor takes slow drags away from the native
             scroll views inside, leaving only flicks (see FormSheet). */}
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" />
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.sheetWrap}>
-          <View style={[styles.sheet, { paddingBottom: sheetBottom }]}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={frame.wrapStyle}>
+          <View style={[styles.sheet, { paddingBottom: frame.keyboardOpen ? spacing.md : sheetBottom }]}>
             <View style={styles.grabber} />
-            <Text style={styles.title}>{fields.quantity ? 'New item' : 'New task'}</Text>
+            <Text style={styles.title}>
+              {editing ? (fields.quantity ? 'Edit item' : 'Edit task') : fields.quantity ? 'New item' : 'New task'}
+            </Text>
 
-            <ScrollView style={styles.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+            <ScrollView style={styles.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} nestedScrollEnabled>
               {suggestion?.from && (
                 <View style={styles.quote}>
                   <Avatar name={suggestion.from.name} size={28} solid />
@@ -346,7 +396,7 @@ const NewTaskSheet = ({ visible, members = [], suggestion, lists = [DEFAULT_LIST
 
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll} keyboardShouldPersistTaps="handled">
                 <View style={styles.chipRow}>
-                  {lists.length > 1
+                  {lists.length > 1 && !editing
                     ? chip('list', listMeta(list).emoji, listMeta(list).label, { onPress: () => togglePanel('list') })
                     : null}
                   {fields.assignees
@@ -359,7 +409,7 @@ const NewTaskSheet = ({ visible, members = [], suggestion, lists = [DEFAULT_LIST
                     },
                   })}
                   {fields.priority ? chip('priority', priorityNow.emoji, priorityNow.label, { onPress: cyclePriority }) : null}
-                  {chip('repeat', '\u{1F501}', repeat ? 'Every week' : 'Repeat', { on: repeat, onPress: toggleRepeat })}
+                  {editing ? null : chip('repeat', '\u{1F501}', repeat ? 'Every week' : 'Repeat', { on: repeat, onPress: toggleRepeat })}
                 </View>
               </ScrollView>
 
@@ -472,7 +522,7 @@ const NewTaskSheet = ({ visible, members = [], suggestion, lists = [DEFAULT_LIST
                 </View>
               ) : null}
 
-              {fields.subtasks ? (
+              {fields.subtasks && !editing ? (
                 <>
                   <Text style={styles.label}>Subtasks</Text>
                   {subtasks.map((text, index) => (
@@ -508,6 +558,8 @@ const NewTaskSheet = ({ visible, members = [], suggestion, lists = [DEFAULT_LIST
                 </>
               ) : null}
 
+              {editing ? null : (
+              <>
               <Text style={styles.label}>Make sure it gets done</Text>
               <View style={styles.ensureRow}>
                 {ENSURE.map((option) => {
@@ -571,19 +623,24 @@ const NewTaskSheet = ({ visible, members = [], suggestion, lists = [DEFAULT_LIST
                     <Text style={styles.lineLabel}>Timer</Text>
                     <Text style={styles.lineValue}>{minutesLabel(minutes)}</Text>
                   </View>
-                  <View style={styles.wrap}>
-                    {TIMER_PRESETS.map((preset) =>
-                      chip(preset, null, minutesLabel(preset), { on: minutes === preset, onPress: () => setMinutes(preset) })
-                    )}
-                  </View>
+                  <TimerLengths value={minutes} onChange={setMinutes} live style={styles.lengths} />
                   <Text style={styles.note}>Start it from the task when you sit down to do it.</Text>
                 </>
+              ) : null}
+              </>
+              )}
+
+              {editing && onDelete ? (
+                <TouchableOpacity style={styles.delete} onPress={onDelete} activeOpacity={0.8} accessibilityRole="button">
+                  <Ionicons name="trash-outline" size={15} color={theme.coral} />
+                  <Text style={styles.deleteText}>{fields.quantity ? 'Delete item' : 'Delete task'}</Text>
+                </TouchableOpacity>
               ) : null}
             </ScrollView>
 
             <GradientButton
               pill
-              title={fields.quantity ? 'Add item' : 'Add task'}
+              title={editing ? 'Save changes' : fields.quantity ? 'Add item' : 'Add task'}
               onPress={submit}
               loading={saving}
               style={styles.save}
@@ -599,8 +656,16 @@ const makeStyles = (theme) => {
   const look = tasksLook(theme);
   const field = theme.isDark ? '#181C22' : '#F1F4F8';
   return StyleSheet.create({
+    delete: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      paddingVertical: 14,
+      marginTop: 18,
+    },
+    deleteText: { color: theme.coral, fontSize: 14, fontWeight: '700' },
     backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.65)', justifyContent: 'flex-end' },
-    sheetWrap: { maxHeight: '92%' },
     sheet: {
       // Lets the sheet stop at the wrapper's height, so a long form scrolls
       // inside it. Without this it grows past the bottom of the screen and
@@ -734,6 +799,7 @@ const makeStyles = (theme) => {
     lineLabel: { color: theme.text, fontSize: 16 },
     lineValue: { color: theme.text, fontSize: 15, fontWeight: '800' },
     lineValueOff: { color: theme.textMuted },
+    lengths: { marginTop: 10 },
     note: { color: theme.textMuted, fontSize: 12, marginTop: 10 },
 
     save: { marginTop: 16 },
