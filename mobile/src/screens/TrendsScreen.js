@@ -11,7 +11,7 @@ import { rupees } from '../utils/format';
 import { useStyles, useTheme } from '../theme';
 
 const MONTHS = 6;
-const CHART = 200;
+const CHART = 150;
 const DELIVERY = /swiggy|zomato|deliver|blinkit|zepto|dunzo|instamart|bigbasket|eatsure|dominos|domino's/i;
 
 // The category that moved most against last month: { category, percent, up } or null.
@@ -263,25 +263,25 @@ const makeStyles = (theme) => {
     top: { paddingHorizontal: 20 },
     content: { paddingHorizontal: 20, paddingBottom: 40 },
     center: { paddingVertical: 60, alignItems: 'center' },
-    averageRow: { flexDirection: 'row', alignItems: 'baseline', gap: 12, marginTop: 6 },
-    average: { color: theme.text, fontSize: 40, fontWeight: '800' },
-    averageLabel: { color: theme.textMuted, fontSize: 17 },
-    chart: { flexDirection: 'row', alignItems: 'flex-end', gap: 16, marginTop: 18 },
+    averageRow: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 8, marginTop: 4 },
+    average: { color: theme.text, fontSize: 28, fontWeight: '800' },
+    averageLabel: { color: theme.textMuted, fontSize: 14 },
+    chart: { flexDirection: 'row', alignItems: 'flex-end', gap: 12, marginTop: 16 },
     column: { flex: 1, alignItems: 'stretch' },
     barArea: { height: CHART, justifyContent: 'flex-end' },
-    bar: { borderRadius: 8, width: '100%' },
+    bar: { borderRadius: 6, width: '100%' },
     barPast: { backgroundColor: theme.isDark ? '#22272E' : '#E2E8F0' },
-    month: { color: theme.textMuted, fontSize: 14, fontWeight: '700', textAlign: 'center', marginTop: 10 },
+    month: { color: theme.textMuted, fontSize: 12, fontWeight: '700', textAlign: 'center', marginTop: 8 },
     monthNow: { color: theme.text, fontWeight: '800' },
-    label: { marginTop: 26 },
+    label: { marginTop: 22 },
     card: { paddingVertical: 4 },
     notesLoading: { paddingVertical: 24, alignItems: 'center' },
-    note: { flexDirection: 'row', gap: 16, paddingVertical: 16 },
+    note: { flexDirection: 'row', gap: 12, paddingVertical: 12 },
     noteLine: { borderBottomWidth: 1, borderBottomColor: look.line },
-    noteEmoji: { fontSize: 18, lineHeight: 26 },
-    noteText: { flex: 1, color: theme.text, fontSize: 16, lineHeight: 26 },
+    noteEmoji: { fontSize: 15, lineHeight: 20 },
+    noteText: { flex: 1, color: theme.text, fontSize: 13, lineHeight: 20 },
     strong: { fontWeight: '800' },
-    empty: { color: theme.textMuted, fontSize: 14, lineHeight: 21, textAlign: 'center', paddingVertical: 22 },
+    empty: { color: theme.textMuted, fontSize: 13, lineHeight: 19, textAlign: 'center', paddingVertical: 20 },
   });
 };
 

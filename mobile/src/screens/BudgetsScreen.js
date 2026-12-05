@@ -20,6 +20,7 @@ import AppAlert from '../components/AppAlert';
 import { Bar, BackHeader, CategoryTile } from '../components/spendingUi';
 import { Card, tasksLook } from '../components/tasksUi';
 import useSheetBottom from '../hooks/useSheetBottom';
+import useSheetFrame from '../hooks/useSheetFrame';
 import { fetchBudgets, fetchSpending, saveBudgets } from '../api/spending.api';
 import { SPENDING_CATEGORIES, categoryOf, currentMonth, daysLeftInMonth } from '../utils/spending';
 import { rupees } from '../utils/format';
@@ -49,6 +50,8 @@ const BudgetsScreen = ({ navigation }) => {
   const [choosing, setChoosing] = useState(false);
   const saving = useRef(Promise.resolve());
   const sheetBottom = useSheetBottom(20);
+  // Keeps the limit sheet between the status bar and the keyboard.
+  const frame = useSheetFrame();
 
   const load = useCallback(async () => {
     try {
@@ -218,48 +221,58 @@ const BudgetsScreen = ({ navigation }) => {
       </ScrollView>
 
       {/* The limit for one category. */}
+      {/* The sheet rides on the keyboard (useSheetFrame): the app draws edge-to-edge,
+          so on Android nothing else moves it and the field sat behind the keys. */}
       <Modal visible={Boolean(editing)} transparent animationType="slide" onRequestClose={() => setEditing(null)}>
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.backdrop}>
+        <View style={styles.backdrop} {...frame.backdropProps}>
           <Pressable style={StyleSheet.absoluteFill} onPress={() => setEditing(null)} accessibilityLabel="Close" />
-          {editing ? (
-            <View style={[styles.sheet, { paddingBottom: sheetBottom }]}>
-              <View style={styles.grabber} />
-              <View style={styles.sheetHead}>
-                <CategoryTile category={editing.category} size={40} />
-                <Text style={styles.sheetTitle}>{`${categoryOf(editing.category).label} budget`}</Text>
-              </View>
-              <Text style={styles.sheetMeta}>The most you want to spend on it in a month, your share of groups included.</Text>
-              <View style={styles.input}>
-                <Text style={styles.inputSign}>{'₹'}</Text>
-                <TextInput
-                  style={styles.inputText}
-                  value={editing.value}
-                  onChangeText={(value) => setEditing((now) => ({ ...now, value: value.replace(/[^0-9]/g, '') }))}
-                  keyboardType="number-pad"
-                  placeholder="12000"
-                  placeholderTextColor={theme.textMuted}
-                  maxLength={8}
-                  autoFocus
-                  returnKeyType="done"
-                  onSubmitEditing={submitLimit}
-                />
-              </View>
-              <GradientButton pill title="Save budget" onPress={submitLimit} style={styles.sheetSave} />
-              {limitOf(editing.category) ? (
-                <TouchableOpacity
-                  style={styles.remove}
-                  onPress={() => {
-                    setLimit(editing.category, null);
-                    setEditing(null);
-                  }}
-                  accessibilityRole="button"
-                >
-                  <Text style={styles.removeText}>Remove budget</Text>
-                </TouchableOpacity>
-              ) : null}
-            </View>
-          ) : null}
-        </KeyboardAvoidingView>
+          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={frame.wrapStyle}>
+            {editing ? (
+              <ScrollView
+                style={styles.limitSheet}
+                contentContainerStyle={{ paddingBottom: frame.keyboardOpen ? 12 : sheetBottom }}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+                bounces={false}
+              >
+                <View style={styles.grabber} />
+                <View style={styles.sheetHead}>
+                  <CategoryTile category={editing.category} size={34} />
+                  <Text style={styles.sheetTitle}>{`${categoryOf(editing.category).label} budget`}</Text>
+                </View>
+                <Text style={styles.sheetMeta}>The most you want to spend on it in a month, your share of groups included.</Text>
+                <View style={styles.input}>
+                  <Text style={styles.inputSign}>{'₹'}</Text>
+                  <TextInput
+                    style={styles.inputText}
+                    value={editing.value}
+                    onChangeText={(value) => setEditing((now) => ({ ...now, value: value.replace(/[^0-9]/g, '') }))}
+                    keyboardType="number-pad"
+                    placeholder="12000"
+                    placeholderTextColor={theme.textMuted}
+                    maxLength={8}
+                    autoFocus
+                    returnKeyType="done"
+                    onSubmitEditing={submitLimit}
+                  />
+                </View>
+                <GradientButton pill small title="Save budget" onPress={submitLimit} style={styles.sheetSave} />
+                {limitOf(editing.category) ? (
+                  <TouchableOpacity
+                    style={styles.remove}
+                    onPress={() => {
+                      setLimit(editing.category, null);
+                      setEditing(null);
+                    }}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.removeText}>Remove budget</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </ScrollView>
+            ) : null}
+          </KeyboardAvoidingView>
+        </View>
       </Modal>
 
       {/* "+ Another category": the ones not on the list yet. */}
@@ -281,7 +294,7 @@ const BudgetsScreen = ({ navigation }) => {
                   }}
                   accessibilityRole="button"
                 >
-                  <CategoryTile category={key} size={38} />
+                  <CategoryTile category={key} size={32} />
                   <Text style={styles.chooseName}>{categoryOf(key).label}</Text>
                 </TouchableOpacity>
               ))}
@@ -300,39 +313,39 @@ const makeStyles = (theme) => {
     top: { paddingHorizontal: 20 },
     center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
     content: { paddingHorizontal: 20, paddingBottom: 40 },
-    intro: { color: theme.textMuted, fontSize: 15, lineHeight: 21, marginBottom: 14 },
+    intro: { color: theme.textMuted, fontSize: 13, lineHeight: 19, marginBottom: 12 },
     card: { paddingVertical: 4 },
-    row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14 },
+    row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
     rowLine: { borderBottomWidth: 1, borderBottomColor: look.line },
     rowBody: { flex: 1 },
     rowTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-    rowName: { flex: 1, color: theme.text, fontSize: 17, fontWeight: '700' },
-    rowAmount: { color: theme.text, fontSize: 16, fontWeight: '800' },
-    setBudget: { color: look.green, fontSize: 16, fontWeight: '800' },
-    bar: { marginTop: 8 },
-    rowLineText: { color: theme.textMuted, fontSize: 13, marginTop: 6 },
-    another: { paddingVertical: 14, alignItems: 'center' },
-    anotherText: { color: look.green, fontSize: 15, fontWeight: '800' },
+    rowName: { flex: 1, color: theme.text, fontSize: 14, fontWeight: '700' },
+    rowAmount: { color: theme.text, fontSize: 13, fontWeight: '800' },
+    setBudget: { color: look.green, fontSize: 13, fontWeight: '800' },
+    bar: { marginTop: 7 },
+    rowLineText: { color: theme.textMuted, fontSize: 12, marginTop: 5 },
+    another: { paddingVertical: 12, alignItems: 'center' },
+    anotherText: { color: look.green, fontSize: 13, fontWeight: '800' },
     line: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
       gap: 8,
-      minHeight: 64,
-      borderRadius: 20,
+      minHeight: 52,
+      borderRadius: 16,
       backgroundColor: look.card,
       borderWidth: 1,
       borderColor: look.cardBorder,
-      paddingLeft: 18,
-      paddingRight: 12,
-      marginTop: 14,
+      paddingLeft: 14,
+      paddingRight: 10,
+      marginTop: 12,
     },
-    lineText: { flexShrink: 1, color: theme.text, fontSize: 16 },
+    lineText: { flexShrink: 1, color: theme.text, fontSize: 14 },
     pills: { flexDirection: 'row', gap: 6 },
     pill: {
-      height: 40,
-      minWidth: 62,
-      borderRadius: 20,
+      height: 32,
+      minWidth: 50,
+      borderRadius: 16,
       borderWidth: 1.5,
       borderColor: look.cardBorder,
       paddingHorizontal: 10,
@@ -340,10 +353,19 @@ const makeStyles = (theme) => {
       justifyContent: 'center',
     },
     pillOn: { borderColor: look.greenBorder, backgroundColor: look.greenTint },
-    pillText: { color: theme.text, fontSize: 15, fontWeight: '700' },
+    pillText: { color: theme.text, fontSize: 13, fontWeight: '700' },
     pillTextOn: { color: look.green },
     note: { color: theme.textMuted, fontSize: 12, lineHeight: 18, marginTop: 12, marginHorizontal: 4 },
     backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.6)' },
+    // The limit sheet scrolls inside what is left above the keyboard.
+    limitSheet: {
+      flexGrow: 0,
+      flexShrink: 1,
+      backgroundColor: theme.isDark ? '#0F1217' : '#FFFFFF',
+      borderTopLeftRadius: 24,
+      borderTopRightRadius: 24,
+      paddingHorizontal: 20,
+    },
     sheet: {
       maxHeight: '80%',
       backgroundColor: theme.isDark ? '#0F1217' : '#FFFFFF',
@@ -361,25 +383,25 @@ const makeStyles = (theme) => {
       marginBottom: 16,
     },
     sheetHead: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-    sheetTitle: { color: theme.text, fontSize: 22, fontWeight: '800' },
-    sheetMeta: { color: theme.textMuted, fontSize: 13, lineHeight: 19, marginTop: 8 },
+    sheetTitle: { color: theme.text, fontSize: 18, fontWeight: '800' },
+    sheetMeta: { color: theme.textMuted, fontSize: 12, lineHeight: 17, marginTop: 8 },
     input: {
       flexDirection: 'row',
       alignItems: 'center',
-      height: 60,
-      borderRadius: 18,
+      height: 50,
+      borderRadius: 14,
       backgroundColor: field,
-      paddingHorizontal: 18,
-      marginTop: 16,
+      paddingHorizontal: 14,
+      marginTop: 14,
     },
-    inputSign: { color: theme.textMuted, fontSize: 22, fontWeight: '800', marginRight: 6 },
-    inputText: { flex: 1, color: theme.text, fontSize: 22, fontWeight: '800' },
-    sheetSave: { marginTop: 16 },
-    remove: { alignItems: 'center', paddingVertical: 14 },
-    removeText: { color: theme.coral, fontSize: 15, fontWeight: '700' },
+    inputSign: { color: theme.textMuted, fontSize: 18, fontWeight: '800', marginRight: 6 },
+    inputText: { flex: 1, color: theme.text, fontSize: 18, fontWeight: '800', paddingVertical: 0 },
+    sheetSave: { marginTop: 14 },
+    remove: { alignItems: 'center', paddingVertical: 12 },
+    removeText: { color: theme.coral, fontSize: 14, fontWeight: '700' },
     chooseList: { flexGrow: 0, marginTop: 8 },
-    chooseRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 9 },
-    chooseName: { color: theme.text, fontSize: 16, fontWeight: '600' },
+    chooseRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
+    chooseName: { color: theme.text, fontSize: 14, fontWeight: '600' },
   });
 };
 

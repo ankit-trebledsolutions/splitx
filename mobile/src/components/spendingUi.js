@@ -14,7 +14,7 @@ import { useStyles, useTheme } from '../theme';
  */
 
 // A category's emoji on a tile tinted with its colour.
-export const CategoryTile = ({ category, size = 44 }) => {
+export const CategoryTile = ({ category, size = 38 }) => {
   const meta = categoryOf(category);
   return (
     <View
@@ -36,7 +36,7 @@ export const CategoryTile = ({ category, size = 44 }) => {
  * A ring split by value: parts [{ value, color }], drawn clockwise from the
  * top. `children` sits in the middle. An empty month is a plain grey ring.
  */
-export const Donut = ({ parts, size = 170, thickness = 24, children }) => {
+export const Donut = ({ parts, size = 150, thickness = 20, children }) => {
   const theme = useTheme();
   const r = (size - thickness) / 2;
   const c = 2 * Math.PI * r;
@@ -119,7 +119,7 @@ export const BackButton = ({ onPress }) => {
       accessibilityRole="button"
       accessibilityLabel="Back"
     >
-      <Ionicons name="chevron-back" size={20} color={theme.text} />
+      <Ionicons name="chevron-back" size={18} color={theme.text} />
     </TouchableOpacity>
   );
 };
@@ -190,39 +190,39 @@ const makeStyles = (theme) => {
   const look = tasksLook(theme);
   return StyleSheet.create({
     track: { width: '100%', backgroundColor: theme.overlay, overflow: 'hidden' },
-    pill: { borderRadius: 8, paddingHorizontal: 9, paddingVertical: 4, maxWidth: 150 },
-    pillText: { fontSize: 13, fontWeight: '800' },
+    pill: { borderRadius: 7, paddingHorizontal: 7, paddingVertical: 3, maxWidth: 130 },
+    pillText: { fontSize: 11, fontWeight: '800' },
     back: {
-      width: 44,
-      height: 44,
-      borderRadius: 22,
+      width: 36,
+      height: 36,
+      borderRadius: 18,
       backgroundColor: look.pill,
       alignItems: 'center',
       justifyContent: 'center',
     },
-    header: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingTop: 8, paddingBottom: 12 },
+    header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 6, paddingBottom: 10 },
     headerText: { flex: 1 },
-    headerTitle: { color: theme.text, fontSize: 22, fontWeight: '800' },
-    headerSub: { color: theme.textMuted, fontSize: 14, fontWeight: '600', marginTop: 1 },
+    headerTitle: { color: theme.text, fontSize: 18, fontWeight: '800' },
+    headerSub: { color: theme.textMuted, fontSize: 12, fontWeight: '600', marginTop: 1 },
     emojiButton: {
-      width: 44,
-      height: 44,
-      borderRadius: 22,
+      width: 36,
+      height: 36,
+      borderRadius: 18,
       backgroundColor: look.pill,
       alignItems: 'center',
       justifyContent: 'center',
     },
-    emojiButtonText: { fontSize: 20 },
+    emojiButtonText: { fontSize: 17 },
     months: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 },
     monthButton: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
+      width: 32,
+      height: 32,
+      borderRadius: 16,
       backgroundColor: look.pill,
       alignItems: 'center',
       justifyContent: 'center',
     },
     disabled: { opacity: 0.35 },
-    monthTitle: { color: theme.text, fontSize: 18, fontWeight: '800' },
+    monthTitle: { color: theme.text, fontSize: 15, fontWeight: '800' },
   });
 };

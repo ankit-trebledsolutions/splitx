@@ -2,6 +2,9 @@ import React, { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Switch,
@@ -18,6 +21,7 @@ import CalendarPanel from '../components/CalendarPanel';
 import AppAlert from '../components/AppAlert';
 import { BackButton } from '../components/spendingUi';
 import { tasksLook } from '../components/tasksUi';
+import useKeyboardLift from '../hooks/useKeyboardLift';
 import { createPersonalExpense, updatePersonalExpense, uploadReceipt } from '../api/spending.api';
 import { API_ORIGIN } from '../api/client';
 import {
@@ -41,22 +45,27 @@ const dayLabel = (date) => {
   return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 };
 
-// The typed amount ("12400.5") shown with Indian grouping ("12,400.5").
-const shownAmount = (typed) => {
-  if (!typed) return '0';
-  const [whole, part] = typed.split('.');
-  const grouped = Number(whole || 0).toLocaleString('en-IN');
-  return part !== undefined ? `${grouped}.${part}` : grouped;
-};
+const IS_IOS = Platform.OS === 'ios';
+// iOS keeps KeyboardAvoidingView; Android lifts the screen itself (see useKeyboardLift).
+const Root = IS_IOS ? KeyboardAvoidingView : View;
 
-const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'back'];
+// What the phone's number keyboard typed, kept to an amount: digits and one
+// point, up to 8 digits before it and 2 after ("12400.50"). A comma typed for
+// the point (some keyboards) counts as one.
+const cleanAmount = (text) => {
+  const plain = text.replace(/,/g, '.').replace(/[^0-9.]/g, '');
+  const point = plain.indexOf('.');
+  const whole = (point < 0 ? plain : plain.slice(0, point)).replace(/^0+(?=\d)/, '').slice(0, 8);
+  if (point < 0) return whole;
+  return `${whole || '0'}.${plain.slice(point + 1).replace(/\./g, '').slice(0, 2)}`;
+};
 
 // A receipt URL the server gave back may be relative ("/uploads/...").
 const absolute = (url) => (url && url.startsWith('/') ? `${API_ORIGIN}${url}` : url);
 
 /**
  * Adding (or changing) one of your own expenses (Just me module, design
- * screen 5): the amount on a number pad, what it was, a category guessed
+ * screen 5): the amount (tap it for the number keyboard), what it was, a category guessed
  * from that ("Swiggy" → Food), how it was paid, the day, "Repeat every
  * month" and a receipt photo. Only its owner ever sees it.
  *
@@ -82,6 +91,13 @@ const AddPersonalExpenseScreen = ({ navigation, route }) => {
   const [saving, setSaving] = useState(false);
   // Once a category is tapped, typing no longer changes it.
   const pickedByHand = useRef(Boolean(editing));
+  const amountRef = useRef(null);
+  const { lift, ref: liftRef } = useKeyboardLift();
+
+  const onAmount = (text) => {
+    if (error) setError('');
+    setTyped(cleanAmount(text));
+  };
 
   const onDescription = (text) => {
     setDescription(text);
@@ -98,19 +114,6 @@ const AddPersonalExpenseScreen = ({ navigation, route }) => {
   const pickCategory = (key) => {
     pickedByHand.current = true;
     setCategory(key);
-  };
-
-  const press = (key) => {
-    if (error) setError('');
-    setTyped((now) => {
-      if (key === 'back') return now.slice(0, -1);
-      if (key === '.') return now.includes('.') ? now : `${now || '0'}.`;
-      const [whole, part] = now.split('.');
-      if (part !== undefined && part.length >= 2) return now;
-      if (part === undefined && whole.length >= 8) return now;
-      if (now === '0') return key;
-      return `${now}${key}`;
-    });
   };
 
   const pickFrom = async (camera) => {
@@ -152,7 +155,7 @@ const AddPersonalExpenseScreen = ({ navigation, route }) => {
   const save = async () => {
     const amount = Number(typed);
     if (!(amount > 0)) {
-      setError('Type the amount on the keys below');
+      setError('Tap ₹0.00 and type the amount');
       return;
     }
     if (!description.trim()) {
@@ -220,121 +223,120 @@ const AddPersonalExpenseScreen = ({ navigation, route }) => {
 
   return (
     <DarkScreen>
-      <View style={styles.header}>
-        <BackButton onPress={() => navigation.goBack()} />
-        <Text style={styles.headerTitle}>{editing ? 'Edit expense' : 'Just me'}</Text>
-        <TouchableOpacity
-          style={styles.day}
-          onPress={() => setDateOpen((open) => !open)}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel={`Day: ${dayLabel(date)}. Change it`}
-        >
-          <Text style={styles.dayText}>{dayLabel(date)}</Text>
-          <Ionicons name={dateOpen ? 'caret-up' : 'caret-down'} size={12} color={theme.textMuted} />
-        </TouchableOpacity>
-      </View>
+      <Root
+        style={[styles.flex, !IS_IOS && { paddingBottom: lift }]}
+        {...(IS_IOS ? { behavior: 'padding' } : { ref: liftRef, collapsable: false })}
+      >
+        <View style={styles.header}>
+          <BackButton onPress={() => navigation.goBack()} />
+          <Text style={styles.headerTitle}>{editing ? 'Edit expense' : 'Just me'}</Text>
+          <TouchableOpacity
+            style={styles.day}
+            onPress={() => setDateOpen((open) => !open)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={`Day: ${dayLabel(date)}. Change it`}
+          >
+            <Text style={styles.dayText}>{dayLabel(date)}</Text>
+            <Ionicons name={dateOpen ? 'caret-up' : 'caret-down'} size={12} color={theme.textMuted} />
+          </TouchableOpacity>
+        </View>
 
-      <ScrollView style={styles.flex} contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-        {dateOpen ? (
-          <CalendarPanel
-            value={date}
-            allowPast
-            onChange={(next) => {
-              // A day still to come is not spent yet.
-              setDate(next.getTime() > Date.now() ? new Date() : next);
-            }}
-            onDone={() => setDateOpen(false)}
+        <ScrollView style={styles.flex} contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+          {dateOpen ? (
+            <CalendarPanel
+              value={date}
+              allowPast
+              onChange={(next) => {
+                // A day still to come is not spent yet.
+                setDate(next.getTime() > Date.now() ? new Date() : next);
+              }}
+              onDone={() => setDateOpen(false)}
+            />
+          ) : null}
+
+          {/* Tapping anywhere on "₹0.00" opens the phone's number keyboard. */}
+          <Pressable style={styles.amountRow} onPress={() => amountRef.current?.focus()}>
+            <Text style={[styles.currency, !typed && styles.amountEmpty]}>{'₹'}</Text>
+            <TextInput
+              ref={amountRef}
+              style={styles.amountInput}
+              value={typed}
+              onChangeText={onAmount}
+              placeholder="0.00"
+              placeholderTextColor={theme.textMuted}
+              keyboardType="decimal-pad"
+              maxLength={11}
+              maxFontSizeMultiplier={1.2}
+              accessibilityLabel="Amount"
+            />
+          </Pressable>
+          <TextInput
+            style={styles.description}
+            value={description}
+            onChangeText={onDescription}
+            placeholder="What was it?"
+            placeholderTextColor={theme.textMuted}
+            maxLength={200}
+            returnKeyType="done"
+            textAlign="center"
           />
-        ) : null}
+          {error ? <Text style={styles.error}>{error}</Text> : null}
 
-        <Text style={[styles.amount, !typed && styles.amountEmpty]} numberOfLines={1} adjustsFontSizeToFit>
-          {'₹'}
-          {shownAmount(typed)}
-        </Text>
-        <TextInput
-          style={styles.description}
-          value={description}
-          onChangeText={onDescription}
-          placeholder="What was it?"
-          placeholderTextColor={theme.textMuted}
-          maxLength={200}
-          returnKeyType="done"
-          textAlign="center"
-        />
-        {error ? <Text style={styles.error}>{error}</Text> : null}
-
-        <Text style={styles.label}>Category</Text>
-        <View style={styles.wrap}>
-          {CHIP_CATEGORIES.map(categoryChip)}
-          {moreOpen
-            ? MORE_CATEGORIES.map(categoryChip)
-            : chip('more', { label: '+ Other', on: false, onPress: () => setMoreOpen(true) })}
-        </View>
-
-        <Text style={styles.label}>Paid with</Text>
-        <View style={styles.wrap}>
-          {PAID_WITH.map((option) =>
-            chip(option.value, {
-              label: option.label,
-              on: paidWith === option.value,
-              onPress: () => setPaidWith((now) => (now === option.value ? null : option.value)),
-            })
-          )}
-        </View>
-
-        <View style={styles.line}>
-          <Text style={styles.lineText}>{'\u{1F501}  Repeat every month'}</Text>
-          <Switch
-            value={repeat}
-            onValueChange={setRepeat}
-            trackColor={{ false: theme.overlayStrong, true: look.greenFill }}
-            thumbColor="#FFFFFF"
-            ios_backgroundColor="rgba(255,255,255,0.14)"
-            accessibilityLabel="Repeat every month"
-          />
-        </View>
-        {repeat ? (
-          <Text style={styles.hint}>{`Added again on the ${date.getDate()}${ordinal(date.getDate())} of every month.`}</Text>
-        ) : null}
-
-        <TouchableOpacity style={styles.line} activeOpacity={0.8} onPress={addReceipt} accessibilityRole="button">
-          <Text style={styles.lineText}>{'\u{1F4F7}  Add receipt photo'}</Text>
-          {receipt ? (
-            <Image source={{ uri: receipt.uri ?? absolute(receipt.url) }} style={styles.thumb} />
-          ) : (
-            <Text style={styles.optional}>optional</Text>
-          )}
-        </TouchableOpacity>
-      </ScrollView>
-
-      <View style={styles.bottom}>
-        <View style={styles.pad}>
-          {KEYS.map((key) => (
-            <TouchableOpacity
-              key={key}
-              style={styles.key}
-              activeOpacity={0.6}
-              onPress={() => press(key)}
-              accessibilityRole="button"
-              accessibilityLabel={key === 'back' ? 'Delete' : key === '.' ? 'Point' : key}
-            >
-              {key === 'back' ? (
-                <Ionicons name="backspace-outline" size={24} color={theme.text} />
-              ) : (
-                <Text style={styles.keyText}>{key}</Text>
-              )}
-            </TouchableOpacity>
-          ))}
-        </View>
-        {saving ? (
-          <View style={styles.savingRow}>
-            <ActivityIndicator color={look.green} />
+          <Text style={styles.label}>Category</Text>
+          <View style={styles.wrap}>
+            {CHIP_CATEGORIES.map(categoryChip)}
+            {moreOpen
+              ? MORE_CATEGORIES.map(categoryChip)
+              : chip('more', { label: '+ Other', on: false, onPress: () => setMoreOpen(true) })}
           </View>
-        ) : (
-          <GradientButton pill title="Save" onPress={save} style={styles.save} />
-        )}
-      </View>
+
+          <Text style={styles.label}>Paid with</Text>
+          <View style={styles.wrap}>
+            {PAID_WITH.map((option) =>
+              chip(option.value, {
+                label: option.label,
+                on: paidWith === option.value,
+                onPress: () => setPaidWith((now) => (now === option.value ? null : option.value)),
+              })
+            )}
+          </View>
+
+          <View style={styles.line}>
+            <Text style={styles.lineText}>{'\u{1F501}  Repeat every month'}</Text>
+            <Switch
+              value={repeat}
+              onValueChange={setRepeat}
+              trackColor={{ false: theme.overlayStrong, true: look.greenFill }}
+              thumbColor="#FFFFFF"
+              ios_backgroundColor="rgba(255,255,255,0.14)"
+              accessibilityLabel="Repeat every month"
+            />
+          </View>
+          {repeat ? (
+            <Text style={styles.hint}>{`Added again on the ${date.getDate()}${ordinal(date.getDate())} of every month.`}</Text>
+          ) : null}
+
+          <TouchableOpacity style={styles.line} activeOpacity={0.8} onPress={addReceipt} accessibilityRole="button">
+            <Text style={styles.lineText}>{'\u{1F4F7}  Add receipt photo'}</Text>
+            {receipt ? (
+              <Image source={{ uri: receipt.uri ?? absolute(receipt.url) }} style={styles.thumb} />
+            ) : (
+              <Text style={styles.optional}>optional</Text>
+            )}
+          </TouchableOpacity>
+        </ScrollView>
+
+        <View style={styles.bottom}>
+          {saving ? (
+            <View style={styles.savingRow}>
+              <ActivityIndicator color={look.green} />
+            </View>
+          ) : (
+            <GradientButton pill small title="Save" onPress={save} style={styles.save} />
+          )}
+        </View>
+      </Root>
     </DarkScreen>
   );
 };
@@ -349,67 +351,66 @@ const makeStyles = (theme) => {
   const field = theme.isDark ? '#181C22' : '#F1F4F8';
   return StyleSheet.create({
     flex: { flex: 1 },
-    header: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 4 },
-    headerTitle: { flex: 1, color: theme.text, fontSize: 22, fontWeight: '800' },
+    header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingTop: 6, paddingBottom: 4 },
+    headerTitle: { flex: 1, color: theme.text, fontSize: 18, fontWeight: '800' },
     day: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-    dayText: { color: theme.textMuted, fontSize: 16, fontWeight: '700' },
+    dayText: { color: theme.textMuted, fontSize: 14, fontWeight: '700' },
     form: { paddingHorizontal: 20, paddingBottom: 16 },
-    amount: { color: theme.text, fontSize: 52, fontWeight: '800', textAlign: 'center', marginTop: 12 },
+    amountRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, marginTop: 14 },
+    currency: { color: theme.text, fontSize: 32, fontWeight: '800' },
+    amountInput: {
+      minWidth: 110,
+      color: theme.text,
+      fontSize: 38,
+      fontWeight: '800',
+      textAlign: 'center',
+      padding: 0,
+    },
     amountEmpty: { color: theme.textMuted },
-    description: { color: theme.textMuted, fontSize: 18, paddingVertical: 6, marginTop: 2 },
-    error: { color: theme.danger, fontSize: 13, textAlign: 'center', marginTop: 4 },
+    description: { color: theme.textMuted, fontSize: 15, paddingVertical: 6, marginTop: 4 },
+    error: { color: theme.danger, fontSize: 12, textAlign: 'center', marginTop: 4 },
     label: {
       color: theme.textMuted,
-      fontSize: 12,
+      fontSize: 11,
       fontWeight: '800',
-      letterSpacing: 1.6,
+      letterSpacing: 1.4,
       textTransform: 'uppercase',
-      marginTop: 20,
-      marginBottom: 10,
+      marginTop: 18,
+      marginBottom: 8,
     },
-    wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+    wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     chip: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 7,
-      height: 44,
-      borderRadius: 22,
+      gap: 5,
+      height: 36,
+      borderRadius: 18,
       borderWidth: 1.5,
       borderColor: look.cardBorder,
       backgroundColor: field,
-      paddingHorizontal: 16,
+      paddingHorizontal: 13,
     },
     chipOn: { borderColor: look.greenBorder, backgroundColor: look.greenTint },
-    chipEmoji: { fontSize: 15 },
-    chipText: { color: theme.text, fontSize: 15, fontWeight: '700' },
+    chipEmoji: { fontSize: 13 },
+    chipText: { color: theme.text, fontSize: 13, fontWeight: '700' },
     chipTextOn: { color: look.green },
     line: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      minHeight: 60,
-      borderRadius: 18,
-      backgroundColor: field,
-      paddingHorizontal: 18,
-      marginTop: 14,
-    },
-    lineText: { color: theme.text, fontSize: 16 },
-    optional: { color: theme.textMuted, fontSize: 14 },
-    hint: { color: theme.textMuted, fontSize: 12, marginTop: 6, marginLeft: 4 },
-    thumb: { width: 40, height: 40, borderRadius: 8 },
-    bottom: { paddingHorizontal: 20, paddingBottom: 8 },
-    pad: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 8, paddingTop: 8 },
-    key: {
-      width: '32%',
-      height: 50,
+      minHeight: 50,
       borderRadius: 14,
       backgroundColor: field,
-      alignItems: 'center',
-      justifyContent: 'center',
+      paddingHorizontal: 14,
+      marginTop: 12,
     },
-    keyText: { color: theme.text, fontSize: 24, fontWeight: '700' },
-    save: { marginTop: 12 },
-    savingRow: { height: 58, marginTop: 12, alignItems: 'center', justifyContent: 'center' },
+    lineText: { flexShrink: 1, color: theme.text, fontSize: 14 },
+    optional: { color: theme.textMuted, fontSize: 12 },
+    hint: { color: theme.textMuted, fontSize: 12, marginTop: 6, marginLeft: 4 },
+    thumb: { width: 34, height: 34, borderRadius: 8 },
+    bottom: { paddingHorizontal: 20, paddingBottom: 8 },
+    save: { marginTop: 8 },
+    savingRow: { height: 46, marginTop: 8, alignItems: 'center', justifyContent: 'center' },
   });
 };
 

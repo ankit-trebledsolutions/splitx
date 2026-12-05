@@ -151,11 +151,11 @@ const PersonalExpenseScreen = ({ navigation, route }) => {
             onPress={() => navigation.navigate('AddPersonalExpense', { expense })}
             accessibilityRole="button"
           >
-            <Ionicons name="create-outline" size={18} color={look.green} />
+            <Ionicons name="create-outline" size={16} color={look.green} />
             <Text style={styles.editText}>Edit</Text>
           </TouchableOpacity>
           <TouchableOpacity style={styles.delete} activeOpacity={0.85} onPress={confirmDelete} accessibilityRole="button">
-            <Ionicons name="trash-outline" size={18} color={theme.coral} />
+            <Ionicons name="trash-outline" size={16} color={theme.coral} />
             <Text style={styles.deleteText}>Delete</Text>
           </TouchableOpacity>
         </View>
@@ -172,43 +172,43 @@ const makeStyles = (theme) => {
     center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
     top: { paddingHorizontal: 20 },
     content: { paddingHorizontal: 20, paddingBottom: 40 },
-    amount: { color: theme.text, fontSize: 52, fontWeight: '800', textAlign: 'center', marginTop: 18 },
-    meta: { color: theme.textMuted, fontSize: 16, textAlign: 'center', marginTop: 4 },
-    card: { marginTop: 22, paddingVertical: 2 },
-    row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 58, paddingVertical: 10 },
+    amount: { color: theme.text, fontSize: 36, fontWeight: '800', textAlign: 'center', marginTop: 14 },
+    meta: { color: theme.textMuted, fontSize: 14, textAlign: 'center', marginTop: 4 },
+    card: { marginTop: 18, paddingVertical: 2 },
+    row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 48, paddingVertical: 9 },
     rowLine: { borderBottomWidth: 1, borderBottomColor: look.line },
-    rowLabel: { color: theme.textMuted, fontSize: 15 },
-    rowValue: { flexShrink: 1, color: theme.text, fontSize: 15, fontWeight: '700', textAlign: 'right' },
+    rowLabel: { color: theme.textMuted, fontSize: 13 },
+    rowValue: { flexShrink: 1, color: theme.text, fontSize: 13, fontWeight: '700', textAlign: 'right' },
     note: { fontWeight: '500' },
-    muted: { color: theme.textMuted, fontSize: 14 },
-    thumb: { width: 44, height: 44, borderRadius: 8 },
-    private: { color: theme.textMuted, fontSize: 13, textAlign: 'center', marginTop: 14 },
-    actions: { flexDirection: 'row', gap: 12, marginTop: 22 },
+    muted: { color: theme.textMuted, fontSize: 13 },
+    thumb: { width: 36, height: 36, borderRadius: 8 },
+    private: { color: theme.textMuted, fontSize: 12, textAlign: 'center', marginTop: 12 },
+    actions: { flexDirection: 'row', gap: 10, marginTop: 18 },
     edit: {
       flex: 1,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
-      gap: 8,
-      height: 54,
-      borderRadius: 18,
+      gap: 6,
+      height: 44,
+      borderRadius: 22,
       borderWidth: 1.5,
       borderColor: look.greenBorder,
       backgroundColor: look.greenTint,
     },
-    editText: { color: look.green, fontSize: 16, fontWeight: '800' },
+    editText: { color: look.green, fontSize: 14, fontWeight: '800' },
     delete: {
       flex: 1,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
-      gap: 8,
-      height: 54,
-      borderRadius: 18,
+      gap: 6,
+      height: 44,
+      borderRadius: 22,
       borderWidth: 1.5,
       borderColor: look.cardBorder,
     },
-    deleteText: { color: theme.coral, fontSize: 16, fontWeight: '800' },
+    deleteText: { color: theme.coral, fontSize: 14, fontWeight: '800' },
   });
 };
 

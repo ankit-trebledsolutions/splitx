@@ -114,7 +114,7 @@ const MySpendingView = ({ month, onMonth, onAdd, navigation }) => {
           <>
             <View style={styles.summary}>
               <TouchableOpacity activeOpacity={0.85} onPress={openTrends} accessibilityRole="button" accessibilityLabel={`Spent ${rupees(data.total)}. Open trends`}>
-                <Donut parts={rows.map((row) => ({ value: row.total, color: categoryOf(row.category).color }))} size={156} thickness={24}>
+                <Donut parts={rows.map((row) => ({ value: row.total, color: categoryOf(row.category).color }))} size={132} thickness={18}>
                   <Text style={styles.spentLabel}>spent</Text>
                   <Text style={styles.spentValue} numberOfLines={1} adjustsFontSizeToFit>
                     {rupees(data.total)}
@@ -192,23 +192,23 @@ const makeStyles = (theme) =>
     flex: { flex: 1 },
     content: { paddingHorizontal: 20, paddingBottom: 130 },
     center: { paddingVertical: 60, alignItems: 'center' },
-    summary: { flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: 14 },
-    spentLabel: { color: theme.textMuted, fontSize: 13, fontWeight: '600' },
-    spentValue: { color: theme.text, fontSize: 22, fontWeight: '800', maxWidth: 104 },
-    split: { flex: 1, gap: 10 },
-    splitRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-    splitValue: { color: theme.text, fontSize: 15, fontWeight: '600' },
-    change: { fontSize: 15, fontWeight: '800' },
-    card: { marginTop: 18, paddingVertical: 4 },
-    row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14 },
+    summary: { flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 12 },
+    spentLabel: { color: theme.textMuted, fontSize: 11, fontWeight: '600' },
+    spentValue: { color: theme.text, fontSize: 18, fontWeight: '800', maxWidth: 92 },
+    split: { flex: 1, gap: 8 },
+    splitRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
+    splitValue: { color: theme.text, fontSize: 13, fontWeight: '600' },
+    change: { fontSize: 13, fontWeight: '800' },
+    card: { marginTop: 16, paddingVertical: 2 },
+    row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11 },
     rowLine: { borderBottomWidth: 1, borderBottomColor: tasksLook(theme).line },
     rowBody: { flex: 1 },
     rowTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-    rowName: { flex: 1, color: theme.text, fontSize: 17, fontWeight: '700' },
-    rowAmount: { color: theme.text, fontSize: 17, fontWeight: '800' },
-    rowLineText: { color: theme.textMuted, fontSize: 13, marginTop: 3 },
-    bar: { marginTop: 8 },
-    empty: { color: theme.textMuted, fontSize: 14, lineHeight: 21, textAlign: 'center', paddingVertical: 22 },
+    rowName: { flex: 1, color: theme.text, fontSize: 14, fontWeight: '700' },
+    rowAmount: { color: theme.text, fontSize: 14, fontWeight: '800' },
+    rowLineText: { color: theme.textMuted, fontSize: 12, marginTop: 2 },
+    bar: { marginTop: 6 },
+    empty: { color: theme.textMuted, fontSize: 13, lineHeight: 19, textAlign: 'center', paddingVertical: 20 },
     fab: { position: 'absolute', right: 20, bottom: 24 },
   });
 
