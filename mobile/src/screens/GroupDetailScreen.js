@@ -9,12 +9,15 @@ import {
   Modal,
   Pressable,
   StyleSheet,
+  Animated,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import DarkScreen from '../components/DarkScreen';
 import Avatar from '../components/Avatar';
+import SheetHandle from '../components/SheetHandle';
+import useSheetDrag from '../hooks/useSheetDrag';
 import {
   fetchGroup,
   leaveGroup,
@@ -54,6 +57,17 @@ const GroupDetailScreen = ({ route, navigation }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  // Both sheets close by pulling the top down, except while they are at work.
+  const deleteDrag = useSheetDrag({
+    visible: confirmingDelete,
+    onClose: () => setConfirmingDelete(false),
+    enabled: !deleting,
+  });
+  const adminDrag = useSheetDrag({
+    visible: pickingAdmin,
+    onClose: () => setPickingAdmin(false),
+    enabled: !leaving,
+  });
   // Same idea as leavingRef: our own delete also comes back as a socket event.
   const deletingRef = useRef(false);
   const insets = useSafeAreaInsets();
@@ -475,8 +489,14 @@ const GroupDetailScreen = ({ route, navigation }) => {
         statusBarTranslucent
         onRequestClose={() => !deleting && setConfirmingDelete(false)}
       >
-        <Pressable style={styles.backdrop} onPress={() => !deleting && setConfirmingDelete(false)}>
-          <Pressable style={[styles.sheet, { paddingBottom: insets.bottom + spacing.xl }]}>
+        <View style={styles.backdrop}>
+          {/* Behind the sheet, not around it, so the sheet can be pulled down. */}
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => !deleting && setConfirmingDelete(false)} />
+          <Animated.View
+            style={[styles.sheet, styles.sheetPullable, { paddingBottom: insets.bottom + spacing.xl }, deleteDrag.sheetStyle]}
+            {...deleteDrag.handleProps}
+          >
+            <SheetHandle />
             <View style={styles.dangerBadge}>
               <Ionicons name="warning-outline" size={24} color="#F97362" />
             </View>
@@ -490,13 +510,15 @@ const GroupDetailScreen = ({ route, navigation }) => {
               ['chatbubbles-outline', 'The whole chat, with its photos, files and voice notes'],
               ['cash-outline', 'All expenses and balances, including any that are not settled'],
               ['checkbox-outline', 'Tasks and reminders'],
-              // Only a trip has an itinerary and attractions to lose.
-              [
-                'map-outline',
-                group.groupType === 'trip' ? 'The itinerary, stays and attractions' : 'Stays',
-              ],
+              // Only a trip has an itinerary and attractions to lose, and only
+              // a trip or an event has stays.
+              group.groupType === 'trip'
+                ? ['map-outline', 'The itinerary, stays and attractions']
+                : group.groupType === 'event'
+                  ? ['bed-outline', 'Stays']
+                  : null,
               ['images-outline', 'Every photo in the gallery'],
-            ].map(([icon, label]) => (
+            ].filter(Boolean).map(([icon, label]) => (
               <View key={icon} style={styles.lossRow}>
                 <Ionicons name={icon} size={15} color={theme.textMuted} />
                 <Text style={styles.lossText}>{label}</Text>
@@ -527,8 +549,8 @@ const GroupDetailScreen = ({ route, navigation }) => {
                 )}
               </TouchableOpacity>
             </View>
-          </Pressable>
-        </Pressable>
+          </Animated.View>
+        </View>
       </Modal>
 
       <Modal
@@ -541,11 +563,15 @@ const GroupDetailScreen = ({ route, navigation }) => {
           {/* Behind the sheet, not around it: on Android a pressable ancestor
               takes slow drags away from the list, leaving only flicks (see FormSheet). */}
           <Pressable style={StyleSheet.absoluteFill} onPress={() => !leaving && setPickingAdmin(false)} />
-          <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.xl }]}>
-            <Text style={styles.sheetTitle}>Choose a new admin</Text>
-            <Text style={styles.sheetHint}>
-              You're the admin of "{group.name}". Pick who takes over before you leave.
-            </Text>
+          <Animated.View
+            style={[styles.sheet, styles.sheetPullable, { paddingBottom: insets.bottom + spacing.xl }, adminDrag.sheetStyle]}
+          >
+            <SheetHandle drag={adminDrag}>
+              <Text style={styles.sheetTitle}>Choose a new admin</Text>
+              <Text style={styles.sheetHint}>
+                You're the admin of "{group.name}". Pick who takes over before you leave.
+              </Text>
+            </SheetHandle>
 
             <ScrollView style={styles.sheetList} showsVerticalScrollIndicator={false}>
               {others.map((member, index) => {
@@ -593,7 +619,7 @@ const GroupDetailScreen = ({ route, navigation }) => {
                 )}
               </TouchableOpacity>
             </View>
-          </View>
+          </Animated.View>
         </View>
       </Modal>
     </DarkScreen>
@@ -760,6 +786,8 @@ const makeStyles = (theme) => StyleSheet.create({
     paddingTop: spacing.lg,
     paddingBottom: spacing.xl,
   },
+  // A sheet with the "–" on top: the grabber's own margin is the top space.
+  sheetPullable: { paddingTop: 0 },
   sheetTitle: { color: theme.text, fontSize: 17, fontWeight: '800' },
   sheetHint: { color: theme.textMuted, fontSize: 13, marginTop: 4, marginBottom: spacing.sm },
   sheetList: { maxHeight: 300 },

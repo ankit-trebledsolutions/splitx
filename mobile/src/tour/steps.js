@@ -51,7 +51,8 @@ const welcomeSteps = ({ firstName, hasGroups }) => [
   },
 ];
 
-const groupSteps = ({ isTrip }) => [
+// hasStays: trips and events have a Stays tab; other groups do not.
+const groupSteps = ({ isTrip, hasStays = true }) => [
   {
     key: 'chat',
     target: 'group-tab-chat',
@@ -84,10 +85,12 @@ const groupSteps = ({ isTrip }) => [
     key: 'more',
     target: 'group-tabs-more',
     tab: isTrip ? 'itinerary' : 'gallery',
-    title: isTrip ? 'Itinerary, Gallery, Attractions and Stays' : 'Gallery and Stays',
+    title: isTrip ? 'Itinerary, Gallery, Attractions and Stays' : hasStays ? 'Gallery and Stays' : 'Gallery',
     body: isTrip
       ? 'The plan, photos, places and hotels, all in the group.'
-      : 'Photos and hotel bookings, kept with the group.',
+      : hasStays
+        ? 'Photos and hotel bookings, kept with the group.'
+        : 'Photos and videos, kept with the group.',
   },
   {
     key: 'fab',

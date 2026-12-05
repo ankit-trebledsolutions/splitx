@@ -14,7 +14,8 @@ import DarkScreen from '../components/DarkScreen';
 import ScreenHeader from '../components/ScreenHeader';
 import Avatar from '../components/Avatar';
 import { useAuth } from '../context/AuthContext';
-import { fetchExpense, settleExpense, deleteExpense } from '../api/groups.api';
+import { fetchExpense, settleExpense, reopenExpense, deleteExpense } from '../api/groups.api';
+import MessageActionsSheet from '../components/MessageActionsSheet';
 import { radius, spacing, useStyles, useTheme } from '../theme';
 import { usd, formatDate, formatTime } from '../utils/format';
 import AppAlert from '../components/AppAlert';
@@ -41,6 +42,7 @@ const ExpenseDetailScreen = ({ route, navigation }) => {
   const [expense, setExpense] = useState(null);
   const [loading, setLoading] = useState(true);
   const [settling, setSettling] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -73,6 +75,13 @@ const ExpenseDetailScreen = ({ route, navigation }) => {
   const iPaid = payer?._id === user?._id;
   const mySplit = expense.splits?.find((s) => s.user?._id === user?._id);
   const canSettleMine = mySplit && !mySplit.settled && !iPaid;
+  // Reopening: the payer or whoever added it takes back every "paid", anyone
+  // else only their own (the server checks the same).
+  const creatorId = expense.createdBy?._id ?? expense.createdBy;
+  const manages = iPaid || (creatorId && String(creatorId) === String(user?._id));
+  const paidShares = (expense.splits ?? []).filter(
+    (s) => s.settled && s.user?._id !== payer?._id && (manages || s.user?._id === user?._id)
+  );
 
   const handleSettle = async (targetUserId) => {
     setSettling(true);
@@ -83,6 +92,34 @@ const ExpenseDetailScreen = ({ route, navigation }) => {
     } finally {
       setSettling(false);
     }
+  };
+
+  const confirmReopen = () => {
+    const mine = !manages;
+    AppAlert.alert(
+      'Reopen expense',
+      mine
+        ? `Mark your share of "${expense.description}" as not paid? You will owe ${usd(mySplit?.amount ?? 0)} again.`
+        : `Mark "${expense.description}" as not paid? ${
+            paidShares.length === 1 ? 'The share marked paid goes' : `The ${paidShares.length} shares marked paid go`
+          } back to owing, as before anyone paid.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Reopen',
+          onPress: async () => {
+            setSettling(true);
+            try {
+              setExpense(await reopenExpense(expense._id));
+            } catch (err) {
+              AppAlert.alert('Could not reopen', err.message);
+            } finally {
+              setSettling(false);
+            }
+          },
+        },
+      ]
+    );
   };
 
   const confirmDelete = () => {
@@ -103,13 +140,24 @@ const ExpenseDetailScreen = ({ route, navigation }) => {
     ]);
   };
 
+  // The ⋯ menu: reopen (when something is marked paid) and delete.
+  const menuActions = [
+    paidShares.length && {
+      key: 'reopen',
+      icon: 'arrow-undo-outline',
+      label: manages ? 'Reopen expense' : 'Reopen my share',
+      onPress: confirmReopen,
+    },
+    { key: 'delete', icon: 'trash-outline', label: 'Delete expense', onPress: confirmDelete, destructive: true },
+  ].filter(Boolean);
+
   return (
     <DarkScreen>
       <ScreenHeader
         title={expense.description}
         onBack={navigation.goBack}
         rightIcon="ellipsis-horizontal"
-        onRightPress={confirmDelete}
+        onRightPress={() => setMenuOpen(true)}
       />
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -226,6 +274,13 @@ const ExpenseDetailScreen = ({ route, navigation }) => {
           </LinearGradient>
         </TouchableOpacity>
       </View>
+
+      <MessageActionsSheet
+        visible={menuOpen}
+        preview={expense.description}
+        actions={menuActions}
+        onClose={() => setMenuOpen(false)}
+      />
     </DarkScreen>
   );
 };

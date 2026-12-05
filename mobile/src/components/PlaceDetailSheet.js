@@ -8,10 +8,12 @@ import {
   Linking,
   Platform,
   StyleSheet,
+  Animated,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import GradientButton from './GradientButton';
 import useSheetBottom from '../hooks/useSheetBottom';
+import useSheetDrag from '../hooks/useSheetDrag';
 import { radius, spacing, useStyles, useTheme } from '../theme';
 
 const COPY = {
@@ -42,6 +44,8 @@ const PlaceDetailSheet = ({ visible, type, item, destination, added, attribution
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const sheetBottom = useSheetBottom(spacing.lg);
+  // Nothing in it scrolls, so it can be pulled down from anywhere.
+  const drag = useSheetDrag({ visible, onClose });
   const copy = COPY[type] ?? COPY.attraction;
   const hasCoords = typeof item?.lat === 'number' && typeof item?.lon === 'number';
 
@@ -60,7 +64,7 @@ const PlaceDetailSheet = ({ visible, type, item, destination, added, attribution
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View style={[styles.sheet, { paddingBottom: sheetBottom }]}>
+        <Animated.View style={[styles.sheet, { paddingBottom: sheetBottom }, drag.sheetStyle]} {...drag.handleProps}>
           <View style={styles.grabber} />
 
           {item ? (
@@ -126,7 +130,7 @@ const PlaceDetailSheet = ({ visible, type, item, destination, added, attribution
               {attribution ? <Text style={styles.attribution}>{attribution}</Text> : null}
             </>
           ) : null}
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );

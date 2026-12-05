@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, ActivityIndicator, RefreshControl, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Avatar from '../../components/Avatar';
 import MemberAvatars from '../../components/MemberAvatars';
@@ -124,6 +124,8 @@ const ExpensesTab = ({
   onOpenExpense,
   onSettle,
   settling,
+  refreshing,
+  onRefresh,
 }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
@@ -240,6 +242,11 @@ const ExpensesTab = ({
       showsVerticalScrollIndicator={false}
       onEndReached={hasMore ? onLoadMore : undefined}
       onEndReachedThreshold={0.5}
+      refreshControl={
+        onRefresh ? (
+          <RefreshControl refreshing={Boolean(refreshing)} onRefresh={onRefresh} tintColor={theme.accentGreen} />
+        ) : undefined
+      }
       ListFooterComponent={
         loadingMore ? <ActivityIndicator color={theme.accentGreen} style={styles.more} /> : null
       }

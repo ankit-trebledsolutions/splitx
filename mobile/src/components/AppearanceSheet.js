@@ -1,7 +1,8 @@
 import React from 'react';
-import { View, Text, Modal, Pressable, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, Modal, Pressable, TouchableOpacity, StyleSheet, Animated } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import useSheetBottom from '../hooks/useSheetBottom';
+import useSheetDrag from '../hooks/useSheetDrag';
 import { radius, spacing, useStyles, useTheme, useThemeMode, THEME_MODES } from '../theme';
 
 // Bottom sheet behind Profile → Appearance: Dark (the look the app launched
@@ -18,6 +19,8 @@ const AppearanceSheet = ({ visible, onClose }) => {
   const styles = useStyles(makeStyles);
   const { mode, setMode } = useThemeMode();
   const sheetBottom = useSheetBottom(spacing.xl);
+  // Nothing in it scrolls, so it can be pulled down from anywhere.
+  const drag = useSheetDrag({ visible, onClose });
 
   const choose = (key) => {
     setMode(key);
@@ -30,7 +33,8 @@ const AppearanceSheet = ({ visible, onClose }) => {
         {/* Behind the sheet, not around it: a pressable ancestor steals slow
             drags from anything scrollable inside (see FormSheet). */}
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View style={[styles.sheet, { paddingBottom: sheetBottom }]}>
+        <Animated.View style={[styles.sheet, { paddingBottom: sheetBottom }, drag.sheetStyle]} {...drag.handleProps}>
+          <View style={styles.grabber} />
           <Text style={styles.title}>Appearance</Text>
           <Text style={styles.hint}>How Daizo looks on this phone.</Text>
 
@@ -61,7 +65,7 @@ const AppearanceSheet = ({ visible, onClose }) => {
               </TouchableOpacity>
             );
           })}
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );
@@ -76,7 +80,15 @@ const makeStyles = (theme) => StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.border,
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
+  },
+  grabber: {
+    alignSelf: 'center',
+    width: 42,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: theme.overlayBold,
+    marginTop: spacing.sm,
+    marginBottom: spacing.md,
   },
   title: { color: theme.text, fontSize: 17, fontWeight: '800' },
   hint: { color: theme.textMuted, fontSize: 13, marginTop: 4, marginBottom: spacing.sm },

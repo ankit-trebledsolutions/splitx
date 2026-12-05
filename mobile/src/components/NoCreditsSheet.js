@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, Modal, Pressable, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, Modal, Pressable, TouchableOpacity, StyleSheet, Animated } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import GradientButton from './GradientButton';
 import AppAlert from './AppAlert';
 import useSheetBottom from '../hooks/useSheetBottom';
+import useSheetDrag from '../hooks/useSheetDrag';
 import { MORE_CREDITS_SUBJECT, creditsLabel, featureAction } from '../data/wallet';
 import { radius, spacing, useStyles, useTheme } from '../theme';
 
@@ -67,6 +68,9 @@ export const NoCreditsHost = () => {
     };
   }, []);
 
+  // Nothing in it scrolls, so it can be pulled down from anywhere.
+  const drag = useSheetDrag({ visible: Boolean(notice), onClose: () => setNotice(null) });
+
   if (!notice) return null;
 
   const close = () => setNotice(null);
@@ -81,7 +85,7 @@ export const NoCreditsHost = () => {
       <View style={styles.backdrop}>
         {/* Behind the sheet, never around it (see FormSheet). */}
         <Pressable style={StyleSheet.absoluteFill} onPress={close} />
-        <View style={[styles.sheet, { paddingBottom: sheetBottom }]}>
+        <Animated.View style={[styles.sheet, { paddingBottom: sheetBottom }, drag.sheetStyle]} {...drag.handleProps}>
           <View style={styles.grabber} />
 
           <View style={styles.badge}>
@@ -113,7 +117,7 @@ export const NoCreditsHost = () => {
           <TouchableOpacity style={styles.ok} onPress={close} activeOpacity={0.8}>
             <Text style={styles.okText}>OK</Text>
           </TouchableOpacity>
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );

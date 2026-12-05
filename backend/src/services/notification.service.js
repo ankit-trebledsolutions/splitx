@@ -1,5 +1,7 @@
 const Notification = require('../models/Notification');
 const Group = require('../models/Group');
+const Task = require('../models/Task');
+const Expense = require('../models/Expense');
 const ApiError = require('../utils/ApiError');
 const pushService = require('./push.service');
 
@@ -67,8 +69,78 @@ const notifyUser = async ({ userId, type, title, body, groupId = null, entityId 
   }
 };
 
-const listForUser = (userId) =>
-  Notification.find({ user: userId }).sort({ createdAt: -1 }).limit(100);
+// Notifications about a task (entityId is the task) and about an expense.
+const TASK_TYPES = ['task', 'reminder'];
+const EXPENSE_TYPES = ['expense'];
+
+/**
+ * Takes notifications away once what they ask for is done: a task's once it
+ * is finished or deleted, an expense's once it is paid or deleted. `users`
+ * limits it to those people (one person's share was paid); everyone's
+ * otherwise. Never throws, like the rest of this file.
+ */
+const clearAbout = async (entityId, types, users = null) => {
+  try {
+    await Notification.deleteMany({
+      entityId,
+      type: { $in: types },
+      ...(users ? { user: { $in: users } } : {}),
+    });
+  } catch (err) {
+    console.error('clearing notifications failed:', err.message);
+  }
+};
+const clearForTask = (taskId) => clearAbout(taskId, TASK_TYPES);
+const clearForExpense = (expenseId, users = null) => clearAbout(expenseId, EXPENSE_TYPES, users);
+
+// An expense needs nothing more from this person once it is gone, paid in
+// full (every share but the payer's own settled), or their own share is paid.
+const expenseDoneFor = (expense, userId) => {
+  if (!expense) return true;
+  const owed = expense.splits.filter((s) => !s.user.equals(expense.paidBy));
+  if (owed.every((s) => s.settled)) return true;
+  return owed.some((s) => s.user.equals(userId) && s.settled);
+};
+
+const idsOf = (list) => [...new Set(list.filter((n) => n.entityId).map((n) => String(n.entityId)))];
+
+/**
+ * The person's notifications, newest first, without those about a task that
+ * is done or gone or an expense they no longer owe anything on. Those are
+ * deleted as they are found: it catches what was settled some other way (a
+ * payment squaring the whole group) and what is older than clearing them as
+ * it happens.
+ */
+const listForUser = async (userId) => {
+  const list = await Notification.find({ user: userId }).sort({ createdAt: -1 }).limit(100);
+  const taskIds = idsOf(list.filter((n) => TASK_TYPES.includes(n.type)));
+  const expenseIds = idsOf(list.filter((n) => EXPENSE_TYPES.includes(n.type)));
+  if (!taskIds.length && !expenseIds.length) return list;
+
+  const [tasks, expenses] = await Promise.all([
+    taskIds.length ? Task.find({ _id: { $in: taskIds } }).select('status').lean() : [],
+    expenseIds.length
+      ? Expense.find({ _id: { $in: expenseIds } }).select('paidBy splits.user splits.settled').lean()
+      : [],
+  ]);
+  const openTasks = new Set(tasks.filter((t) => t.status !== 'done').map((t) => String(t._id)));
+  const expenseById = new Map(expenses.map((e) => [String(e._id), e]));
+
+  const stale = list.filter((n) => {
+    if (!n.entityId) return false;
+    const id = String(n.entityId);
+    if (TASK_TYPES.includes(n.type)) return !openTasks.has(id);
+    if (EXPENSE_TYPES.includes(n.type)) return expenseDoneFor(expenseById.get(id), userId);
+    return false;
+  });
+  if (!stale.length) return list;
+
+  await Notification.deleteMany({ _id: { $in: stale.map((n) => n._id) } }).catch((err) =>
+    console.error('clearing notifications failed:', err.message)
+  );
+  const gone = new Set(stale.map((n) => String(n._id)));
+  return list.filter((n) => !gone.has(String(n._id)));
+};
 
 const getOwn = async (notificationId, userId) => {
   const notification = await Notification.findById(notificationId);
@@ -96,4 +168,14 @@ const remove = async (notificationId, userId) => {
 
 const clearAll = (userId) => Notification.deleteMany({ user: userId });
 
-module.exports = { notifyGroup, notifyUser,listForUser, markRead, markAllRead, remove, clearAll };
+module.exports = {
+  notifyGroup,
+  notifyUser,
+  listForUser,
+  markRead,
+  markAllRead,
+  remove,
+  clearAll,
+  clearForTask,
+  clearForExpense,
+};

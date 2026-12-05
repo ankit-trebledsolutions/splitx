@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const Expense = require('../models/Expense');
+const Payment = require('../models/Payment');
 const User = require('../models/User');
 const ApiError = require('../utils/ApiError');
 const groupService = require('./group.service');
@@ -132,6 +133,78 @@ const settleSplit = async (expenseId, userId, targetUserId) => {
   await expense.save();
   await balanceService.reconcile(expense.group);
 
+  // Paid: the notification asking for it goes, for everyone once nobody owes
+  // anything on it.
+  const paidInFull = expense.splits.every((s) => s.settled || s.user.equals(expense.paidBy));
+  await notificationService.clearForExpense(expense._id, paidInFull ? null : [split.user]);
+
+  return expense.populate([
+    { path: 'paidBy', select: 'name email' },
+    { path: 'splits.user', select: 'name email' },
+  ]);
+};
+
+/**
+ * Takes back "paid" on an expense: a share marked settled that was not paid
+ * after all goes back to owing, as it was before. The payer, or whoever added
+ * the expense, reopens every paid share; anyone else only their own.
+ *
+ * A share closed because a payment from the Balances card squared the group
+ * (balance.service reconcile, which stamps the share and the payment with the
+ * same time) stays closed: that payment is what says it was paid, and opening
+ * the share again would count the debt twice.
+ */
+const reopenExpense = async (expenseId, userId) => {
+  const expense = await Expense.findById(expenseId);
+  if (!expense) throw ApiError.notFound('Expense not found');
+  await groupService.getGroupForMember(expense.group, userId);
+
+  const manager = expense.paidBy.equals(userId) || expense.createdBy.equals(userId);
+  const paid = expense.splits.filter(
+    (s) => s.settled && !s.user.equals(expense.paidBy) && (manager || s.user.equals(userId))
+  );
+  if (!paid.length) {
+    throw ApiError.conflict(
+      manager ? 'Nobody has paid their share of this expense' : 'Your share of this expense is not marked paid'
+    );
+  }
+
+  const stamps = paid.filter((s) => s.settledAt).map((s) => s.settledAt);
+  const squared = stamps.length
+    ? await Payment.find({ group: expense.group, closed: true, closedAt: { $in: stamps } }).select('closedAt').lean()
+    : [];
+  const squaredAt = new Set(squared.map((p) => new Date(p.closedAt).getTime()));
+  const reopened = paid.filter((s) => !(s.settledAt && squaredAt.has(new Date(s.settledAt).getTime())));
+  if (!reopened.length) {
+    throw ApiError.conflict(
+      'These shares were squared by a payment on the Balances card. That payment is what marks them paid.'
+    );
+  }
+
+  for (const split of reopened) {
+    split.settled = false;
+    split.settledAt = null;
+  }
+  await expense.save();
+
+  // Paying took their notification away; owing again brings one back.
+  const others = reopened.filter((s) => !s.user.equals(userId));
+  if (others.length) {
+    const actor = await User.findById(userId).select('name');
+    await Promise.all(
+      others.map((s) =>
+        notificationService.notifyUser({
+          userId: s.user,
+          groupId: expense.group,
+          entityId: expense._id,
+          type: 'expense',
+          title: 'Expense Reopened',
+          body: `${actor?.name ?? 'Someone'} reopened "${expense.description}". Your share of ₹${s.amount.toFixed(2)} is open again.`,
+        })
+      )
+    );
+  }
+
   return expense.populate([
     { path: 'paidBy', select: 'name email' },
     { path: 'splits.user', select: 'name email' },
@@ -231,6 +304,7 @@ const deleteExpense = async (expenseId, userId) => {
     throw ApiError.forbidden('Only the payer or creator can delete this expense');
   }
   await messageService.deleteForEntity('expense', expense._id);
+  await notificationService.clearForExpense(expense._id);
   await expense.deleteOne();
   await balanceService.reconcile(expense.group);
 };
@@ -240,5 +314,6 @@ module.exports = {
   listExpenses,
   getExpenseForMember,
   settleSplit,
+  reopenExpense,
   deleteExpense,
 };

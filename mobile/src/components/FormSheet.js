@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Animated,
   View,
   Text,
   Modal,
@@ -14,12 +15,18 @@ import { Ionicons } from '@expo/vector-icons';
 import GradientButton from './GradientButton';
 import useSheetBottom from '../hooks/useSheetBottom';
 import useSheetFrame from '../hooks/useSheetFrame';
+import useSheetDrag from '../hooks/useSheetDrag';
+import useScrollReveal, { RevealContext } from '../hooks/useScrollReveal';
 import { spacing, useStyles, useTheme } from '../theme';
 
 /**
  * Shared bottom-sheet shell (grabber, header, scrollable body, gradient
  * submit) used by the itinerary / gallery / attraction / stay create sheets.
  * Mirrors the NewTaskSheet layout.
+ *
+ * Pulling the grabber or the title down closes it (useSheetDrag), and a
+ * calendar or time wheel opened inside scrolls itself into sight
+ * (RevealContext).
  */
 const FormSheet = ({
   visible,
@@ -37,6 +44,8 @@ const FormSheet = ({
   // Keeps the sheet between the status bar and the keyboard, so the body
   // scrolls and the button stays in reach.
   const frame = useSheetFrame();
+  const drag = useSheetDrag({ visible, onClose });
+  const reveal = useScrollReveal();
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.backdrop} {...frame.backdropProps}>
@@ -48,30 +57,44 @@ const FormSheet = ({
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={frame.wrapStyle}
         >
-          <View style={[styles.sheet, { paddingBottom: frame.keyboardOpen ? spacing.md : sheetBottom }]}>
-            <View style={styles.grabber} />
+          <Animated.View
+            style={[styles.sheet, { paddingBottom: frame.keyboardOpen ? spacing.md : sheetBottom }, drag.sheetStyle]}
+          >
+            {/* The top of the sheet: pull it down to close. */}
+            <View {...drag.handleProps}>
+              <View style={styles.grabber} />
 
-            <View style={styles.headerRow}>
-              <View style={styles.headerText}>
-                <Text style={styles.title}>{title}</Text>
-                {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+              <View style={styles.headerRow}>
+                <View style={styles.headerText}>
+                  <Text style={styles.title}>{title}</Text>
+                  {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+                </View>
+                <TouchableOpacity
+                  style={styles.closeButton}
+                  onPress={onClose}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close"
+                >
+                  <Ionicons name="close" size={18} color={theme.text} />
+                </TouchableOpacity>
               </View>
-              <TouchableOpacity style={styles.closeButton} onPress={onClose} activeOpacity={0.7}>
-                <Ionicons name="close" size={18} color={theme.text} />
-              </TouchableOpacity>
             </View>
 
-            <ScrollView
-              style={styles.body}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-              nestedScrollEnabled
-            >
-              {children}
-            </ScrollView>
+            <View style={styles.bodyFrame} {...reveal.frameProps}>
+              <ScrollView
+                style={styles.body}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+                nestedScrollEnabled
+                {...reveal.scrollProps}
+              >
+                <RevealContext.Provider value={reveal.reveal}>{children}</RevealContext.Provider>
+              </ScrollView>
+            </View>
 
             <GradientButton title={submitLabel} onPress={onSubmit} loading={saving} style={styles.save} />
-          </View>
+          </Animated.View>
         </KeyboardAvoidingView>
       </View>
     </Modal>
@@ -119,14 +142,15 @@ const makeStyles = (theme) => StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.lg,
   },
+  // Taller than it looks: the whole strip is a place to grab and pull down.
   grabber: {
     alignSelf: 'center',
     width: 42,
     height: 4,
     borderRadius: 2,
     backgroundColor: theme.overlayBold,
-    marginTop: spacing.sm,
-    marginBottom: spacing.md,
+    marginTop: spacing.sm + 2,
+    marginBottom: spacing.md + 2,
   },
   headerRow: { flexDirection: 'row', alignItems: 'flex-start' },
   headerText: { flex: 1 },
@@ -140,6 +164,8 @@ const makeStyles = (theme) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  // Shrinks with the sheet, so the body still scrolls inside it.
+  bodyFrame: { flexShrink: 1 },
   body: { marginTop: spacing.md },
   save: { marginTop: spacing.sm },
 });

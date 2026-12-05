@@ -12,15 +12,13 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect } from '@react-navigation/native';
 import DarkScreen, { TOP_ONLY } from '../components/DarkScreen';
-import MemberAvatars from '../components/MemberAvatars';
 import GradientButton from '../components/GradientButton';
 import { fetchTrips } from '../api/trips.api';
 import { usd, formatDateRange } from '../utils/format';
 import { tripFlag } from '../utils/tripFlag';
-import { dark, radius, spacing, useStyles, useTheme } from '../theme';
+import { radius, spacing, useStyles, useTheme } from '../theme';
 
-// Bright for the dark hero cards; where one is text, theme.ink() deepens it
-// on the light theme.
+// Status colours; where one is text, theme.ink() deepens it on the light theme.
 const STATUS = {
   ongoing: { label: 'Happening now', color: '#17E695' },
   upcoming: { label: 'Upcoming', color: '#4A8CFF' },
@@ -33,14 +31,6 @@ const FILTERS = [
   { key: 'upcoming', label: 'Upcoming' },
   { key: 'ongoing', label: 'Now' },
   { key: 'past', label: 'Past' },
-];
-
-// Shortcuts into the trip's group, each opening the matching tab.
-const QUICK_LINKS = [
-  { tab: 'itinerary', icon: 'map-outline', label: 'Itinerary' },
-  { tab: 'expenses', icon: 'cash-outline', label: 'Expenses' },
-  { tab: 'tasks', icon: 'checkbox-outline', label: 'Tasks' },
-  { tab: 'chat', icon: 'chatbubble-outline', label: 'Chat' },
 ];
 
 // "in 12 days" / "tomorrow" / "Day 2 of 5" / "Ended 3 Sep"
@@ -58,25 +48,14 @@ const timingLabel = (trip) => {
 
 /**
  * How prepared an upcoming trip is, out of 100: a plan for the days, somewhere
- * to sleep, and the to-do list getting done. Each missing piece is also named,
- * so the score tells the group what to do next rather than just judging them.
+ * to sleep, and the to-do list getting done. Drawn as the bar on its card.
  */
 const readinessOf = (trip) => {
   const hasPlan = trip.counts.itineraryDays > 0;
   const hasStay = trip.counts.stays > 0;
   const taskRatio = trip.tasks.total ? trip.tasks.done / trip.tasks.total : 0;
   const score = Math.round((hasPlan ? 35 : 0) + (hasStay ? 25 : 0) + taskRatio * 40);
-  const checks = [
-    { key: 'plan', done: hasPlan, label: hasPlan ? `${trip.counts.itineraryDays} day plan` : 'Plan itinerary', tab: 'itinerary' },
-    { key: 'stay', done: hasStay, label: hasStay ? 'Stay booked' : 'Book a stay', tab: 'stays' },
-    {
-      key: 'tasks',
-      done: trip.tasks.total > 0 && trip.tasks.done === trip.tasks.total,
-      label: trip.tasks.total ? `${trip.tasks.done}/${trip.tasks.total} tasks` : 'Add tasks',
-      tab: 'tasks',
-    },
-  ];
-  return { score, checks };
+  return { score };
 };
 
 // The bar on a card means different things by status: how far through the trip
@@ -134,12 +113,6 @@ const TripsScreen = ({ navigation, embedded = false }) => {
   const trips = data?.trips ?? [];
   const stats = data?.stats;
 
-  // The trip the screen leads with: the one happening now, else the next one.
-  const featured = useMemo(
-    () => trips.find((t) => t.status === 'ongoing') ?? trips.find((t) => t.status === 'upcoming') ?? null,
-    [trips]
-  );
-
   const counts = useMemo(() => {
     const out = { all: trips.length, upcoming: 0, ongoing: 0, past: 0 };
     for (const t of trips) if (out[t.status] !== undefined) out[t.status] += 1;
@@ -165,138 +138,6 @@ const TripsScreen = ({ navigation, embedded = false }) => {
       </Frame>
     );
   }
-
-  const renderHero = (trip) => {
-    const readiness = readinessOf(trip);
-    const isLive = trip.status === 'ongoing';
-    const bar = progressOf(trip);
-    return (
-      <TouchableOpacity activeOpacity={0.92} onPress={() => openTrip(trip)}>
-        <LinearGradient
-          colors={isLive ? ['#0B3B2E', '#0A2233', '#0E1014'] : ['#12284A', '#0A2233', '#0E1014']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.hero}
-        >
-          <View style={styles.heroTop}>
-            <View style={[styles.pill, { backgroundColor: `${STATUS[trip.status].color}26` }]}>
-              {isLive && <View style={[styles.liveDot, { backgroundColor: STATUS.ongoing.color }]} />}
-              <Text style={[styles.pillText, { color: STATUS[trip.status].color }]}>
-                {isLive ? 'HAPPENING NOW' : 'NEXT TRIP'}
-              </Text>
-            </View>
-            <MemberAvatars users={trip.members} size={26} max={4} />
-          </View>
-
-          <View style={styles.heroTitleRow}>
-            <Text style={styles.heroFlag}>{tripFlag(trip.location, trip.destination?.countryCode)}</Text>
-            <View style={styles.heroTitleBody}>
-              <Text style={styles.heroName} numberOfLines={1}>
-                {trip.name}
-              </Text>
-              <Text style={styles.heroMeta} numberOfLines={1}>
-                {[trip.location, formatDateRange(trip.startDate, trip.endDate)].filter(Boolean).join('  ·  ')}
-              </Text>
-            </View>
-          </View>
-
-          {/* The big number: days to go, or which day of the trip it is. */}
-          <View style={styles.countdownRow}>
-            <Text style={styles.countdownValue}>{isLive ? trip.dayNumber : trip.daysUntil}</Text>
-            <View>
-              <Text style={styles.countdownUnit}>
-                {isLive ? `of ${trip.totalDays} days` : trip.daysUntil === 1 ? 'day to go' : 'days to go'}
-              </Text>
-              <Text style={styles.countdownSub}>
-                {isLive
-                  ? trip.dayNumber === trip.totalDays
-                    ? 'Last day. Make it count!'
-                    : `${trip.totalDays - trip.dayNumber} more to enjoy`
-                  : `${trip.totalDays}-day trip`}
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.heroBarRow}>
-            <Text style={styles.heroBarLabel}>{isLive ? 'Trip progress' : 'Trip readiness'}</Text>
-            <Text style={[styles.heroBarValue, { color: bar.color }]}>
-              {isLive ? `${Math.round(bar.value * 100)}%` : `${readiness.score}%`}
-            </Text>
-          </View>
-          <ProgressBar value={bar.value} color={bar.color} track={dark.overlay} />
-
-          {/* What is done and what is still missing, each a shortcut to fix it. */}
-          {!isLive && (
-            <View style={styles.checkRow}>
-              {readiness.checks.map((check) => (
-                <TouchableOpacity
-                  key={check.key}
-                  style={[styles.check, check.done && styles.checkDone]}
-                  activeOpacity={0.8}
-                  onPress={() => openTrip(trip, check.tab)}
-                >
-                  <Ionicons
-                    name={check.done ? 'checkmark-circle' : 'ellipse-outline'}
-                    size={13}
-                    color={check.done ? theme.success : theme.textMuted}
-                  />
-                  <Text style={[styles.checkText, check.done && styles.checkTextDone]} numberOfLines={1}>
-                    {check.label}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          )}
-
-          <View style={styles.heroStats}>
-            <View style={styles.heroStat}>
-              <Text style={styles.heroStatValue}>{usd(trip.spend.total)}</Text>
-              <Text style={styles.heroStatLabel}>Group spent</Text>
-            </View>
-            <View style={styles.heroStatDivider} />
-            <View style={styles.heroStat}>
-              <Text style={styles.heroStatValue}>{usd(trip.spend.yourShare)}</Text>
-              <Text style={styles.heroStatLabel}>Your share</Text>
-            </View>
-            <View style={styles.heroStatDivider} />
-            <View style={styles.heroStat}>
-              <Text style={styles.heroStatValue}>{trip.counts.photos}</Text>
-              <Text style={styles.heroStatLabel}>Photos</Text>
-            </View>
-          </View>
-
-          {trip.nextTask && (
-            <TouchableOpacity
-              style={styles.nextTask}
-              activeOpacity={0.85}
-              onPress={() => navigation.navigate('TaskDetail', { taskId: trip.nextTask._id })}
-            >
-              <Ionicons name="flash" size={13} color="#F5B342" />
-              <Text style={styles.nextTaskText} numberOfLines={1}>
-                <Text style={styles.nextTaskLabel}>Next up  </Text>
-                {trip.nextTask.title}
-              </Text>
-              <Ionicons name="chevron-forward" size={14} color={theme.textMuted} />
-            </TouchableOpacity>
-          )}
-
-          <View style={styles.quickRow}>
-            {QUICK_LINKS.map((link) => (
-              <TouchableOpacity
-                key={link.tab}
-                style={styles.quick}
-                activeOpacity={0.8}
-                onPress={() => openTrip(trip, link.tab)}
-              >
-                <Ionicons name={link.icon} size={17} color={theme.text} />
-                <Text style={styles.quickText}>{link.label}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </LinearGradient>
-      </TouchableOpacity>
-    );
-  };
 
   const renderCard = (trip) => {
     const look = STATUS[trip.status];
@@ -358,8 +199,9 @@ const TripsScreen = ({ navigation, embedded = false }) => {
     );
   };
 
-  // The featured trip already has the hero, so it is left out of "All".
-  const listed = filter === 'all' && featured ? visible.filter((t) => t._id !== featured._id) : visible;
+  // Just the trip cards under the filters: the big card for the next trip and
+  // the four totals above them were dropped as too much for this list.
+  const listed = visible;
 
   return (
     <Frame edges={TOP_ONLY}>
@@ -411,25 +253,6 @@ const TripsScreen = ({ navigation, embedded = false }) => {
           </View>
         ) : (
           <>
-            {featured && renderHero(featured)}
-
-            <View style={styles.statsRow}>
-              {[
-                { icon: 'airplane-outline', value: stats.totalTrips, label: 'Trips' },
-                { icon: 'sunny-outline', value: stats.daysTravelled, label: 'Days away' },
-                { icon: 'location-outline', value: stats.places, label: 'Places' },
-                { icon: 'wallet-outline', value: usd(stats.totalSpent).replace(/\.00$/, ''), label: 'Spent' },
-              ].map((stat) => (
-                <View key={stat.label} style={styles.stat}>
-                  <Ionicons name={stat.icon} size={15} color={theme.accentGreen} />
-                  <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>
-                    {stat.value}
-                  </Text>
-                  <Text style={styles.statLabel}>{stat.label}</Text>
-                </View>
-              ))}
-            </View>
-
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filters}>
               {FILTERS.map((option) => {
                 const active = filter === option.key;
@@ -453,9 +276,7 @@ const TripsScreen = ({ navigation, embedded = false }) => {
 
             {!listed.length && (
               <Text style={styles.noneText}>
-                {filter === 'all'
-                  ? 'That is your only trip so far. Tap + to plan another.'
-                  : `No ${FILTERS.find((f) => f.key === filter).label.toLowerCase()} trips.`}
+                {`No ${FILTERS.find((f) => f.key === filter).label.toLowerCase()} trips.`}
               </Text>
             )}
           </>
@@ -483,14 +304,6 @@ const makeStyles = (theme) => StyleSheet.create({
   },
 
   // ---- hero: a deep gradient card in both themes, so its text and tints
-  // come from the dark palette rather than the active one.
-  hero: {
-    borderRadius: radius.lg + 10,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.10)',
-    padding: spacing.md + 4,
-  },
-  heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -500,93 +313,15 @@ const makeStyles = (theme) => StyleSheet.create({
     paddingVertical: 4,
   },
   pillText: { fontSize: 9.5, fontWeight: '800', letterSpacing: 0.8 },
-  liveDot: { width: 6, height: 6, borderRadius: 3 },
-  heroTitleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 4, marginTop: spacing.md },
-  heroFlag: { fontSize: 34 },
-  heroTitleBody: { flex: 1 },
-  heroName: { color: dark.text, fontSize: 22, fontWeight: '800' },
-  heroMeta: { color: 'rgba(244,247,250,0.72)', fontSize: 13, marginTop: 2 },
 
-  countdownRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 4, marginTop: spacing.md },
-  countdownValue: { color: dark.text, fontSize: 56, fontWeight: '800', lineHeight: 60 },
-  countdownUnit: { color: dark.text, fontSize: 16, fontWeight: '700' },
-  countdownSub: { color: 'rgba(244,247,250,0.65)', fontSize: 12, marginTop: 2 },
 
-  heroBarRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: spacing.md, marginBottom: 6 },
-  heroBarLabel: { color: 'rgba(244,247,250,0.72)', fontSize: 12, fontWeight: '600' },
-  heroBarValue: { fontSize: 12, fontWeight: '800' },
   track: { height: 6, borderRadius: 3, overflow: 'hidden' },
   fill: { height: 6, borderRadius: 3 },
 
-  checkRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: spacing.sm + 4 },
-  check: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    paddingHorizontal: spacing.sm + 2,
-    paddingVertical: 5,
-  },
-  checkDone: { borderColor: 'rgba(23,230,149,0.35)', backgroundColor: 'rgba(23,230,149,0.08)' },
-  checkText: { color: dark.textMuted, fontSize: 11, fontWeight: '600' },
-  checkTextDone: { color: dark.text },
 
-  heroStats: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(0,0,0,0.28)',
-    borderRadius: radius.lg,
-    paddingVertical: spacing.sm + 4,
-    marginTop: spacing.md,
-  },
-  heroStat: { flex: 1, alignItems: 'center' },
-  heroStatValue: { color: dark.text, fontSize: 15, fontWeight: '800' },
-  heroStatLabel: { color: 'rgba(244,247,250,0.6)', fontSize: 10.5, marginTop: 2 },
-  heroStatDivider: { width: 1, height: 26, backgroundColor: 'rgba(255,255,255,0.12)' },
 
-  nextTask: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    backgroundColor: 'rgba(245,179,66,0.10)',
-    borderWidth: 1,
-    borderColor: 'rgba(245,179,66,0.28)',
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.sm + 4,
-    paddingVertical: spacing.sm + 2,
-    marginTop: spacing.sm + 4,
-  },
-  nextTaskText: { flex: 1, color: dark.text, fontSize: 13, fontWeight: '600' },
-  nextTaskLabel: { color: '#F5B342', fontWeight: '800' },
 
-  quickRow: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },
-  quick: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: 'rgba(255,255,255,0.07)',
-    borderRadius: radius.md,
-    paddingVertical: spacing.sm + 3,
-  },
-  quickText: { color: dark.text, fontSize: 10.5, fontWeight: '600' },
 
-  // ---- stats
-  statsRow: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },
-  stat: {
-    flex: 1,
-    alignItems: 'center',
-    backgroundColor: theme.card,
-    borderWidth: 1,
-    borderColor: theme.border,
-    borderRadius: radius.lg,
-    paddingVertical: spacing.sm + 4,
-    paddingHorizontal: 4,
-  },
-  statValue: { color: theme.text, fontSize: 17, fontWeight: '800', marginTop: 5 },
-  statLabel: { color: theme.textMuted, fontSize: 10.5, marginTop: 1 },
 
   // ---- filters
   filters: { marginTop: spacing.lg, marginBottom: spacing.sm + 4, flexGrow: 0 },

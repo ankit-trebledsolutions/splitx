@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { spacing, useStyles } from '../theme';
 import { makePanelStyles } from './pickerPanel';
 import MonthScroller from './MonthScroller';
+import { Reveal } from '../hooks/useScrollReveal';
 
 /**
  * A calendar to pick one day from, dropping down under a date chip in a sheet
@@ -22,14 +23,17 @@ const CalendarPanel = ({ value, onChange, onDone, allowPast = false }) => {
     onChange(next);
   };
 
+  // Opening it scrolls the sheet around so the whole calendar can be seen.
   return (
-    <View style={[panelStyles.panel, styles.panel]}>
-      <MonthScroller value={value} minDate={allowPast ? undefined : today} onPick={pick} />
+    <Reveal>
+      <View style={[panelStyles.panel, styles.panel]}>
+        <MonthScroller value={value} minDate={allowPast ? undefined : today} onPick={pick} />
 
-      <TouchableOpacity style={panelStyles.done} onPress={onDone} activeOpacity={0.7}>
-        <Text style={panelStyles.doneText}>Done</Text>
-      </TouchableOpacity>
-    </View>
+        <TouchableOpacity style={panelStyles.done} onPress={onDone} activeOpacity={0.7}>
+          <Text style={panelStyles.doneText}>Done</Text>
+        </TouchableOpacity>
+      </View>
+    </Reveal>
   );
 };
 

@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, Modal, Pressable, ScrollView, TouchableOpacity, AppState, Platform, StyleSheet } from 'react-native';
+import { View, Text, Modal, Pressable, ScrollView, TouchableOpacity, AppState, Platform, StyleSheet, Animated } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Notifications from 'expo-notifications';
 import GradientButton from './GradientButton';
 import useSheetBottom from '../hooks/useSheetBottom';
+import useSheetDrag from '../hooks/useSheetDrag';
+import SheetHandle from './SheetHandle';
 import { getAlarmPermissions, openAlarmSettings, requestAlarmAuthorization } from '../utils/reminderAlarms';
 import { radius, spacing, useStyles, useTheme } from '../theme';
 
@@ -89,13 +91,14 @@ export const AlarmPermissionHost = () => {
     return () => subscription.remove();
   }, [showing, refresh]);
 
-  if (!showing || !state) return null;
-
   const close = () => {
     const done = waiting;
     setWaiting([]);
     done.forEach((onClose) => onClose());
   };
+  const drag = useSheetDrag({ visible: showing, onClose: close });
+
+  if (!showing || !state) return null;
 
   const allowNotifications = async () => {
     // Android shows its own popup once (twice at most); after that it is the settings page.
@@ -153,8 +156,8 @@ export const AlarmPermissionHost = () => {
         {/* Behind the sheet, not around it: a pressable ancestor takes slow
             drags away from the scroll view inside on Android. */}
         <Pressable style={StyleSheet.absoluteFill} onPress={close} />
-        <View style={[styles.sheet, { paddingBottom: sheetBottom }]}>
-          <View style={styles.grabber} />
+        <Animated.View style={[styles.sheet, { paddingBottom: sheetBottom }, drag.sheetStyle]}>
+          <SheetHandle drag={drag} grabberStyle={styles.grabber} />
           {/* Scrolls when the rows do not fit: a small phone, large text. */}
           <ScrollView showsVerticalScrollIndicator={false} bounces={false}>
 
@@ -220,7 +223,7 @@ export const AlarmPermissionHost = () => {
             </>
           )}
           </ScrollView>
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );

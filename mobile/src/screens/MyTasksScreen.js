@@ -9,9 +9,13 @@ import {
   Modal,
   Pressable,
   StyleSheet,
+  Animated,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
+import TaskEditSheet from '../components/TaskEditSheet';
+import SheetHandle from '../components/SheetHandle';
+import useSheetDrag from '../hooks/useSheetDrag';
 import DarkScreen, { TOP_ONLY } from '../components/DarkScreen';
 import AppAlert from '../components/AppAlert';
 import { AddPill, Card, SectionLabel, TaskRow, tasksLook } from '../components/tasksUi';
@@ -77,6 +81,9 @@ const MyTasksScreen = ({ navigation }) => {
   const [now, setNow] = useState(Date.now());
   const [refreshing, setRefreshing] = useState(false);
   const [picking, setPicking] = useState(false);
+  const pickerDrag = useSheetDrag({ visible: picking, onClose: () => setPicking(false) });
+  // The task tapped, open in the task sheet.
+  const [editing, setEditing] = useState(null);
 
   const load = useCallback(async () => {
     fetchMyDay()
@@ -193,7 +200,7 @@ const MyTasksScreen = ({ navigation }) => {
           done={task.status === 'done'}
           last={index === items.length - 1}
           onToggle={() => toggle(task)}
-          onPress={() => navigation.navigate('TaskDetail', { taskId: task._id })}
+          onPress={() => setEditing(task)}
         />
       ))}
     </Card>
@@ -273,13 +280,22 @@ const MyTasksScreen = ({ navigation }) => {
         onPress={() => (groups.length ? setPicking(true) : navigation.navigate('GroupAction'))}
       />
 
+      <TaskEditSheet
+        task={editing}
+        navigation={navigation}
+        onClose={() => setEditing(null)}
+        onSaved={load}
+        onDeleted={load}
+      />
+
       {/* Every task belongs to a group, so adding one starts with which. */}
       <Modal visible={picking} transparent animationType="slide" onRequestClose={() => setPicking(false)}>
         <View style={styles.backdrop}>
           <Pressable style={StyleSheet.absoluteFill} onPress={() => setPicking(false)} />
-          <View style={styles.sheet}>
-            <View style={styles.handle} />
-            <Text style={styles.sheetTitle}>Add a task to...</Text>
+          <Animated.View style={[styles.sheet, pickerDrag.sheetStyle]}>
+            <SheetHandle drag={pickerDrag} grabberStyle={styles.handle}>
+              <Text style={styles.sheetTitle}>Add a task to...</Text>
+            </SheetHandle>
             <ScrollView style={styles.sheetList}>
               {groups.map((group) => (
                 <TouchableOpacity key={group._id} style={styles.pickRow} activeOpacity={0.8} onPress={() => openGroupTasks(group)}>
@@ -293,7 +309,7 @@ const MyTasksScreen = ({ navigation }) => {
                 </TouchableOpacity>
               ))}
             </ScrollView>
-          </View>
+          </Animated.View>
         </View>
       </Modal>
     </DarkScreen>

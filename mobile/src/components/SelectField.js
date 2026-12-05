@@ -8,10 +8,13 @@ import {
   ScrollView,
   StyleSheet,
   useWindowDimensions,
+  Animated,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { radius, spacing, useStyles, useTheme } from '../theme';
 import useSheetBottom from '../hooks/useSheetBottom';
+import useSheetDrag from '../hooks/useSheetDrag';
+import SheetHandle from './SheetHandle';
 
 // Dropdown styled to match TextField's dark variant.
 //   options: [{ label, value }]
@@ -35,6 +38,7 @@ const SelectField = ({
 
   const show = () => setOpen(true);
   const sheetBottom = useSheetBottom(spacing.xl);
+  const drag = useSheetDrag({ visible: open, onClose: () => setOpen(false) });
 
   const pick = (option) => {
     onChange?.(option.value);
@@ -66,8 +70,10 @@ const SelectField = ({
           {/* Behind the sheet, not around it: on Android a pressable ancestor
               takes slow drags away from the list, leaving only flicks (see FormSheet). */}
           <Pressable style={StyleSheet.absoluteFill} onPress={() => setOpen(false)} />
-          <View style={[styles.sheet, { paddingBottom: sheetBottom }]}>
-            {label ? <Text style={styles.sheetTitle}>{label}</Text> : null}
+          <Animated.View style={[styles.sheet, { paddingBottom: sheetBottom }, drag.sheetStyle]}>
+            <SheetHandle drag={drag}>
+              {label ? <Text style={styles.sheetTitle}>{label}</Text> : null}
+            </SheetHandle>
             {/* A long list (the 14 days of a trip) scrolls inside the sheet
                 rather than pushing its top off the screen. A short one stays
                 put, as it always has. */}
@@ -96,7 +102,7 @@ const SelectField = ({
                 );
               })}
             </ScrollView>
-          </View>
+          </Animated.View>
         </View>
       </Modal>
     </View>
@@ -136,7 +142,6 @@ const makeStyles = (theme) => StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.border,
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
     paddingBottom: spacing.xl,
   },
   sheetTitle: {

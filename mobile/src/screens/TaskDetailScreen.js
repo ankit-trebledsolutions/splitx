@@ -14,14 +14,13 @@ import { useFocusEffect } from '@react-navigation/native';
 import DarkScreen from '../components/DarkScreen';
 import GradientButton from '../components/GradientButton';
 import Avatar from '../components/Avatar';
-import { fetchTask, updateTask, deleteTask } from '../api/tasks.api';
-import { afterTaskStatus, afterTaskDeleted } from '../utils/taskEffects';
-import { fetchGroup } from '../api/groups.api';
+import { fetchTask, updateTask } from '../api/tasks.api';
+import { afterTaskStatus } from '../utils/taskEffects';
+import { startTaskTimer } from '../utils/taskEdit';
 import { useAuth } from '../context/AuthContext';
 import { listLayout, listMeta, listOf, sectionLabel } from '../utils/taskLists';
-import { readTimer, startTimer, stopTimer } from '../utils/taskTimer';
 import TimerLengths from '../components/TimerLengths';
-import NewTaskSheet from '../components/NewTaskSheet';
+import TaskEditSheet from '../components/TaskEditSheet';
 import { usd } from '../utils/format';
 import { radius, spacing, useStyles, useTheme } from '../theme';
 import AppAlert from '../components/AppAlert';
@@ -60,7 +59,6 @@ const TaskDetailScreen = ({ route, navigation }) => {
   const [busy, setBusy] = useState(false);
   // The three dots: the task opened for editing, with Delete under the form.
   const [editOpen, setEditOpen] = useState(false);
-  const [members, setMembers] = useState([]);
 
   useFocusEffect(
     useCallback(() => {
@@ -115,28 +113,8 @@ const TaskDetailScreen = ({ route, navigation }) => {
     );
   };
 
-  // Starts the timer and opens its screen. One timer runs at a time on a
-  // phone: starting this one ends another.
-  const beginTimer = async (minutes) => {
-    const running = await readTimer();
-    const start = async () => {
-      const groupId = task.group?._id ?? task.group;
-      // The group's name is for the alarm's wording; the timer starts without it.
-      const name = task.group?.name ?? (await fetchGroup(groupId).then((g) => g?.name).catch(() => null));
-      await startTimer(task, minutes, { _id: groupId, name });
-      navigation.navigate('Timer', { taskId });
-    };
-    if (running && running.taskId !== String(task._id)) {
-      AppAlert.alert('Another timer is running', `Stop the timer on "${running.title}" and start this one?`, [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Start this one', onPress: start },
-      ]);
-    } else if (running) {
-      navigation.navigate('Timer', { taskId });
-    } else {
-      start();
-    }
-  };
+  // Starts the timer and opens its screen (one timer at a time on a phone).
+  const beginTimer = (minutes) => startTaskTimer(task, minutes, navigation);
 
   const toggleDone = async () => {
     setBusy(true);
@@ -155,46 +133,7 @@ const TaskDetailScreen = ({ route, navigation }) => {
     }
   };
 
-  const openEdit = () => {
-    setEditOpen(true);
-    // The people who can be given the task. The sheet opens without waiting.
-    if (!members.length) {
-      fetchGroup(task.group?._id ?? task.group)
-        .then((group) => setMembers((group?.members ?? []).filter((m) => m?._id)))
-        .catch(() => {});
-    }
-  };
-
-  const saveEdit = async (payload) => {
-    try {
-      let updated = await updateTask(taskId, payload);
-      if (!updated.alert && task.alert) updated = { ...updated, alert: task.alert };
-      setTask(updated);
-      setEditOpen(false);
-    } catch (err) {
-      AppAlert.alert('Could not save the task', err.message);
-    }
-  };
-
-  const confirmDelete = () => {
-    AppAlert.alert('Delete task', `Delete "${task.title}"? This cannot be undone.`, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await deleteTask(taskId);
-            afterTaskDeleted(task);
-            setEditOpen(false);
-            navigation.goBack();
-          } catch (err) {
-            AppAlert.alert('Could not delete task', err.message);
-          }
-        },
-      },
-    ]);
-  };
+  const openEdit = () => setEditOpen(true);
 
   if (!task) {
     return (
@@ -425,13 +364,13 @@ const TaskDetailScreen = ({ route, navigation }) => {
           loading={busy}
         />
       </View>
-      <NewTaskSheet
-        visible={editOpen}
-        task={task}
-        members={members}
+      {/* The three dots: the same sheet as "+ Task", filled in. */}
+      <TaskEditSheet
+        task={editOpen ? task : null}
+        navigation={navigation}
         onClose={() => setEditOpen(false)}
-        onSubmit={saveEdit}
-        onDelete={confirmDelete}
+        onSaved={setTask}
+        onDeleted={() => navigation.goBack()}
       />
     </DarkScreen>
   );

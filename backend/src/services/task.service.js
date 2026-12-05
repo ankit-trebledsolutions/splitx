@@ -286,6 +286,8 @@ const updateTask = async (taskId, userId, payload) => {
   // A finished task stops ringing. Reopening does not bring the reminder
   // back by itself: the app asks "Turn the reminder back on?".
   if (finished) await reminderService.disableForTask(task._id);
+  // Nothing about it is left to act on: "Task Added", its reminders.
+  if (finished) await notificationService.clearForTask(task._id);
   // "The assignees" hear a reminder, so it has to follow who they are.
   if (!sameIds(assigneesBefore, task.assignees)) await reminderService.syncForTask(task);
 
@@ -317,6 +319,7 @@ const deleteTask = async (taskId, userId) => {
   }
   await reminderService.removeForTask(task._id);
   await messageService.deleteForEntity('task', task._id);
+  await notificationService.clearForTask(task._id);
   await task.deleteOne();
   publish(task, 'deleted');
 };

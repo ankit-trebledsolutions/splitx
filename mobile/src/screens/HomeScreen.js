@@ -15,6 +15,7 @@ import NetBalanceBg from '../assets/net-balance-bg.svg';
 import { fetchNotifications } from '../api/notifications.api';
 import { fetchGroups } from '../api/groups.api';
 import PasteInviteCard from '../components/PasteInviteCard';
+import TaskEditSheet from '../components/TaskEditSheet';
 import Avatar from '../components/Avatar';
 import SectionHeader from '../components/SectionHeader';
 import { useAuth } from '../context/AuthContext';
@@ -134,6 +135,8 @@ const HomeScreen = ({ navigation }) => {
 
   // Open tasks due today or overdue, for the My Day card. Null until known.
   const [dueToday, setDueToday] = useState(null);
+  // A task card tapped opens in the task sheet.
+  const [editingTask, setEditingTask] = useState(null);
 
   const loadHome = useCallback(async () => {
     fetchMyDay()
@@ -444,7 +447,7 @@ const HomeScreen = ({ navigation }) => {
                 key={task._id}
                 style={styles.taskCard}
                 activeOpacity={0.85}
-                onPress={() => navigation.navigate('TaskDetail', { taskId: task._id })}
+                onPress={() => setEditingTask(task)}
               >
                 <View style={[styles.tag, { backgroundColor: `${tagColor}22` }]}>
                   <Text style={[styles.tagText, { color: theme.ink(tagColor) }]} numberOfLines={1}>
@@ -517,6 +520,14 @@ const HomeScreen = ({ navigation }) => {
         ))}
         </View>
       </ScrollView>
+
+      <TaskEditSheet
+        task={editingTask}
+        navigation={navigation}
+        onClose={() => setEditingTask(null)}
+        onSaved={loadHome}
+        onDeleted={loadHome}
+      />
     </DarkScreen>
   );
 };

@@ -28,9 +28,14 @@ const settleExpense = asyncHandler(async (req, res) => {
   res.json({ success: true, data: { expense } });
 });
 
+const reopenExpense = asyncHandler(async (req, res) => {
+  const expense = await expenseService.reopenExpense(req.params.expenseId, req.user._id);
+  res.json({ success: true, data: { expense } });
+});
+
 const deleteExpense = asyncHandler(async (req, res) => {
   await expenseService.deleteExpense(req.params.expenseId, req.user._id);
   res.json({ success: true, message: 'Expense deleted' });
 });
 
-module.exports = { createExpense, listExpenses, getExpense, settleExpense, deleteExpense };
+module.exports = { createExpense, listExpenses, getExpense, settleExpense, reopenExpense, deleteExpense };

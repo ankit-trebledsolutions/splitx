@@ -1,7 +1,8 @@
 import React from 'react';
-import { View, Text, Modal, Pressable, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, Modal, Pressable, TouchableOpacity, StyleSheet, Animated } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import useSheetDrag from '../hooks/useSheetDrag';
 import { radius, spacing, useStyles, useTheme } from '../theme';
 
 
@@ -14,6 +15,8 @@ const MessageActionsSheet = ({ visible, preview, actions = [], onClose }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
+  // Nothing in it scrolls, so it can be pulled down from anywhere.
+  const drag = useSheetDrag({ visible, onClose });
   return (
     <Modal
       visible={visible}
@@ -22,11 +25,12 @@ const MessageActionsSheet = ({ visible, preview, actions = [], onClose }) => {
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        {/* Swallows taps on the sheet itself so they don't close it. */}
-        <Pressable
-          style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}
-          onPress={() => {}}
+      <View style={styles.backdrop}>
+        {/* Behind the sheet, not around it, so the sheet can be pulled down. */}
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <Animated.View
+          style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, spacing.md) }, drag.sheetStyle]}
+          {...drag.handleProps}
         >
           <View style={styles.grabber} />
           {preview ? (
@@ -56,8 +60,8 @@ const MessageActionsSheet = ({ visible, preview, actions = [], onClose }) => {
               </Text>
             </TouchableOpacity>
           ))}
-        </Pressable>
-      </Pressable>
+        </Animated.View>
+      </View>
     </Modal>
   );
 };

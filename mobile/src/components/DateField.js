@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, Modal, Pressable, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, Modal, Pressable, StyleSheet, Animated } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, radius, spacing, useStyles, useTheme } from '../theme';
 import { formatDate } from '../utils/format';
 import useSheetBottom from '../hooks/useSheetBottom';
+import useSheetDrag from '../hooks/useSheetDrag';
+import SheetHandle from './SheetHandle';
 import MonthScroller from './MonthScroller';
 
 // Date picker styled to match SelectField: a field that opens a calendar sheet
@@ -26,6 +28,7 @@ const DateField = ({
   const styles = useStyles(makeStyles);
   const [open, setOpen] = useState(false);
   const sheetBottom = useSheetBottom(spacing.xl);
+  const drag = useSheetDrag({ visible: open, onClose: () => setOpen(false) });
 
   const show = () => setOpen(true);
 
@@ -65,7 +68,8 @@ const DateField = ({
           {/* Behind the sheet, not around it: on Android a pressable ancestor
               takes slow drags away from the scrolling months (see FormSheet). */}
           <Pressable style={StyleSheet.absoluteFill} onPress={() => setOpen(false)} />
-          <View style={[styles.sheet, { paddingBottom: sheetBottom }]}>
+          <Animated.View style={[styles.sheet, { paddingBottom: sheetBottom }, drag.sheetStyle]}>
+            <SheetHandle drag={drag}>
             <View style={styles.sheetHeader}>
               <Text style={styles.sheetTitle}>{label || 'Pick a date'}</Text>
               <TouchableOpacity
@@ -76,10 +80,11 @@ const DateField = ({
                 <Ionicons name="close" size={18} color={theme.text} />
               </TouchableOpacity>
             </View>
+            </SheetHandle>
             {open ? (
               <MonthScroller value={value} minDate={minDate} onPick={pick} height={340} />
             ) : null}
-          </View>
+          </Animated.View>
         </View>
       </Modal>
     </View>
@@ -121,7 +126,6 @@ const makeStyles = (theme) => StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.border,
     paddingHorizontal: spacing.md,
-    paddingTop: spacing.lg,
     paddingBottom: spacing.xl,
   },
   sheetHeader: {

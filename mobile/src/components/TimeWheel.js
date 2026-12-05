@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, ScrollView, PixelRatio, StyleSheet } from
 import { LinearGradient } from 'expo-linear-gradient';
 import { radius, useStyles, useTheme } from '../theme';
 import { makePanelStyles } from './pickerPanel';
+import { Reveal } from '../hooks/useScrollReveal';
 
 /**
  * The time, picked the way a phone's alarm clock does it: three wheels (hour,
@@ -136,7 +137,9 @@ const TimeWheel = ({ value, onChange, onDone }) => {
     return next;
   };
 
+  // Opening it scrolls the sheet around so all of the wheels can be seen.
   return (
+    <Reveal>
     <View style={panelStyles.panel}>
       <View style={styles.wheels}>
         {/* The lit row the chosen values sit in, behind the wheels. */}
@@ -174,6 +177,7 @@ const TimeWheel = ({ value, onChange, onDone }) => {
         <Text style={panelStyles.doneText}>Done</Text>
       </TouchableOpacity>
     </View>
+    </Reveal>
   );
 };
 
@@ -205,6 +209,7 @@ export const DurationWheel = ({ minutes, onChange, onDone, doneLabel = 'Done' })
   const set = (hour, minute) => onChange(Math.max(1, hour * 60 + minute));
 
   return (
+    <Reveal>
     <View style={panelStyles.panel}>
       <View style={styles.wheels}>
         <View pointerEvents="none" style={styles.selection} />
@@ -225,6 +230,7 @@ export const DurationWheel = ({ minutes, onChange, onDone, doneLabel = 'Done' })
         <Text style={panelStyles.doneText}>{doneLabel}</Text>
       </TouchableOpacity>
     </View>
+    </Reveal>
   );
 };
 

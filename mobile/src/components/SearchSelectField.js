@@ -12,11 +12,14 @@ import {
   Platform,
   StyleSheet,
   useWindowDimensions,
+  Animated,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { radius, spacing, useStyles, useTheme } from '../theme';
 import useSheetBottom from '../hooks/useSheetBottom';
 import useSheetFrame from '../hooks/useSheetFrame';
+import useSheetDrag from '../hooks/useSheetDrag';
+import SheetHandle from './SheetHandle';
 
 // "india" and "Índia" look for the same thing.
 const fold = (text) =>
@@ -71,6 +74,7 @@ const SearchSelectField = ({
   const styles = useStyles(makeStyles);
   const { height } = useWindowDimensions();
   const sheetBottom = useSheetBottom(spacing.lg);
+  const drag = useSheetDrag({ visible: open, onClose: () => setOpen(false) });
   const frame = useSheetFrame();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
@@ -127,7 +131,14 @@ const SearchSelectField = ({
               takes slow drags away from the list (see SelectField). */}
           <Pressable style={StyleSheet.absoluteFill} onPress={() => setOpen(false)} />
           <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={frame.wrapStyle}>
-            <View style={[styles.sheet, { height: height * 0.8, flexShrink: 1, paddingBottom: frame.keyboardOpen ? 12 : sheetBottom }]}>
+            <Animated.View
+              style={[
+                styles.sheet,
+                { height: height * 0.8, flexShrink: 1, paddingBottom: frame.keyboardOpen ? 12 : sheetBottom },
+                drag.sheetStyle,
+              ]}
+            >
+              <SheetHandle drag={drag}>
               <View style={styles.sheetHeader}>
                 <Text style={styles.sheetTitle}>{label}</Text>
                 <TouchableOpacity
@@ -138,6 +149,7 @@ const SearchSelectField = ({
                   <Ionicons name="close" size={18} color={theme.text} />
                 </TouchableOpacity>
               </View>
+              </SheetHandle>
 
               <View style={styles.search}>
                 <Ionicons name="search" size={18} color={theme.textMuted} />
@@ -175,7 +187,7 @@ const SearchSelectField = ({
                   ListEmptyComponent={<Text style={styles.empty}>{emptyText}</Text>}
                 />
               )}
-            </View>
+            </Animated.View>
           </KeyboardAvoidingView>
         </View>
       </Modal>
@@ -220,7 +232,6 @@ const makeStyles = (theme) => StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.border,
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
   },
   sheetHeader: {
     flexDirection: 'row',

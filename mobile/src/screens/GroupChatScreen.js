@@ -11,6 +11,7 @@ import CallBanner from '../components/CallBanner';
 import AiItineraryBanner, { aiRunningText } from '../components/AiItineraryBanner';
 import AiWorkingView from '../components/AiWorkingView';
 import NewTaskSheet from '../components/NewTaskSheet';
+import TaskEditSheet from '../components/TaskEditSheet';
 import TaskSavedModal from '../components/TaskSavedModal';
 import NewItineraryDaySheet from '../components/NewItineraryDaySheet';
 import ReminderSheet from '../components/ReminderSheet';
@@ -87,6 +88,10 @@ const TABS = [
 // other) never shows them. The server refuses the same writes with TRIP_ONLY.
 const TRIP_ONLY_TABS = new Set(['itinerary', 'attractions']);
 const TABS_WITHOUT_TRIP = TABS.filter((item) => !TRIP_ONLY_TABS.has(item.key));
+// Stays are for trips and events only; the server refuses new ones elsewhere
+// (STAYS_TRIP_EVENT_ONLY).
+const STAY_GROUP_TYPES = new Set(['trip', 'event']);
+const TABS_WITHOUT_STAYS = TABS_WITHOUT_TRIP.filter((item) => item.key !== 'stays');
 
 // Which stay status a tap on the chip moves to next.
 const NEXT_STAY_STATUS = { pending: 'confirmed', confirmed: 'cancelled', cancelled: 'pending' };
@@ -172,6 +177,7 @@ const GroupChatScreen = ({ route, navigation }) => {
   const [expensesHasMore, setExpensesHasMore] = useState(false);
   const [loadingMoreExpenses, setLoadingMoreExpenses] = useState(false);
   const [recordingPayment, setRecordingPayment] = useState(false);
+  const [refreshingExpenses, setRefreshingExpenses] = useState(false);
   const fetchingMoreExpenses = useRef(false);
   const [tasks, setTasks] = useState([]);
   const [reminders, setReminders] = useState([]);
@@ -201,6 +207,8 @@ const GroupChatScreen = ({ route, navigation }) => {
   const keyboardVisible = useKeyboardVisible();
 
   const [taskSheetOpen, setTaskSheetOpen] = useState(false);
+  // The task tapped: it opens in the same sheet as "+ Task", filled in.
+  const [editingTask, setEditingTask] = useState(null);
   // The list showing on the Tasks tab: the + button adds to it.
   const [taskList, setTaskList] = useState(null);
   const [daySheetOpen, setDaySheetOpen] = useState(false);
@@ -1048,8 +1056,11 @@ const GroupChatScreen = ({ route, navigation }) => {
     navigation.navigate('FaceScan', { groupId, groupName: group?.name });
   };
 
-  const openTaskDetail = (task) => {
-    if (task?._id) navigation.navigate('TaskDetail', { taskId: task._id });
+  // A task opens in the task sheet, filled in, not on a screen of its own.
+  // The list's own copy is the freshest; a card's may be a summary.
+  const openTask = (task) => {
+    if (!task?._id) return;
+    setEditingTask(tasks.find((t) => String(t._id) === String(task._id)) ?? task);
   };
 
   // ---- Chat cards ----------------------------------------------------------
@@ -1059,7 +1070,7 @@ const GroupChatScreen = ({ route, navigation }) => {
 
   const openTaskFromCard = (task) => {
     setTab('tasks');
-    openTaskDetail(task);
+    openTask(task);
   };
 
   const openExpenseFromCard = (expense) => {
@@ -1261,6 +1272,13 @@ const GroupChatScreen = ({ route, navigation }) => {
   // Settle up / Received on the Balances card: asks first, then records that
   // the payment happened (the money itself moves outside the app) and reloads
   // the tab, whose debts come back with the first page.
+  // Pulling the Expenses tab down reads its first page (and totals) again.
+  const pullExpenses = async () => {
+    setRefreshingExpenses(true);
+    await refreshList('expenses', fetchExpensePage, showExpensePage);
+    if (mounted.current) setRefreshingExpenses(false);
+  };
+
   const settleDebt = (debt) => {
     const from = debt.from?._id;
     const to = debt.to?._id;
@@ -1382,7 +1400,8 @@ const GroupChatScreen = ({ route, navigation }) => {
   // be a trip.
   const groupType = group?.groupType ?? groupTypeHint;
   const tripTabsHidden = Boolean(groupType) && groupType !== 'trip';
-  const tabs = tripTabsHidden ? TABS_WITHOUT_TRIP : TABS;
+  const staysHidden = Boolean(groupType) && !STAY_GROUP_TYPES.has(groupType);
+  const tabs = !tripTabsHidden ? TABS : staysHidden ? TABS_WITHOUT_STAYS : TABS_WITHOUT_TRIP;
 
   // --- Guided tour -------------------------------------------------------
   // The tabs chapter runs the first time a group is opened: once the group is
@@ -1393,11 +1412,11 @@ const GroupChatScreen = ({ route, navigation }) => {
       return undefined;
     }
     const timer = setTimeout(
-      () => startTour(CHAPTERS.GROUP, { isTrip: !tripTabsHidden }),
+      () => startTour(CHAPTERS.GROUP, { isTrip: !tripTabsHidden, hasStays: !staysHidden }),
       500
     );
     return () => clearTimeout(timer);
-  }, [loading, group, isFocused, tourReady, tourDone, startTour, tripTabsHidden]);
+  }, [loading, group, isFocused, tourReady, tourDone, startTour, tripTabsHidden, staysHidden]);
 
   // While the tour describes a tab, that tab is the one showing.
   const tourTab = tour.active?.chapter === CHAPTERS.GROUP ? tour.active.step.tab : null;
@@ -1452,8 +1471,8 @@ const GroupChatScreen = ({ route, navigation }) => {
   // A notification, a deep link or an older screen can still ask for a tab
   // this group does not have. Chat is where it lands instead.
   useEffect(() => {
-    if (tripTabsHidden && TRIP_ONLY_TABS.has(tab)) setTab('chat');
-  }, [tripTabsHidden, tab]);
+    if ((tripTabsHidden && TRIP_ONLY_TABS.has(tab)) || (staysHidden && tab === 'stays')) setTab('chat');
+  }, [tripTabsHidden, staysHidden, tab]);
 
   // Suggested places for the Stays and Attractions tabs: asked for when each
   // tab is first opened, kept for the rest of the visit, asked again when the
@@ -1501,7 +1520,8 @@ const GroupChatScreen = ({ route, navigation }) => {
         ACTION.reminder,
         ACTION.expense,
         ACTION.friends,
-        ACTION.stay,
+        // Stays are a trip's or an event's (the server refuses them elsewhere).
+        !staysHidden && ACTION.stay,
         // Attractions are a trip's alone (the server refuses them elsewhere).
         !tripTabsHidden && ACTION.attraction,
         ACTION.photos,
@@ -1652,6 +1672,8 @@ const GroupChatScreen = ({ route, navigation }) => {
           onOpenExpense={openExpense}
           onSettle={settleDebt}
           settling={recordingPayment}
+          refreshing={refreshingExpenses}
+          onRefresh={pullExpenses}
         />
       )}
 
@@ -1664,7 +1686,7 @@ const GroupChatScreen = ({ route, navigation }) => {
           list={activeTaskList}
           onListChange={setTaskList}
           onToggle={handleToggleTask}
-          onOpenTask={openTaskDetail}
+          onOpenTask={openTask}
           onClaim={handleClaimTask}
           onMove={handleMoveTask}
           onQuickAdd={handleQuickAddTask}
@@ -1775,7 +1797,7 @@ const GroupChatScreen = ({ route, navigation }) => {
         />
       )}
 
-      {shown === 'stays' && (
+      {shown === 'stays' && !staysHidden && (
         <StaysTab
           header={
             isTrip ? (
@@ -1983,6 +2005,22 @@ const GroupChatScreen = ({ route, navigation }) => {
         list={activeTaskList}
         onClose={() => setTaskSheetOpen(false)}
         onSubmit={handleCreateTask}
+      />
+
+      <TaskEditSheet
+        task={editingTask}
+        members={group?.members ?? []}
+        reminders={reminders}
+        navigation={navigation}
+        onClose={() => setEditingTask(null)}
+        onSaved={(task) => {
+          upsertTask(task);
+          refreshReminders();
+        }}
+        onDeleted={(task) => {
+          setTasks((prev) => prev.filter((t) => String(t._id) !== String(task._id)));
+          refreshReminders();
+        }}
       />
 
       <TaskSavedModal

@@ -82,6 +82,18 @@ const assertTripGroup = (group, message) => {
   if (group.groupType !== 'trip') throw new ApiError(400, message, { code: 'TRIP_ONLY' });
 };
 
+/**
+ * Stays (where the group sleeps) belong to trips and events. Like the rule
+ * above, the app hides the tab elsewhere and only adding is refused here: a
+ * stay an older group already has can still be read, changed and removed.
+ */
+const STAY_GROUP_TYPES = new Set(['trip', 'event']);
+const assertStayGroup = (group) => {
+  if (!STAY_GROUP_TYPES.has(group.groupType)) {
+    throw new ApiError(400, 'Only trip and event groups have stays.', { code: 'STAYS_TRIP_EVENT_ONLY' });
+  }
+};
+
 // How many members an invite preview names; the rest are a count.
 const INVITE_PREVIEW_MEMBERS = 6;
 
@@ -608,6 +620,7 @@ module.exports = {
   listGroupsForUser,
   getGroupForMember,
   assertTripGroup,
+  assertStayGroup,
   previewInvite,
   joinGroupByCode,
   addMemberToGroup,

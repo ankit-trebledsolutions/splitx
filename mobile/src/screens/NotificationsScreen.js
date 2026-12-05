@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -6,7 +6,10 @@ import {
   ScrollView,
   TouchableOpacity,
   ActivityIndicator,
+  Animated,
+  Easing,
   StyleSheet,
+  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
@@ -17,6 +20,7 @@ import {
   fetchNotifications,
   markNotificationRead,
   clearNotification,
+  clearAllNotifications,
 } from '../api/notifications.api';
 import { radius, spacing, useStyles, useTheme } from '../theme';
 import { timeAgo } from '../utils/format';
@@ -50,6 +54,12 @@ const matchesFilter = (item, filter) => {
   return true;
 };
 
+// Clear all: each row slides off to the left a beat after the one above it.
+const SWEEP_ROW_MS = 260;
+const SWEEP_STAGGER_MS = 55;
+// Rows past this many are off the screen anyway, and go with the last one.
+const SWEEP_ROWS = 10;
+
 const signedAmount = (amount) =>
   `${amount < 0 ? '-' : '+'}$${Math.abs(amount).toFixed(2)}`;
 
@@ -59,6 +69,10 @@ const NotificationsScreen = ({ navigation }) => {
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('all');
+  const { width } = useWindowDimensions();
+  // 0 → 1 while "clear all" sweeps the rows away; null when it is not.
+  const sweep = useRef(new Animated.Value(0)).current;
+  const [sweeping, setSweeping] = useState(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -108,9 +122,72 @@ const NotificationsScreen = ({ navigation }) => {
     }
   };
 
-  const renderNotification = ({ item }) => {
+  // The X: clears every notification the list is showing (all of them, or
+  // only those of the filter picked), sweeping them away one after another.
+  const clearShown = () => {
+    if (sweeping || !visible.length) return;
+    const shown = visible;
+    const ids = new Set(shown.map((n) => n._id));
+    const rows = Math.min(shown.length, SWEEP_ROWS);
+    const total = SWEEP_ROW_MS + SWEEP_STAGGER_MS * (rows - 1);
+    setSweeping({ total, rows });
+    sweep.setValue(0);
+
+    const request =
+      filter === 'all' && shown.length === notifications.length
+        ? clearAllNotifications()
+        : Promise.all(shown.map((n) => clearNotification(n._id)));
+
+    Animated.timing(sweep, {
+      toValue: 1,
+      duration: total,
+      easing: Easing.linear,
+      useNativeDriver: true,
+    }).start(() => {
+      setNotifications((prev) => prev.filter((n) => !ids.has(n._id)));
+      setSweeping(null);
+      sweep.setValue(0);
+    });
+
+    request.catch((err) => {
+      // Back as they were: the list is read again on the next visit anyway.
+      setNotifications((prev) => {
+        const kept = new Set(prev.map((n) => n._id));
+        return [...shown.filter((n) => !kept.has(n._id)), ...prev].sort(
+          (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
+        );
+      });
+      AppAlert.alert('Could not clear notifications', err.message);
+    });
+  };
+
+  // Where row `index` is in the sweep: still, then off to the left and faded.
+  const sweepStyle = (index) => {
+    if (!sweeping) return null;
+    const slot = Math.min(index, sweeping.rows - 1);
+    const start = (slot * SWEEP_STAGGER_MS) / sweeping.total;
+    const end = Math.min(1, (slot * SWEEP_STAGGER_MS + SWEEP_ROW_MS) / sweeping.total);
+    // Strictly rising points only: the first row starts at 0, the last ends at 1.
+    const inputRange = [0, ...(start > 0 ? [start] : []), end, ...(end < 1 ? [1] : [])];
+    const pick = (still, gone) => [still, ...(start > 0 ? [still] : []), gone, ...(end < 1 ? [gone] : [])];
+    return {
+      opacity: sweep.interpolate({ inputRange, outputRange: pick(1, 0) }),
+      transform: [
+        {
+          translateX: sweep.interpolate({
+            inputRange,
+            outputRange: pick(0, -width),
+            easing: Easing.in(Easing.cubic),
+          }),
+        },
+      ],
+    };
+  };
+
+  const renderNotification = ({ item, index }) => {
     const look = TYPE_STYLE[item.type] ?? TYPE_STYLE.system;
     return (
+      <Animated.View style={sweepStyle(index)}>
       <SwipeableRow onDismiss={() => handleDismiss(item)}>
         <TouchableOpacity
           style={[
@@ -147,6 +224,7 @@ const NotificationsScreen = ({ navigation }) => {
           </View>
         </TouchableOpacity>
       </SwipeableRow>
+      </Animated.View>
     );
   };
 
@@ -161,7 +239,21 @@ const NotificationsScreen = ({ navigation }) => {
           <Ionicons name="chevron-back" size={18} color={theme.text} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Notifications</Text>
-        <View style={styles.backButtonGhost} />
+        {!loading && visible.length ? (
+          <TouchableOpacity
+            style={styles.backButton}
+            onPress={clearShown}
+            activeOpacity={0.7}
+            disabled={Boolean(sweeping)}
+            accessibilityRole="button"
+            accessibilityLabel={filter === 'all' ? 'Clear all notifications' : 'Clear these notifications'}
+            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+          >
+            <Ionicons name="close" size={18} color={theme.text} />
+          </TouchableOpacity>
+        ) : (
+          <View style={styles.backButtonGhost} />
+        )}
       </View>
 
       <View>
@@ -197,6 +289,7 @@ const NotificationsScreen = ({ navigation }) => {
           data={visible}
           keyExtractor={(item) => item._id}
           renderItem={renderNotification}
+          extraData={sweeping}
           contentContainerStyle={styles.list}
           showsVerticalScrollIndicator={false}
           ListEmptyComponent={

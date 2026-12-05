@@ -1,10 +1,11 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
   SectionList,
   TouchableOpacity,
   ActivityIndicator,
+  RefreshControl,
   StyleSheet,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -29,43 +30,56 @@ const ExpensesScreen = ({ navigation }) => {
   const currentUserId = user?._id;
   const [sections, setSections] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    []
+  );
+
+  // Read on every visit, and again when the list is pulled down.
+  const load = useCallback(async () => {
+    try {
+      const groups = await fetchGroups();
+      const perGroup = await Promise.all(
+        groups.map(async (group) => ({
+          group,
+          page: await fetchExpensePage(group._id, { limit: PER_GROUP }).catch(() => null),
+        }))
+      );
+      if (!mounted.current) return;
+      setSections(
+        perGroup
+          .filter(({ page }) => page?.expenses.length)
+          .map(({ group, page }) => ({
+            group,
+            title: group.name,
+            data: page.expenses,
+            hasMore: page.hasMore,
+            // A server from before paging sends the whole list and no totals.
+            total: page.totals?.spent ?? page.expenses.reduce((sum, e) => sum + e.amount, 0),
+          }))
+      );
+    } catch {
+      // Keep whatever was last shown; pulling down tries again.
+    } finally {
+      if (mounted.current) setLoading(false);
+    }
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
-      let active = true;
-      (async () => {
-        try {
-          const groups = await fetchGroups();
-          const perGroup = await Promise.all(
-            groups.map(async (group) => ({
-              group,
-              page: await fetchExpensePage(group._id, { limit: PER_GROUP }).catch(() => null),
-            }))
-          );
-          if (!active) return;
-          setSections(
-            perGroup
-              .filter(({ page }) => page?.expenses.length)
-              .map(({ group, page }) => ({
-                group,
-                title: group.name,
-                data: page.expenses,
-                hasMore: page.hasMore,
-                // A server from before paging sends the whole list and no totals.
-                total: page.totals?.spent ?? page.expenses.reduce((sum, e) => sum + e.amount, 0),
-              }))
-          );
-        } catch {
-          // Keep whatever was last shown; pull-down isn't implemented yet.
-        } finally {
-          if (active) setLoading(false);
-        }
-      })();
-      return () => {
-        active = false;
-      };
-    }, [])
+      load();
+    }, [load])
   );
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await load();
+    if (mounted.current) setRefreshing(false);
+  };
 
   if (loading) {
     return (
@@ -124,6 +138,9 @@ const ExpensesScreen = ({ navigation }) => {
         stickySectionHeadersEnabled={false}
         contentContainerStyle={styles.list}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.accentGreen} />
+        }
         renderSectionFooter={({ section }) =>
           section.hasMore ? (
             <TouchableOpacity

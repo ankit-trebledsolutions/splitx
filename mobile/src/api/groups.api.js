@@ -126,6 +126,13 @@ export const settleExpense = async (expenseId, userId) => {
   return data.data.expense;
 };
 
+// "Paid" by mistake: the payer or whoever added it reopens every paid share,
+// anyone else their own. Shares squared by a Balances payment stay closed.
+export const reopenExpense = async (expenseId) => {
+  const { data } = await client.post(`/expenses/${expenseId}/reopen`);
+  return data.data.expense;
+};
+
 export const deleteExpense = async (expenseId) => {
   await client.delete(`/expenses/${expenseId}`);
 };

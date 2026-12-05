@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -42,41 +42,74 @@ export const firstNameOf = (user, fallback = 'Someone') =>
 export const sameUser = (a, b) => Boolean(a && b) && String(a?._id ?? a) === String(b?._id ?? b);
 
 /**
- * The segmented bar: one raised segment for the tab that is showing. Up to
- * four tabs share the width; more than that scroll sideways.
+ * The segmented bar: one raised segment for the tab that is showing. Every
+ * name is shown in full: when the tabs fit they share the width, and when
+ * they do not the bar scrolls sideways, keeping the chosen tab in view.
  *   items: [{ key, label, emoji? }]
  */
 export const SegmentedTabs = ({ items, value, onChange, style }) => {
   const styles = useStyles(makeStyles);
-  const scroll = items.length > 4;
-  const tabs = items.map((item) => {
-    const on = item.key === value;
-    return (
-      <TouchableOpacity
-        key={item.key}
-        style={[styles.segItem, scroll ? styles.segItemScroll : styles.segItemFill, on && styles.segItemOn]}
-        activeOpacity={0.8}
-        onPress={() => onChange?.(item.key)}
-        accessibilityRole="tab"
-        accessibilityState={{ selected: on }}
-        accessibilityLabel={item.label}
-      >
-        {item.emoji ? <Text style={styles.segEmoji}>{item.emoji}</Text> : null}
-        <Text style={[styles.segText, on && styles.segTextOn]} numberOfLines={1}>
-          {item.label}
-        </Text>
-      </TouchableOpacity>
-    );
-  });
+  const scroller = useRef(null);
+  const width = useRef(0);
+  const offset = useRef(0);
+  // Where each tab sits in the strip, to bring the chosen one into view.
+  const places = useRef({});
+
+  const show = useCallback((key, animated = true) => {
+    const place = places.current[key];
+    if (!place || !width.current) return;
+    const edge = 24;
+    let next = null;
+    if (place.x - edge < offset.current) next = place.x - edge;
+    else if (place.x + place.width + edge > offset.current + width.current) {
+      next = place.x + place.width + edge - width.current;
+    }
+    if (next != null) scroller.current?.scrollTo({ x: Math.max(0, next), animated });
+  }, []);
+
+  // Chosen from outside (the + button's list, a reopened screen): scroll to it.
+  useEffect(() => {
+    show(value);
+  }, [value, show]);
+
   return (
-    <View style={[styles.seg, style]}>
-      {scroll ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.segScroll}>
-          {tabs}
-        </ScrollView>
-      ) : (
-        <View style={styles.segRow}>{tabs}</View>
-      )}
+    <View style={[styles.seg, style]} onLayout={(e) => (width.current = e.nativeEvent.layout.width - 10)}>
+      <ScrollView
+        ref={scroller}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.segScroll}
+        onScroll={(e) => (offset.current = e.nativeEvent.contentOffset.x)}
+        scrollEventThrottle={32}
+      >
+        {items.map((item) => {
+          const on = item.key === value;
+          return (
+            <TouchableOpacity
+              key={item.key}
+              style={[styles.segItem, on && styles.segItemOn]}
+              activeOpacity={0.8}
+              onLayout={(e) => {
+                const { x, width: w } = e.nativeEvent.layout;
+                places.current[item.key] = { x, width: w };
+                if (on) show(item.key, false);
+              }}
+              onPress={() => {
+                onChange?.(item.key);
+                show(item.key);
+              }}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: on }}
+              accessibilityLabel={item.label}
+            >
+              {item.emoji ? <Text style={styles.segEmoji}>{item.emoji}</Text> : null}
+              <Text style={[styles.segText, on && styles.segTextOn]} numberOfLines={1}>
+                {item.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
     </View>
   );
 };
@@ -194,21 +227,22 @@ const makeStyles = (theme) => {
   const look = tasksLook(theme);
   return StyleSheet.create({
     seg: { backgroundColor: look.seg, borderRadius: 18, padding: 5 },
-    segRow: { flexDirection: 'row' },
-    segScroll: { flexDirection: 'row' },
+    // flexGrow: tabs that fit share the whole width; tabs that do not scroll.
+    segScroll: { flexDirection: 'row', flexGrow: 1 },
     segItem: {
+      flexGrow: 1,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
       gap: 6,
       height: 40,
       borderRadius: 13,
+      paddingHorizontal: 14,
     },
-    segItemFill: { flex: 1, paddingHorizontal: 4 },
-    segItemScroll: { paddingHorizontal: 16 },
     segItemOn: { backgroundColor: look.segOn },
     segEmoji: { fontSize: 13 },
-    segText: { color: theme.textMuted, fontSize: 14, fontWeight: '700', flexShrink: 1 },
+    // No shrinking: a name is never cut short ("Bef…").
+    segText: { color: theme.textMuted, fontSize: 14, fontWeight: '700' },
     segTextOn: { color: theme.text },
 
     sectionLabel: {

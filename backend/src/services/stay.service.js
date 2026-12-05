@@ -23,6 +23,7 @@ const listStays = async (groupId, userId) => {
 
 const createStay = async (userId, groupId, payload) => {
   const group = await groupService.getGroupForMember(groupId, userId);
+  groupService.assertStayGroup(group);
   assertDates(payload.checkIn, payload.checkOut);
   if (payload.placeId && (await Stay.exists({ group: groupId, placeId: payload.placeId }))) {
     throw new ApiError(409, "That place is already in the group's stays.", { code: 'PLACE_ALREADY_ADDED' });

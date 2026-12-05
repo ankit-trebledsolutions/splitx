@@ -145,6 +145,8 @@ const announce = async (reminder, actorId) => {
     type: 'reminder',
     title: 'Reminder Set',
     body: `${reminder.createdBy?.name ?? 'Someone'} set a reminder: "${reminder.title}".`,
+    // A task's reminder is about the task, and is cleared when it is done.
+    entityId: reminder.task?._id ?? reminder.task ?? null,
   });
 };
 
