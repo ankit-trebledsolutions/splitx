@@ -7,6 +7,12 @@ const groupService = require('./group.service');
 const balanceService = require('./balance.service');
 const messageService = require('./message.service');
 const notificationService = require('./notification.service');
+const spendingService = require('./spending.service');
+const budgetService = require('./budget.service');
+
+// Everyone with a share of it: their My spending moved.
+const sharersOf = (expense) =>
+  (expense.splits ?? []).filter((s) => s.amount > 0).map((s) => String(s.user?._id ?? s.user));
 
 const round2 = (n) => Math.round(n * 100) / 100;
 
@@ -96,6 +102,12 @@ const createExpense = async (userId, groupId, payload) => {
     entityId: expense._id,
   });
 
+  // Each person's share counts in their own spending, and may push them over
+  // a budget (spec 3.6).
+  const sharers = sharersOf(expense);
+  spendingService.changed(sharers);
+  await budgetService.checkMany(sharers, { categories: [expense.category], date: expense.date });
+
   return expense;
 };
 
@@ -107,7 +119,9 @@ const getExpenseForMember = async (expenseId, userId) => {
     .populate('group', 'name groupType');
   if (!expense) throw ApiError.notFound('Expense not found');
   await groupService.getGroupForMember(expense.group._id, userId);
-  return expense;
+  // Screen 6: "₹600 counts in your spending as Food". Only the asker's own.
+  const { myShare, myCategory } = await spendingService.myShareOf(expense, userId);
+  return Object.assign(expense.toJSON(), { myShare, myCategory });
 };
 
 /**
@@ -307,6 +321,7 @@ const deleteExpense = async (expenseId, userId) => {
   await notificationService.clearForExpense(expense._id);
   await expense.deleteOne();
   await balanceService.reconcile(expense.group);
+  spendingService.changed(sharersOf(expense));
 };
 
 module.exports = {

@@ -27,8 +27,15 @@ const reminderSchema = new mongoose.Schema(
     // set it like any other alarm.
     earlyMinutes: { type: Number, min: 1, max: 10080, default: null },
     earlyOf: { type: mongoose.Schema.Types.ObjectId, ref: 'Reminder', default: null, index: true },
+    // How it comes back: 'daily', 'weekly', 'monthly', or null for once.
+    // `repeatWeekly` is the older switch, kept in step (true exactly when this
+    // is 'weekly') for app versions that only know that one. A reminder from
+    // before `repeat` has only `repeatWeekly` (see reminder.service repeatKind).
+    repeat: { type: String, enum: ['daily', 'weekly', 'monthly', null], default: undefined },
     // "Repeat weekly until trip ends" toggle on the New Reminder sheet.
     repeatWeekly: { type: Boolean, default: false },
+    // Where the person who set it is, for moving a monthly one on a month.
+    tz: { type: String, default: null },
     // Off for everybody. A member silencing it for themselves is `mutedBy`.
     enabled: { type: Boolean, default: true },
     // Ionicons name, so the list can show the flight/train/hotel glyphs.

@@ -47,6 +47,11 @@ import CallScreen from '../screens/CallScreen';
 import FaqScreen from '../screens/FaqScreen';
 import PrivacyPolicyScreen from '../screens/PrivacyPolicyScreen';
 import ReminderAlertScreen from '../screens/ReminderAlertScreen';
+import AddPersonalExpenseScreen from '../screens/AddPersonalExpenseScreen';
+import PersonalExpenseScreen from '../screens/PersonalExpenseScreen';
+import SpendingCategoryScreen from '../screens/SpendingCategoryScreen';
+import TrendsScreen from '../screens/TrendsScreen';
+import BudgetsScreen from '../screens/BudgetsScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -152,6 +157,31 @@ const RootNavigator = () => {
           <Stack.Screen
             name="GroupDetail"
             component={GroupDetailScreen}
+            options={{ headerShown: false }}
+          />
+          <Stack.Screen
+            name="AddPersonalExpense"
+            component={AddPersonalExpenseScreen}
+            options={{ headerShown: false }}
+          />
+          <Stack.Screen
+            name="PersonalExpense"
+            component={PersonalExpenseScreen}
+            options={{ headerShown: false }}
+          />
+          <Stack.Screen
+            name="SpendingCategory"
+            component={SpendingCategoryScreen}
+            options={{ headerShown: false }}
+          />
+          <Stack.Screen
+            name="SpendingTrends"
+            component={TrendsScreen}
+            options={{ headerShown: false }}
+          />
+          <Stack.Screen
+            name="Budgets"
+            component={BudgetsScreen}
             options={{ headerShown: false }}
           />
           <Stack.Screen

@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, Switch, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import FormSheet, { makeSheetStyles } from './FormSheet';
 import TextField from './TextField';
 import DateTimeFields from './DateTimeFields';
 import SegmentChoice from './SegmentChoice';
 import { radius, spacing, useStyles, useTheme } from '../theme';
-import { alarmsSupported, nextRingAt } from '../utils/reminderAlarms';
+import { alarmsSupported, nextRingAt, repeatOf } from '../utils/reminderAlarms';
 
 
 // The next whole minute by default (2:09 pm -> 2:10 pm), so a reminder for
@@ -30,6 +30,12 @@ const onTheMinute = (value) => {
   return date;
 };
 
+const REPEATS = [
+  { key: 'daily', label: 'Daily' },
+  { key: 'weekly', label: 'Weekly' },
+  { key: 'monthly', label: 'Monthly' },
+];
+
 /**
  * The reminder sheet, per the add-reminder design. It creates a reminder and
  * edits one:
@@ -39,6 +45,8 @@ const onTheMinute = (value) => {
  *   personal        it belongs to no group, so there is nobody else to remind
  *   canChangeScope  only the person who made a reminder decides who it is for
  *   onDelete        shows "Delete reminder"
+ *   onSwitch        shows "Turn off for me" (or "Turn back on" when `switchedOn`
+ *                   is false): the on/off switch of a list that has no switches
  *
  * The date and time chips step by a day or half an hour with their chevrons;
  * tapping the middle of one drops a calendar, or the time wheels, down under
@@ -56,6 +64,8 @@ const ReminderSheet = ({
   onClose,
   onSubmit,
   onDelete,
+  onSwitch,
+  switchedOn = true,
 }) => {
   const theme = useTheme();
   const sheetStyles = useStyles(makeSheetStyles);
@@ -66,7 +76,8 @@ const ReminderSheet = ({
   const [remindAt, setRemindAt] = useState(defaultRemindAt);
   const [startedAt, setStartedAt] = useState(0);
   const [scope, setScope] = useState('group');
-  const [repeatWeekly, setRepeatWeekly] = useState(false);
+  // null | 'daily' | 'weekly' | 'monthly'
+  const [repeat, setRepeat] = useState(null);
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
   const [timeError, setTimeError] = useState('');
@@ -75,14 +86,14 @@ const ReminderSheet = ({
   useEffect(() => {
     if (!visible) return;
     const from = reminder ?? seed ?? {};
-    // A weekly reminder is edited at its next turn, not at a date already gone.
+    // A repeating reminder is edited at its next turn, not at a date already gone.
     const at = reminder ? nextRingAt(reminder) ?? reminder.remindAt : from.remindAt;
     const start = at ? onTheMinute(at) : defaultRemindAt();
     setTitle(from.title ?? '');
     setRemindAt(start);
     setStartedAt(start.getTime());
     setScope(from.scope ?? 'group');
-    setRepeatWeekly(from.repeatWeekly ?? false);
+    setRepeat(repeatOf(from));
     setNotes(from.subtitle ?? '');
     setError('');
     setTimeError('');
@@ -131,7 +142,9 @@ const ReminderSheet = ({
         subtitle: notes.trim() || (editing ? '' : undefined),
         ...(timeChanged ? { remindAt: ringAt.toISOString() } : {}),
         ...(personal || !canChangeScope ? {} : { scope }),
-        repeatWeekly,
+        repeat,
+        // What a server from before daily and monthly understands.
+        repeatWeekly: repeat === 'weekly',
       });
     } finally {
       setSaving(false);
@@ -198,20 +211,32 @@ const ReminderSheet = ({
         </>
       )}
 
+      {/* Tapping the one picked again makes it ring once. */}
       <View style={styles.repeatRow}>
         <View style={styles.repeatBody}>
-          <Text style={styles.repeatTitle}>Repeat Reminder</Text>
+          <Text style={styles.repeatTitle}>{'\u{1F501}  Repeat'}</Text>
           <Text style={styles.repeatMeta}>
-            {personal ? 'Repeat every week' : 'Repeat weekly until trip ends'}
+            {repeat ? (personal ? 'Until you turn it off' : 'In a trip, until the trip ends') : 'Rings once'}
           </Text>
         </View>
-        <Switch
-          value={repeatWeekly}
-          onValueChange={setRepeatWeekly}
-          trackColor={{ false: theme.overlayStrong, true: theme.accentFill }}
-          thumbColor="#FFFFFF"
-          ios_backgroundColor="rgba(255,255,255,0.14)"
-        />
+        <View style={styles.repeatPills}>
+          {REPEATS.map((option) => {
+            const on = repeat === option.key;
+            return (
+              <TouchableOpacity
+                key={option.key}
+                style={[styles.repeatPill, on && styles.repeatPillOn]}
+                activeOpacity={0.8}
+                onPress={() => setRepeat(on ? null : option.key)}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: on }}
+                accessibilityLabel={`Repeat ${option.label.toLowerCase()}`}
+              >
+                <Text style={[styles.repeatPillText, on && styles.repeatPillTextOn]}>{option.label}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
       </View>
 
       <Text style={sheetStyles.label}>Notes (Optional)</Text>
@@ -225,6 +250,13 @@ const ReminderSheet = ({
         maxLength={200}
         inputStyle={styles.notesInput}
       />
+
+      {onSwitch ? (
+        <TouchableOpacity style={styles.switchButton} onPress={onSwitch} activeOpacity={0.8} accessibilityRole="button">
+          <Ionicons name={switchedOn ? 'notifications-off-outline' : 'notifications-outline'} size={15} color={theme.text} />
+          <Text style={styles.switchText}>{switchedOn ? 'Turn off for me' : 'Turn back on'}</Text>
+        </TouchableOpacity>
+      ) : null}
 
       {onDelete ? (
         <TouchableOpacity style={styles.delete} onPress={onDelete} activeOpacity={0.8}>
@@ -251,6 +283,19 @@ const makeStyles = (theme) => StyleSheet.create({
   repeatBody: { flex: 1 },
   repeatTitle: { color: theme.text, fontSize: 14, fontWeight: '700' },
   repeatMeta: { color: theme.textMuted, fontSize: 11, marginTop: 1 },
+  repeatPills: { flexDirection: 'row', gap: 6 },
+  repeatPill: {
+    height: 34,
+    borderRadius: 17,
+    paddingHorizontal: 11,
+    borderWidth: 1.5,
+    borderColor: theme.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  repeatPillOn: { borderColor: theme.accentGreen, backgroundColor: theme.isDark ? 'rgba(23,230,149,0.12)' : 'rgba(5,150,105,0.10)' },
+  repeatPillText: { color: theme.text, fontSize: 13, fontWeight: '700' },
+  repeatPillTextOn: { color: theme.accentGreen },
 
   notesInput: { minHeight: 96, paddingTop: spacing.md - 2 },
 
@@ -267,6 +312,18 @@ const makeStyles = (theme) => StyleSheet.create({
     marginBottom: spacing.sm,
   },
   deleteText: { color: theme.coral, fontSize: 14, fontWeight: '700' },
+  switchButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderColor: theme.border,
+    borderRadius: radius.md,
+    paddingVertical: spacing.md - 4,
+    marginBottom: spacing.sm,
+  },
+  switchText: { color: theme.text, fontSize: 14, fontWeight: '700' },
 });
 
 export default ReminderSheet;

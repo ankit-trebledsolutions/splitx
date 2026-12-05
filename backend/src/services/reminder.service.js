@@ -8,6 +8,8 @@ const notificationService = require('./notification.service');
 const reminderSync = require('./reminderSync.service');
 const realtime = require('../realtime/socket');
 
+const { addPeriod } = require('../utils/spendingRules');
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Room for the request to travel and for a phone clock that runs a little fast.
 const PAST_GRACE_MS = 60 * 1000;
@@ -23,6 +25,43 @@ const sameId = (a, b) => String(a) === String(b);
 const has = (list, userId) => (list ?? []).some((id) => sameId(id, userId));
 const idOf = (value) => String(value?._id ?? value);
 const creatorId = (reminder) => idOf(reminder.createdBy);
+
+/**
+ * How a reminder comes back: 'daily', 'weekly', 'monthly' or null. One saved
+ * before `repeat` existed has only the weekly switch.
+ */
+const repeatKind = (reminder) => {
+  if (reminder.repeat !== undefined && reminder.repeat !== null) return reminder.repeat;
+  return reminder.repeatWeekly ? 'weekly' : null;
+};
+
+/**
+ * What a request asks the repeat to be, or undefined when it leaves it alone.
+ * `repeat` is the full choice. An app that only knows `repeatWeekly` turning
+ * it off stops a weekly one, and leaves a daily or monthly one as it is (it
+ * shows those as "not weekly" and sends that back).
+ */
+const wantedRepeat = (payload, current = null) => {
+  if (payload.repeat !== undefined) return payload.repeat;
+  if (payload.repeatWeekly === undefined) return undefined;
+  if (payload.repeatWeekly) return 'weekly';
+  return current === 'weekly' ? null : current;
+};
+
+// Both fields, set together.
+const setRepeat = (reminder, kind) => {
+  reminder.repeat = kind ?? null;
+  reminder.repeatWeekly = kind === 'weekly';
+};
+
+// The same time one turn later.
+const oneTurnOn = (reminder, at) => {
+  const kind = repeatKind(reminder);
+  if (kind === 'daily') return new Date(at.getTime() + DAY_MS);
+  if (kind === 'weekly') return new Date(at.getTime() + 7 * DAY_MS);
+  if (kind === 'monthly') return addPeriod(at, 'monthly', reminder.tz);
+  return null;
+};
 
 /**
  * When a weekly reminder stops repeating: the end of the trip's last day. Null
@@ -79,8 +118,9 @@ const alarmOf = (reminder) => ({
   group: reminder.group ? idOf(reminder.group) : null,
   groupName: reminder.group?.name ?? null,
   task: reminder.task ? String(reminder.task) : null,
-  repeatWeekly: reminder.repeatWeekly,
-  repeatUntil: reminder.repeatWeekly ? repeatUntilFor(reminder.group) : null,
+  repeat: repeatKind(reminder),
+  repeatWeekly: repeatKind(reminder) === 'weekly',
+  repeatUntil: repeatKind(reminder) ? repeatUntilFor(reminder.group) : null,
 });
 
 /**
@@ -101,7 +141,9 @@ const present = (reminder, userId) => {
     muted: has(mutedBy, userId),
     // A shared reminder for the assignees is seen by all, heard by them.
     rings: ringsFor(reminder, userId) && audienceOf(reminder).includes(String(userId)),
-    repeatUntil: rest.repeatWeekly ? repeatUntilFor(group) : null,
+    repeat: repeatKind(reminder),
+    repeatWeekly: repeatKind(reminder) === 'weekly',
+    repeatUntil: repeatKind(reminder) ? repeatUntilFor(group) : null,
   };
 };
 
@@ -170,9 +212,15 @@ const listMine = async (userId) => {
   const reminders = await Reminder.find({
     $and: [
       await visibleTo(userId),
-      // A weekly one keeps its first date until the sweep moves it on, so it
+      // A repeating one keeps its date until the sweep moves it on, so it
       // stays listed however old that date is.
-      { $or: [{ remindAt: { $gte: since } }, { repeatWeekly: true }] },
+      {
+        $or: [
+          { remindAt: { $gte: since } },
+          { repeatWeekly: true },
+          { repeat: { $in: ['daily', 'weekly', 'monthly'] } },
+        ],
+      },
     ],
   })
     .populate(WITH)
@@ -197,12 +245,13 @@ const earlyLabel = (minutes) => {
  */
 const earlyTimeFor = (reminder, now = new Date()) => {
   if (!reminder.earlyMinutes) return null;
-  let at = reminder.remindAt.getTime() - reminder.earlyMinutes * 60 * 1000;
-  if (at <= now.getTime()) {
-    if (!reminder.repeatWeekly) return null;
-    while (at <= now.getTime()) at += 7 * DAY_MS;
+  const early = reminder.earlyMinutes * 60 * 1000;
+  let main = reminder.remindAt;
+  if (main.getTime() - early <= now.getTime()) {
+    if (!repeatKind(reminder)) return null;
+    for (let i = 0; i < 400 && main.getTime() - early <= now.getTime(); i += 1) main = oneTurnOn(reminder, main);
   }
-  return new Date(at);
+  return new Date(main.getTime() - early);
 };
 
 /**
@@ -233,7 +282,9 @@ const syncEarly = async (parent) => {
     scope: parent.scope,
     audience: parent.audience,
     assignees: parent.assignees,
-    repeatWeekly: parent.repeatWeekly,
+    repeat: repeatKind(parent),
+    repeatWeekly: repeatKind(parent) === 'weekly',
+    tz: parent.tz,
     icon: parent.icon,
     task: parent.task,
     enabled: parent.enabled,
@@ -264,6 +315,12 @@ const linkTask = async (reminder, alert) => {
   if (changed.modifiedCount && reminder.group) {
     const groupId = idOf(reminder.group);
     realtime.emitToGroup(groupId, 'task:changed', { groupId, taskId: String(reminder.task), action: 'updated' });
+  } else if (changed.modifiedCount) {
+    realtime.emitToUser(creatorId(reminder), 'task:changed', {
+      groupId: null,
+      taskId: String(reminder.task),
+      action: 'updated',
+    });
   }
 };
 
@@ -279,14 +336,21 @@ const wantedAudience = ({ audience, scope }) => {
 };
 
 // groupId null makes a personal reminder: no group, no chat card, only for its owner.
-const createReminder = async (userId, groupId, payload) => {
+const createReminder = async (userId, groupId, payload, { tz } = {}) => {
   if (groupId) await groupService.getGroupForMember(groupId, userId);
   assertFuture(payload.remindAt);
-  const task =
-    groupId && payload.task
-      ? await Task.findOne({ _id: payload.task, group: groupId }).select('assignees').lean()
-      : null;
-  if (groupId && payload.task && !task) throw ApiError.badRequest('That task is not in this group');
+  // A personal reminder can be on one of the person's own tasks (spec 3.8).
+  const task = payload.task
+    ? await Task.findOne(
+        groupId ? { _id: payload.task, group: groupId } : { _id: payload.task, group: null, owner: userId }
+      )
+        .select('assignees')
+        .lean()
+    : null;
+  if (payload.task && !task) {
+    throw ApiError.badRequest(groupId ? 'That task is not in this group' : 'That task is not one of yours');
+  }
+  const repeat = wantedRepeat(payload) ?? null;
 
   const who = (groupId && wantedAudience(payload)) || { scope: groupId ? 'group' : 'me', audience: 'everyone' };
   if (who.audience === 'assignees' && !task) {
@@ -302,7 +366,9 @@ const createReminder = async (userId, groupId, payload) => {
     audience: who.audience,
     assignees: task?.assignees ?? [],
     earlyMinutes: payload.earlyMinutes ?? null,
-    repeatWeekly: payload.repeatWeekly ?? false,
+    repeat,
+    repeatWeekly: repeat === 'weekly',
+    tz: tz ?? null,
     icon: payload.icon,
     task: task?._id ?? null,
     createdBy: userId,
@@ -323,14 +389,15 @@ const getReminderFor = async (reminderId, userId) => {
   const reminder = await Reminder.findById(reminderId).populate(WITH);
   if (!reminder) throw ApiError.notFound('Reminder not found');
   if (reminder.scope === 'me') {
-    if (!sameId(creatorId(reminder), userId)) throw ApiError.forbidden('This reminder is private');
+    // Someone else's private reminder does not exist for the asker (spec 3).
+    if (!sameId(creatorId(reminder), userId)) throw ApiError.notFound('Reminder not found');
   } else if (!has(reminder.group?.members, userId)) {
     throw ApiError.forbidden('You are not a member of this group');
   }
   return reminder;
 };
 
-const updateReminder = async (reminderId, userId, payload) => {
+const updateReminder = async (reminderId, userId, payload, { tz } = {}) => {
   const reminder = await getReminderFor(reminderId, userId);
   if (reminder.earlyOf) {
     throw new ApiError(400, 'This is the early ring of another reminder. Change that one instead.', {
@@ -339,11 +406,16 @@ const updateReminder = async (reminderId, userId, payload) => {
   }
   const before = { scope: reminder.scope, ringers: ringersOf(reminder) };
 
-  // A one-off that already rang and is now made weekly has turns still to come:
-  // the sweep must pick it up again to move it on.
-  if (payload.repeatWeekly === true && !reminder.repeatWeekly) reminder.firedAt = null;
+  // A one-off that already rang and is now made to repeat has turns still to
+  // come: the sweep must pick it up again to move it on.
+  const repeat = wantedRepeat(payload, repeatKind(reminder));
+  if (repeat !== undefined) {
+    if (repeat && !repeatKind(reminder)) reminder.firedAt = null;
+    setRepeat(reminder, repeat);
+  }
+  if (tz) reminder.tz = tz;
 
-  for (const field of ['title', 'subtitle', 'repeatWeekly', 'icon', 'enabled', 'earlyMinutes']) {
+  for (const field of ['title', 'subtitle', 'icon', 'enabled', 'earlyMinutes']) {
     if (payload[field] !== undefined) reminder[field] = payload[field];
   }
 
@@ -400,6 +472,36 @@ const updateReminder = async (reminderId, userId, payload) => {
   broadcast(reminder, { toGroup: scopeChanged || reminder.scope === 'group' });
 
   return present(reminder, userId);
+};
+
+/**
+ * A repeating task came back (task.service nextOfRepeating): its reminder
+ * comes along for the new task, at `remindAt`. Set quietly: the chat already
+ * knows about this reminder, and nobody needs telling twice.
+ */
+const copyForTask = async (reminder, task, remindAt) => {
+  const copy = await Reminder.create({
+    group: reminder.group ? idOf(reminder.group) : null,
+    title: reminder.title,
+    subtitle: reminder.subtitle,
+    remindAt,
+    scope: reminder.scope,
+    audience: reminder.audience,
+    assignees: (task.assignees ?? []).map((user) => user?._id ?? user),
+    earlyMinutes: reminder.earlyMinutes ?? null,
+    repeat: null,
+    repeatWeekly: false,
+    tz: reminder.tz ?? null,
+    icon: reminder.icon,
+    task: task._id,
+    createdBy: creatorId(reminder),
+  });
+  await copy.populate(WITH);
+  reminderSync.upsert(ringersOf(copy), alarmOf(copy));
+  await syncEarly(copy);
+  await linkTask(copy, { kind: 'reminder', reminderId: copy._id });
+  broadcast(copy);
+  return copy;
 };
 
 const removeEverywhere = async (reminder) => {
@@ -511,11 +613,15 @@ module.exports = {
   deleteReminder,
   removeForTask,
   disableForTask,
+  copyForTask,
   syncForTask,
   forgetMember,
   markArmed,
   // For the sweep and the tests.
   WITH,
+  repeatKind,
+  wantedRepeat,
+  oneTurnOn,
   audienceKind,
   audienceOf,
   wantedAudience,

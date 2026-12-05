@@ -17,6 +17,7 @@ const {
   claimProblem,
   dayBounds,
 } = require('../utils/taskRules');
+const { nextTurn } = require('../utils/spendingRules');
 
 const USER_FIELDS = 'name email';
 const POPULATE = [
@@ -50,13 +51,18 @@ const claimError = (code) => new ApiError(...CLAIM_ERRORS[code], { code: `CLAIM_
  * The task itself rides along, except when it is gone.
  */
 const publish = (task, action) => {
-  const groupId = String(task.group?._id ?? task.group);
-  realtime.emitToGroup(groupId, 'task:changed', {
-    groupId,
+  const payload = {
     taskId: String(task._id),
     action,
     ...(action === 'deleted' ? {} : { task: task.toJSON() }),
-  });
+  };
+  // A personal task is only ever told to its owner's own phones.
+  if (!task.group) {
+    realtime.emitToUser(String(task.owner?._id ?? task.owner), 'task:changed', { groupId: null, ...payload });
+    return;
+  }
+  const groupId = String(task.group?._id ?? task.group);
+  realtime.emitToGroup(groupId, 'task:changed', { groupId, ...payload });
 };
 
 // Assignees are shown to the whole group with their name and email, so each
@@ -109,25 +115,89 @@ const myDay = async (userId, tz) => {
   const groups = await Group.find({ members: userId }).select('name groupType').lean();
   const byId = new Map(groups.map((group) => [String(group._id), group]));
 
-  const tasks = await Task.find({
-    group: { $in: groups.map((group) => group._id) },
-    dueAt: { $ne: null, $lt: day.end },
-    $and: [
-      { $or: [{ dueAt: { $gte: day.start } }, { status: 'open' }] },
-      { $or: [{ assignees: userId }, { assignees: { $size: 0 } }] },
-    ],
-  })
-    .populate(POPULATE)
-    .sort({ dueAt: 1, createdAt: 1 })
-    .limit(MY_DAY_LIMIT);
+  const dueToday = { dueAt: { $ne: null, $lt: day.end } };
+  const todayOrOverdue = { $or: [{ dueAt: { $gte: day.start } }, { status: 'open' }] };
+  const [groupTasks, ownTasks] = await Promise.all([
+    Task.find({
+      group: { $in: groups.map((group) => group._id) },
+      ...dueToday,
+      $and: [todayOrOverdue, { $or: [{ assignees: userId }, { assignees: { $size: 0 } }] }],
+    })
+      .populate(POPULATE)
+      .sort({ dueAt: 1, createdAt: 1 })
+      .limit(MY_DAY_LIMIT),
+    // Their own tasks sit next to the group ones, with no group (spec 3.7).
+    Task.find({ owner: userId, group: null, ...dueToday, $and: [todayOrOverdue] })
+      .populate(POPULATE)
+      .sort({ dueAt: 1, createdAt: 1 })
+      .limit(MY_DAY_LIMIT),
+  ]);
 
-  return {
-    day,
-    tasks: tasks.map((task) => {
+  const rows = [
+    ...groupTasks.map((task) => {
       const group = byId.get(String(task.group));
       return { ...task.toJSON(), group: { _id: group._id, name: group.name, groupType: group.groupType ?? 'trip' } };
     }),
-  };
+    ...ownTasks.map((task) => ({ ...task.toJSON(), group: null })),
+  ];
+  rows.sort(
+    (a, b) => new Date(a.dueAt) - new Date(b.dueAt) || new Date(a.createdAt) - new Date(b.createdAt)
+  );
+  return { day, tasks: rows.slice(0, MY_DAY_LIMIT) };
+};
+
+/**
+ * GET /tasks/mine: someone's personal tasks. `status` picks open or done;
+ * `from`/`to` bound the due date (open) or when it was done (done), which is
+ * how the Today, Upcoming and Done tabs ask. `undated` also brings the open
+ * ones with no due date. Open soonest first, done latest first.
+ */
+const listMine = async (userId, { status, from, to, undated = false, offset = 0, limit = 100 } = {}) => {
+  const filter = { owner: userId, group: null };
+  if (status) filter.status = status;
+  const field = status === 'done' ? 'completedAt' : 'dueAt';
+  if (from || to) {
+    const range = { ...(from ? { $gte: from } : {}), ...(to ? { $lt: to } : {}) };
+    if (undated && field === 'dueAt') filter.$or = [{ dueAt: range }, { dueAt: null }];
+    else filter[field] = range;
+  }
+  const sort = status === 'done' ? { completedAt: -1, _id: -1 } : { dueAt: 1, createdAt: 1, _id: 1 };
+  const found = await Task.find(filter).populate(POPULATE).sort(sort).skip(offset).limit(limit + 1);
+  // Mongo sorts a missing due date first; an undated task belongs at the end.
+  const page = found.slice(0, limit);
+  if (status !== 'done') page.sort((a, b) => (a.dueAt ? 0 : 1) - (b.dueAt ? 0 : 1));
+  return { tasks: page.map((task) => ({ ...task.toJSON(), group: null })), hasMore: found.length > limit };
+};
+
+/**
+ * POST /tasks: a personal task. The same fields as a group task (so the same
+ * sheet makes both), minus everything about other people: assignees,
+ * claiming, the board, who a reminder rings for.
+ */
+const createPersonalTask = async (userId, payload) => {
+  const task = await Task.create({
+    group: null,
+    owner: userId,
+    title: payload.title,
+    notes: payload.notes,
+    priority: payload.priority,
+    assignees: [],
+    dueAt: payload.dueAt ?? null,
+    list: payload.list ?? DEFAULT_LIST,
+    quantity: payload.quantity,
+    section: payload.section,
+    stage: null,
+    amount: payload.amount ?? null,
+    alert: payload.alert ?? null,
+    repeat: payload.repeat ?? null,
+    subtasks: payload.subtasks ?? [],
+    links: payload.links ?? [],
+    createdBy: userId,
+  });
+  await task.populate(POPULATE);
+  publish(task, 'created');
+  // Private: no chat card, no notification, nobody else is told.
+  return task;
 };
 
 const createTask = async (userId, groupId, payload) => {
@@ -154,6 +224,7 @@ const createTask = async (userId, groupId, payload) => {
     stage,
     amount: payload.amount ?? null,
     alert: payload.alert ?? null,
+    repeat: payload.repeat ?? null,
     ...(done ? { status: 'done', completedAt: new Date(), completedBy: userId } : {}),
     subtasks: payload.subtasks ?? [],
     links: payload.links ?? [],
@@ -193,8 +264,63 @@ const createTask = async (userId, groupId, payload) => {
 const getTaskForMember = async (taskId, userId) => {
   const task = await Task.findById(taskId).populate(POPULATE);
   if (!task) throw ApiError.notFound('Task not found');
+  // A personal task does not exist for anyone but its owner: 404, not 403.
+  if (!task.group) {
+    if (String(task.owner) !== String(userId)) throw ApiError.notFound('Task not found');
+    return task;
+  }
   await groupService.getGroupForMember(task.group, userId);
   return task;
+};
+
+/**
+ * A repeating task was just done: the next one, the same task with its due
+ * date moved on a day, a week or a month (at least once, and past now, so a
+ * daily task ticked days late comes back tomorrow). Its reminder comes along,
+ * as far ahead of the new due date as it was of the old one. Made once per
+ * done task: ticking it, unticking and ticking again does not make a second.
+ */
+const nextOfRepeating = async (task, tz) => {
+  if (!task.repeat) return null;
+  if (task.repeatNext && (await Task.exists({ _id: task.repeatNext }))) return null;
+
+  const now = new Date();
+  const dueAt = nextTurn(task.dueAt ?? now, task.repeat, tz, now);
+  const next = await Task.create({
+    group: task.group?._id ?? task.group ?? null,
+    owner: task.owner ?? null,
+    title: task.title,
+    notes: task.notes,
+    priority: task.priority,
+    assignees: idsOf(task.assignees ?? []),
+    dueAt,
+    list: task.list,
+    quantity: task.quantity,
+    section: task.section,
+    stage: task.stage == null ? null : 'todo',
+    amount: task.amount,
+    alert: task.alert?.kind === 'timer' ? { kind: 'timer', minutes: task.alert.minutes } : null,
+    repeat: task.repeat,
+    repeatOf: task.repeatOf ?? task._id,
+    subtasks: (task.subtasks ?? []).map((sub) => ({ title: sub.title, done: false })),
+    links: (task.links ?? []).map((link) => ({ title: link.title, url: link.url })),
+    createdBy: task.createdBy?._id ?? task.createdBy,
+  });
+  await Task.updateOne({ _id: task._id }, { $set: { repeatNext: next._id } }, { timestamps: false });
+
+  if (task.alert?.kind === 'reminder' && task.alert.reminderId) {
+    const reminder = await Reminder.findById(task.alert.reminderId);
+    if (reminder) {
+      const before = task.dueAt ? task.dueAt.getTime() - reminder.remindAt.getTime() : null;
+      let remindAt = before === null ? nextTurn(reminder.remindAt, task.repeat, tz, now) : new Date(dueAt.getTime() - before);
+      if (remindAt.getTime() <= now.getTime()) remindAt = nextTurn(remindAt, task.repeat, tz, now);
+      await reminderService.copyForTask(reminder, next, remindAt);
+    }
+  }
+
+  const fresh = await Task.findById(next._id).populate(POPULATE);
+  publish(fresh, 'created');
+  return fresh;
 };
 
 /**
@@ -220,8 +346,12 @@ const setClaim = async (task, wanted, userId, group) => {
   task.claimedAt = claimedAt;
 };
 
-const updateTask = async (taskId, userId, payload) => {
+const updateTask = async (taskId, userId, payload, { tz } = {}) => {
   const task = await getTaskForMember(taskId, userId);
+  if (!task.group) {
+    // Nobody else is in a personal task: these mean nothing for one.
+    for (const field of ['assignees', 'claimedBy', 'stage']) delete payload[field];
+  }
   const wasDone = task.status === 'done';
   const assigneesBefore = idsOf(task.assignees);
   const group =
@@ -250,6 +380,7 @@ const updateTask = async (taskId, userId, payload) => {
     'section',
     'amount',
     'alert',
+    'repeat',
   ];
   for (const field of fields) {
     if (payload[field] !== undefined) task[field] = payload[field];
@@ -289,9 +420,14 @@ const updateTask = async (taskId, userId, payload) => {
   // Nothing about it is left to act on: "Task Added", its reminders.
   if (finished) await notificationService.clearForTask(task._id);
   // "The assignees" hear a reminder, so it has to follow who they are.
-  if (!sameIds(assigneesBefore, task.assignees)) await reminderService.syncForTask(task);
+  if (task.group && !sameIds(assigneesBefore, task.assignees)) await reminderService.syncForTask(task);
 
   publish(task, 'updated');
+
+  // A repeating task comes back (spec 3.7). Returned as `next` so the app
+  // shows it straight away.
+  const next = finished ? await nextOfRepeating(task, tz) : null;
+  if (!task.group) return { task, next };
 
   // "Task completed" in the chat, naming who it was for and who did it (the
   // card's sender). Reopening takes the card back, so the chat never says a
@@ -309,7 +445,7 @@ const updateTask = async (taskId, userId, payload) => {
     await messageService.removeCards({ task: task._id, type: 'task_done' });
   }
 
-  return task;
+  return { task, next };
 };
 
 const deleteTask = async (taskId, userId) => {
@@ -318,10 +454,22 @@ const deleteTask = async (taskId, userId) => {
     throw ApiError.forbidden('Only the task creator can delete it');
   }
   await reminderService.removeForTask(task._id);
-  await messageService.deleteForEntity('task', task._id);
-  await notificationService.clearForTask(task._id);
+  if (task.group) {
+    await messageService.deleteForEntity('task', task._id);
+    await notificationService.clearForTask(task._id);
+  }
   await task.deleteOne();
   publish(task, 'deleted');
 };
 
-module.exports = { listTasks, myDay, createTask, getTaskForMember, updateTask, deleteTask };
+module.exports = {
+  listTasks,
+  myDay,
+  listMine,
+  createTask,
+  createPersonalTask,
+  getTaskForMember,
+  updateTask,
+  deleteTask,
+  nextOfRepeating,
+};

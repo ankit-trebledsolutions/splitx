@@ -10,7 +10,8 @@ const { inviteLimiter } = require('../middleware/guessLimiter');
 const { TIME_12H } = require('../utils/itineraryTime');
 const { INVITE_CODE_PATTERN } = require('../utils/inviteCode');
 const Group = require('../models/Group');
-const { listKey, listFields, timerAlert, subtasks } = require('./taskFields');
+const { listKey, listFields, timerAlert, subtasks, repeatField } = require('./taskFields');
+const { CATEGORY_KEY } = require('../utils/spendingRules');
 const groupController = require('../controllers/group.controller');
 const inviteController = require('../controllers/invite.controller');
 const expenseController = require('../controllers/expense.controller');
@@ -151,21 +152,8 @@ const createExpenseSchema = {
     splitType: z.enum(['equal', 'exact']).default('equal'),
     participants: z.array(objectId).optional(),
     splits: z.array(z.object({ user: objectId, amount: moneyAmount.nonnegative() })).optional(),
-    category: z
-      .enum([
-        'general',
-        'food',
-        'stay',
-        'travel',
-        'fun',
-        'shopping',
-        'transport',
-        'housing',
-        'entertainment',
-        'utilities',
-        'other',
-      ])
-      .optional(),
+    // Any category key, so a new one needs no server release (spec 3.2).
+    category: z.string().trim().toLowerCase().regex(CATEGORY_KEY, 'Pick a category').optional(),
     date: z.coerce.date().optional(),
   }),
 };
@@ -193,6 +181,7 @@ const createTaskSchema = {
     // A reminder cannot be named yet: it is made after the task, and making
     // it fills `alert` in.
     alert: timerAlert.nullable().optional(),
+    repeat: repeatField.optional(),
     // The starter items of a new group: added without a chat card or a
     // notification for each one.
     quiet: z.boolean().optional(),
@@ -230,9 +219,12 @@ const createReminderSchema = {
     // "Also ring 1 hour before": minutes ahead of `remindAt`, up to a week.
     earlyMinutes: z.number().int().min(1).max(10080).nullable().optional(),
     repeatWeekly: z.boolean().optional(),
+    // Daily, weekly or monthly; wins over repeatWeekly when both are sent.
+    repeat: z.enum(['daily', 'weekly', 'monthly']).nullable().optional(),
     icon: z.string().max(40).optional(),
     task: objectId.optional(),
   }),
+  query: z.object({ tz: z.string().max(64).optional() }),
 };
 
 const createItineraryDaySchema = {

@@ -13,11 +13,13 @@ import { Ionicons } from '@expo/vector-icons';
 import StatTile from '../../components/StatTile';
 import { radius, spacing, useStyles, useTheme } from '../../theme';
 import { formatDateTime, formatTime, isToday } from '../../utils/format';
-import { nextRingAt } from '../../utils/reminderAlarms';
+import { nextRingAt, repeatOf } from '../../utils/reminderAlarms';
 
 
 // On for me: not switched off for everybody, and not by me for myself.
 const isOn = (reminder) => reminder.enabled && !reminder.muted;
+
+const REPEAT_LABEL = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly' };
 
 /**
  * A list of reminders: a group's Reminders tab, and the "Reminders" screen
@@ -107,10 +109,10 @@ const RemindersTab = ({
             <Text style={styles.metaText}>
               {isToday(at) ? `Today · ${formatTime(at)}` : formatDateTime(at)}
             </Text>
-            {item.repeatWeekly ? (
+            {repeatOf(item) ? (
               <View style={styles.chip}>
                 <Ionicons name="repeat-outline" size={9} color={theme.textMuted} />
-                <Text style={styles.chipText}>Weekly</Text>
+                <Text style={styles.chipText}>{REPEAT_LABEL[repeatOf(item)]}</Text>
               </View>
             ) : null}
           </View>

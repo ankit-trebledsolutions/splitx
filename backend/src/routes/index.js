@@ -19,6 +19,7 @@ const appRoutes = require('./app.routes');
 const regionRoutes = require('./region.routes');
 const adminRoutes = require('./admin.routes');
 const inviteRoutes = require('./invite.routes');
+const spendingRoutes = require('./spending.routes');
 const { appVersionGate } = require('../middleware/appVersion');
 
 const router = Router();
@@ -37,6 +38,9 @@ router.use('/groups', groupRoutes);
 router.use('/users', inviteRoutes.users);
 router.use('/invites', inviteRoutes.invites);
 router.use('/expenses', expenseRoutes);
+// My spending and budgets: the asker's own, across personal and group expenses.
+router.use('/spending', spendingRoutes.spending);
+router.use('/budgets', spendingRoutes.budgets);
 router.use('/tasks', taskRoutes);
 router.use('/reminders', reminderRoutes);
 router.use('/itinerary-days', itineraryRoutes);

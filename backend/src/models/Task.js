@@ -3,12 +3,15 @@ const { DEFAULT_LIST, STAGES, timerRunning } = require('../utils/taskRules');
 
 const taskSchema = new mongoose.Schema(
   {
+    // Null for a personal ("Just me") task, which belongs to `owner` alone:
+    // no group, no assignees, nobody else ever sees it (spec 3.7).
     group: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Group',
-      required: true,
+      default: null,
       index: true,
     },
+    owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     title: { type: String, required: true, trim: true, maxlength: 200 },
     notes: { type: String, trim: true, maxlength: 500, default: '' },
     priority: { type: String, enum: ['high', 'med', 'low'], default: 'med' },
@@ -61,6 +64,14 @@ const taskSchema = new mongoose.Schema(
       ),
       default: null,
     },
+    // Comes back when done: the next one is made with its due date moved on
+    // a day, a week or a month (task.service nextOfRepeating).
+    repeat: { type: String, enum: ['daily', 'weekly', 'monthly', null], default: null },
+    // On a task made by a repeat: the first task of the series.
+    repeatOf: { type: mongoose.Schema.Types.ObjectId, ref: 'Task', default: null },
+    // On a done repeating task: the one made after it, so ticking it again
+    // after unticking does not make a second.
+    repeatNext: { type: mongoose.Schema.Types.ObjectId, ref: 'Task', default: null },
     subtasks: [
       {
         title: { type: String, required: true, trim: true, maxlength: 200 },
@@ -88,6 +99,14 @@ const taskSchema = new mongoose.Schema(
 
 // My Day: what is due in someone's groups, oldest first.
 taskSchema.index({ group: 1, dueAt: 1 });
+// My Day and "my tasks": someone's personal tasks by due date.
+taskSchema.index({ owner: 1, dueAt: 1 });
+
+// A task is either a group's or someone's own, never neither.
+taskSchema.pre('validate', function groupOrOwner(next) {
+  if (!this.group && !this.owner) this.invalidate('group', 'A task belongs to a group or to its owner');
+  next();
+});
 
 // A timer whose phone never said "stopped" is not shown for ever.
 taskSchema.set('toJSON', {

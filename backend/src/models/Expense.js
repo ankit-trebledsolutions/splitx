@@ -32,23 +32,9 @@ const expenseSchema = new mongoose.Schema(
         message: 'Split amounts must add up to the expense amount',
       },
     },
-    category: {
-      type: String,
-      enum: [
-        'general',
-        'food',
-        'stay',
-        'travel',
-        'fun',
-        'shopping',
-        'transport',
-        'housing',
-        'entertainment',
-        'utilities',
-        'other',
-      ],
-      default: 'general',
-    },
+    // A free key (see utils/spendingRules CATEGORIES), so a new category needs
+    // no server release. Apps from before this sent only the older keys.
+    category: { type: String, trim: true, lowercase: true, maxlength: 30, default: 'general' },
     date: { type: Date, default: Date.now },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   },
@@ -57,5 +43,7 @@ const expenseSchema = new mongoose.Schema(
 
 // A group's list, newest first, read a page at a time.
 expenseSchema.index({ group: 1, date: -1, createdAt: -1, _id: -1 });
+// My spending: someone's shares of group expenses in a month.
+expenseSchema.index({ 'splits.user': 1, date: -1 });
 
 module.exports = mongoose.model('Expense', expenseSchema);

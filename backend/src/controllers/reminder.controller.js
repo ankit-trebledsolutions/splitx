@@ -16,7 +16,8 @@ const createReminder = asyncHandler(async (req, res) => {
   const reminder = await reminderService.createReminder(
     req.user._id,
     req.params.groupId ?? null,
-    req.body
+    req.body,
+    { tz: req.query?.tz }
   );
   res.status(201).json({ success: true, data: { reminder } });
 });
@@ -25,7 +26,8 @@ const updateReminder = asyncHandler(async (req, res) => {
   const reminder = await reminderService.updateReminder(
     req.params.reminderId,
     req.user._id,
-    req.body
+    req.body,
+    { tz: req.query?.tz }
   );
   res.json({ success: true, data: { reminder } });
 });

@@ -5,6 +5,11 @@ const Payment = require('../models/Payment');
 const balanceService = require('./balance.service');
 const { shareOf } = require('../utils/debts');
 const Task = require('../models/Task');
+const PersonalExpense = require('../models/PersonalExpense');
+const spendingService = require('./spending.service');
+const Budget = require('../models/Budget');
+const SpendingOverride = require('../models/SpendingOverride');
+const SpendingShare = require('../models/SpendingShare');
 const Photo = require('../models/Photo');
 const Face = require('../models/Face');
 const Message = require('../models/Message');
@@ -162,6 +167,9 @@ const deleteUser = async (userId) => {
   //   they took part  -> their settled share is removed and the total reduced
   //                      by it, which keeps the "splits must sum to amount"
   //                      rule true. The expense stays for the other members.
+  // The others' shares of what they paid keep counting in the others' own
+  // My spending (spec 3.3) once these expenses are gone.
+  await spendingService.archiveShares({ paidBy: userId }, { except: userId });
   await Expense.deleteMany({ paidBy: userId });
   // Their payments, likewise: nothing is outstanding, so none of them still
   // counts towards anyone's balance.
@@ -191,8 +199,16 @@ const deleteUser = async (userId) => {
   // these models points at the user with a required field, so the row cannot
   // survive without them.
   await Promise.all([
-    Task.deleteMany({ createdBy: userId }),
+    // Personal ("Just me") tasks and reminders are covered here too: their
+    // owner is their creator.
+    Task.deleteMany({ $or: [{ createdBy: userId }, { owner: userId }] }),
     Reminder.deleteMany({ createdBy: userId }),
+    // My spending: personal expenses, budgets, categories changed just for
+    // them, and shares kept from deleted groups (spec 3).
+    PersonalExpense.deleteMany({ owner: userId }),
+    Budget.deleteMany({ user: userId }),
+    SpendingOverride.deleteMany({ user: userId }),
+    SpendingShare.deleteMany({ user: userId }),
     Attraction.deleteMany({ addedBy: userId }),
     Stay.deleteMany({ bookedBy: userId }),
     ItineraryDay.deleteMany({ createdBy: userId }),

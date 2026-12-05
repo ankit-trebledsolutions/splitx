@@ -33,6 +33,9 @@ const subtasks = z
   )
   .max(20);
 
+// Repeating tasks (spec 3.7): personal and group.
+const repeatField = z.enum(['daily', 'weekly', 'monthly']).nullable();
+
 const listFields = {
   list: listKey.optional(),
   quantity: z.string().trim().max(60).optional(),
@@ -41,4 +44,4 @@ const listFields = {
   amount: z.number().min(0).max(1e9).nullable().optional(),
 };
 
-module.exports = { objectId, listKey, timerMinutes, timerAlert, reminderAlert, subtasks, listFields };
+module.exports = { objectId, listKey, timerMinutes, timerAlert, reminderAlert, subtasks, listFields, repeatField };

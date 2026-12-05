@@ -10,9 +10,17 @@ router.use(protect);
 const objectId = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid id');
 const reminderParams = { params: z.object({ reminderId: objectId }) };
 
-// A personal reminder: no group, so no scope and no task to attach it to.
+// Daily, weekly or monthly; null for once. `repeatWeekly` is what older apps send.
+const repeat = z.enum(['daily', 'weekly', 'monthly']).nullable();
+const tzQuery = z.object({ tz: z.string().max(64).optional() });
+
+// A personal reminder: no group, so no scope. It can be on one of the
+// person's own tasks (spec 3.8).
 const createPersonalSchema = {
+  query: tzQuery,
   body: z.object({
+    repeat: repeat.optional(),
+    task: objectId.optional(),
     title: z.string().min(1, 'Reminder title is required').max(200),
     subtitle: z.string().max(200).optional(),
     remindAt: z.coerce.date(),
@@ -24,7 +32,9 @@ const createPersonalSchema = {
 
 const updateReminderSchema = {
   params: z.object({ reminderId: objectId }),
+  query: tzQuery,
   body: z.object({
+    repeat: repeat.optional(),
     title: z.string().min(1).max(200).optional(),
     subtitle: z.string().max(200).optional(),
     remindAt: z.coerce.date().optional(),

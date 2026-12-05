@@ -125,6 +125,8 @@ test('what is sent to a phone is enough to set the alarm and nothing about other
     group: String(r.group._id),
     groupName: 'Tokyo Trip',
     task: 'dddddddddddddddddddddddd',
+    // Daily, weekly or monthly (Just me module); repeatWeekly stays for older apps.
+    repeat: 'weekly',
     repeatWeekly: true,
     repeatUntil: new Date(START.getTime() + 5 * DAY_MS),
   });

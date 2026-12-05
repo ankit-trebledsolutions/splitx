@@ -3,6 +3,10 @@ const Expense = require('../models/Expense');
 const Task = require('../models/Task');
 const balanceService = require('./balance.service');
 const { shareOf } = require('../utils/debts');
+const spendingService = require('./spending.service');
+const taskService = require('./task.service');
+const reminderService = require('./reminder.service');
+const { percentOf } = require('../utils/spendingRules');
 
 const RECENT_LIMIT = 5;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -97,16 +101,71 @@ const recentTasks = (groupIds) =>
     .populate('group', 'name groupType')
     .lean();
 
-const getHome = async (userId) => {
+/**
+ * The Home "My spending" card (spec 3.9): this month's total, last month's,
+ * the top five categories for the colour bar, and the budget closest to its
+ * limit for the 🎯 button.
+ */
+const spendingCard = async (userId, tz) => {
+  const summary = await spendingService.monthSummary(userId, { tz });
+  const budgeted = summary.byCategory
+    .filter((row) => row.budget)
+    .map((row) => ({ category: row.category, percent: percentOf(row.total, row.budget) }))
+    .sort((a, b) => b.percent - a.percent);
+  return {
+    month: summary.month,
+    total: summary.total,
+    previousMonthTotal: summary.previousMonthTotal,
+    byCategory: summary.byCategory.slice(0, 5).map(({ category, total }) => ({ category, total })),
+    nearestBudget: budgeted[0] ?? null,
+  };
+};
+
+// The "Today" card: how many open tasks My Day has, and the first three.
+const todayCard = async (userId, tz) => {
+  const { tasks } = await taskService.myDay(userId, tz);
+  const open = tasks.filter((task) => task.status === 'open');
+  return { count: open.length, tasks: open.slice(0, 3) };
+};
+
+// The next reminder that will ring on this person's phone.
+const nextReminderOf = async (userId) => {
+  const now = Date.now();
+  const next = (await reminderService.listMine(userId))
+    .filter((r) => !r.earlyOf && r.enabled && r.rings && new Date(r.remindAt).getTime() > now)
+    .sort((a, b) => new Date(a.remindAt) - new Date(b.remindAt))[0];
+  if (!next) return null;
+  return {
+    _id: next._id,
+    title: next.title,
+    remindAt: next.remindAt,
+    group: next.group ?? null,
+    groupName: next.groupName ?? null,
+    task: next.task ?? null,
+    repeat: next.repeat ?? null,
+  };
+};
+
+// Home must open even if one of the new cards cannot be worked out.
+const orNull = (promise, what) =>
+  promise.catch((err) => {
+    console.error(`[home] ${what} failed:`, err.message);
+    return null;
+  });
+
+const getHome = async (userId, { tz } = {}) => {
   const groups = await Group.find({ members: userId })
     .select('name groupType totalDays startDate location destination members simplifyDebts')
     .lean();
   const groupIds = groups.map((g) => g._id);
 
-  const [balance, tasks, expenses] = await Promise.all([
+  const [balance, tasks, expenses, spending, today, nextReminder] = await Promise.all([
     computeBalance(userId, groups),
     recentTasks(groupIds),
     recentExpenses(userId, groupIds),
+    orNull(spendingCard(userId, tz), 'spending'),
+    orNull(todayCard(userId, tz), 'today'),
+    orNull(nextReminderOf(userId), 'next reminder'),
   ]);
 
   return {
@@ -114,6 +173,10 @@ const getHome = async (userId) => {
     upcomingTrips: upcomingTrips(groups, Date.now()),
     tasks,
     recentExpenses: expenses,
+    groupCount: groups.length,
+    spending,
+    today,
+    nextReminder,
   };
 };
 

@@ -269,6 +269,7 @@ enum AlarmBridge {
     entry["id"] = id
     return entry
   }
+  private static let dayMs = 24.0 * 60 * 60 * 1000
   private static let weekMs = 7.0 * 24 * 60 * 60 * 1000
   private static var observer: Task<Void, Never>?
 
@@ -341,8 +342,10 @@ enum AlarmBridge {
    * A one-off rings at its date. A weekly one rings every week on that weekday
    * and time, except when its first turn is more than a week away: then only
    * the first turn is set, and the next sync (any app open or reminder push)
-   * turns it into the weekly alarm. AlarmKit has no end date, so a weekly
-   * alarm past its repeatUntil is dropped by the next sync instead.
+   * turns it into the weekly alarm. A daily one is the same on every weekday
+   * (first turn more than a day away: only that turn). AlarmKit has no end
+   * date, so a repeating alarm past its repeatUntil is dropped by the next
+   * sync instead. A monthly one comes as a one-off: the app sends each turn.
    */
   private static func schedule(for entry: [String: Any], now: Date = Date()) -> Alarm.Schedule? {
     let fireAt = Date(timeIntervalSince1970: number(entry["fireAt"]) / 1000)
@@ -353,14 +356,15 @@ enum AlarmBridge {
       return fireAt > now ? .fixed(fireAt) : nil
     }
     if repeatUntil > 0 && Date(timeIntervalSince1970: repeatUntil / 1000) < now { return nil }
-    if fireAt.timeIntervalSince(now) * 1000 > weekMs { return .fixed(fireAt) }
+    let daily = abs(repeatMs - dayMs) < 1
+    if fireAt.timeIntervalSince(now) * 1000 > (daily ? dayMs : weekMs) { return .fixed(fireAt) }
 
     let calendar = Calendar.current
     let parts = calendar.dateComponents([.weekday, .hour, .minute], from: fireAt)
     let weekdays: [Locale.Weekday] = [.sunday, .monday, .tuesday, .wednesday, .thursday, .friday, .saturday]
     let weekday = weekdays[((parts.weekday ?? 1) - 1) % 7]
     let time = Alarm.Schedule.Relative.Time(hour: parts.hour ?? 0, minute: parts.minute ?? 0)
-    return .relative(.init(time: time, repeats: .weekly([weekday])))
+    return .relative(.init(time: time, repeats: .weekly(daily ? weekdays : [weekday])))
   }
 
   // What the ringing alarm says: which group it is from, then what it is for.

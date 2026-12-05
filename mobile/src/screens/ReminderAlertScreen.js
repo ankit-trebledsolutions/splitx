@@ -4,6 +4,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { fetchMyReminders } from '../api/reminders.api';
+import { repeatOf } from '../utils/reminderAlarms';
 import { useAuth } from '../context/AuthContext';
 import { radius, spacing, useTheme } from '../theme';
 
@@ -111,7 +112,9 @@ const ReminderAlertScreen = ({ navigation, route }) => {
   const groupId = alarm.groupId ?? (reminder?.group ? String(reminder.group) : null);
   const taskId = alarm.taskId ?? (reminder?.task ? String(reminder.task) : null);
   const at = Number(alarm.fireAt) || (reminder?.remindAt ? new Date(reminder.remindAt).getTime() : 0);
-  const weekly = Boolean(reminder?.repeatWeekly ?? Number(alarm.repeatMs) > 0);
+  // ' · every day' / ' · every week' / ' · every month', from the reminder or else the alarm's interval.
+  const repeat = reminder ? repeatOf(reminder) : Number(alarm.repeatMs) >= 7 * 86400000 ? 'weekly' : Number(alarm.repeatMs) > 0 ? 'daily' : null;
+  const repeatLine = { daily: ' · every day', weekly: ' · every week', monthly: ' · every month' }[repeat] ?? '';
   const forEveryone = (reminder?.scope ?? (groupId ? 'group' : 'me')) === 'group';
   const setBy = setByName(reminder);
   const setByLabel = setBy
@@ -172,7 +175,7 @@ const ReminderAlertScreen = ({ navigation, route }) => {
         <Text style={styles.time}>{timeLabel(at)}</Text>
         <Text style={styles.day}>
           {dayLabel(at)}
-          {weekly ? ' · every week' : ''}
+          {repeatLine}
         </Text>
 
         <Text style={styles.title} numberOfLines={3}>

@@ -4,6 +4,7 @@ const env = require('./config/env');
 const realtime = require('./realtime/socket');
 const aiItineraryService = require('./services/aiItinerary.service');
 const reminderSweep = require('./services/reminderSweep.service');
+const spendingSweep = require('./services/spendingSweep.service');
 const walletSweep = require('./services/walletSweep.service');
 const faceScanWorker = require('./services/faceScan.worker');
 const integrations = require('./integrations/store');
@@ -37,6 +38,9 @@ const start = async () => {
     // Reminder-time bookkeeping and the backup push (see reminderSweep.service).
     if (env.reminderSweep) reminderSweep.start();
     console.log(`[reminders] backup sweep is ${env.reminderSweep ? 'on' : 'off'}`);
+    // Monthly repeat copies and the monthly spending summary (see
+    // spendingSweep.service). On with the reminder sweep, for the same reason.
+    if (env.reminderSweep) spendingSweep.start();
     // Wallet repair and call billing (see walletSweep.service). Always on.
     walletSweep.start();
     // Gallery photos through the face service, one at a time (see
@@ -47,6 +51,7 @@ const start = async () => {
     const shutdown = async (signal) => {
       console.log(`${signal} received, shutting down`);
       reminderSweep.stop();
+      spendingSweep.stop();
       walletSweep.stop();
       faceScanWorker.stop();
       // Before the sockets close, so requesters still get the "failed" event

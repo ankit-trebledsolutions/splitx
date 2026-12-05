@@ -3,7 +3,7 @@ import NewTaskSheet from './NewTaskSheet';
 import AppAlert from './AppAlert';
 import { fetchTask, deleteTask } from '../api/tasks.api';
 import { fetchGroup } from '../api/groups.api';
-import { fetchReminders } from '../api/reminders.api';
+import { fetchReminders, fetchMyReminders } from '../api/reminders.api';
 import { afterTaskDeleted, reminderIdOf } from '../utils/taskEffects';
 import { saveTaskEdit, startTaskTimer } from '../utils/taskEdit';
 
@@ -73,8 +73,9 @@ const TaskEditSheet = ({ task, members: given, reminders: knownReminders, onClos
     if (reminderId) {
       const known = knownReminders?.find((r) => idOf(r) === String(reminderId));
       if (known) setReminder(known);
-      else if (groupId) {
-        fetchReminders(groupId)
+      else {
+        // A personal task's reminder is in no group's list, only in mine.
+        (groupId ? fetchReminders(groupId) : fetchMyReminders())
           .then((list) => active && setReminder(list.find((r) => idOf(r) === String(reminderId)) ?? null))
           .catch(() => {});
       }
@@ -128,6 +129,7 @@ const TaskEditSheet = ({ task, members: given, reminders: knownReminders, onClos
       task={current}
       reminder={reminder}
       members={members}
+      personal={Boolean(current) && !idOf(current.group)}
       onClose={onClose}
       onSubmit={save}
       onDelete={confirmDelete}

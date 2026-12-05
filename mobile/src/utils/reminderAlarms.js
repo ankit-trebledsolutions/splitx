@@ -22,7 +22,8 @@ import { forbidIncomingCalls } from './incomingCalls';
  * alarm module existed, have no alarm clock to hand reminders to. There they are scheduled as ordinary
  * notifications instead: no ringing screen, but they still arrive on time.
  */
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const WEEK_MS = 7 * DAY_MS;
 // A file in modules/splix-alarm/android/src/main/res/raw. When groups can pick
 // their own sound, this is where the group's choice goes.
 const DEFAULT_SOUND = 'splix_alarm';
@@ -38,30 +39,68 @@ export const alarmsSupported = Boolean(SplixAlarm);
 const alarmsUsable = () =>
   Boolean(SplixAlarm) && (Platform.OS !== 'ios' || SplixAlarm.getPermissions().alarmKit);
 
+/** How a reminder repeats: 'daily' | 'weekly' | 'monthly' | null. Older ones only have repeatWeekly. */
+export const repeatOf = (reminder) => reminder?.repeat ?? (reminder?.repeatWeekly ? 'weekly' : null);
+
+// The same day of the month `months` later, at the same time; the 31st rings
+// on the last day of a shorter month.
+const addMonths = (at, months) => {
+  const start = new Date(at);
+  const day = start.getDate();
+  const next = new Date(start);
+  next.setDate(1);
+  next.setMonth(next.getMonth() + months);
+  const last = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate();
+  next.setDate(Math.min(day, last));
+  return next.getTime();
+};
+
 /**
  * When a reminder next rings, in epoch ms: its own time while that is ahead,
- * else its next weekly turn. Null once there is nothing left to ring.
+ * else its next daily, weekly or monthly turn. Null once there is nothing
+ * left to ring.
  */
 export const nextRingAt = (reminder, now = Date.now()) => {
   const at = new Date(reminder.remindAt).getTime();
   if (at > now) return at;
-  if (!reminder.repeatWeekly) return null;
-  const next = at + (Math.floor((now - at) / WEEK_MS) + 1) * WEEK_MS;
+  const repeat = repeatOf(reminder);
+  if (!repeat) return null;
+  let next;
+  if (repeat === 'monthly') {
+    const from = new Date(at);
+    const to = new Date(now);
+    let months = (to.getFullYear() - from.getFullYear()) * 12 + (to.getMonth() - from.getMonth());
+    next = addMonths(at, months);
+    while (next <= now) {
+      months += 1;
+      next = addMonths(at, months);
+    }
+  } else {
+    const step = repeat === 'daily' ? DAY_MS : WEEK_MS;
+    next = at + (Math.floor((now - at) / step) + 1) * step;
+  }
   const until = reminder.repeatUntil ? new Date(reminder.repeatUntil).getTime() : 0;
   return until && next > until ? null : next;
 };
 
 // A reminder (from the API or from a sync push) as the alarm the phone holds.
+// A daily or weekly one is handed over as an interval the alarm clock repeats
+// by itself. Months are not all the same length, so a monthly one is handed
+// over as its next turn alone, and each sync (app open, reminder push) sets
+// the turn after.
 const toAlarm = (reminder) => ({
   id: String(reminder._id),
-  fireAt: new Date(reminder.remindAt).getTime(),
+  fireAt:
+    repeatOf(reminder) === 'monthly'
+      ? (nextRingAt(reminder) ?? new Date(reminder.remindAt).getTime())
+      : new Date(reminder.remindAt).getTime(),
   title: reminder.title,
   body: reminder.subtitle || '',
   groupId: reminder.group ? String(reminder.group) : null,
   groupName: reminder.groupName ?? null,
   taskId: reminder.task ? String(reminder.task) : null,
   sound: DEFAULT_SOUND,
-  repeatMs: reminder.repeatWeekly ? WEEK_MS : 0,
+  repeatMs: { daily: DAY_MS, weekly: WEEK_MS }[repeatOf(reminder)] ?? 0,
   repeatUntil: reminder.repeatUntil ? new Date(reminder.repeatUntil).getTime() : 0,
 });
 

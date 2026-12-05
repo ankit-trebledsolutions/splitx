@@ -1,7 +1,8 @@
 const Reminder = require('../models/Reminder');
 const Notification = require('../models/Notification');
 const pushService = require('./push.service');
-const { WITH, audienceOf, ringersOf, repeatUntilFor } = require('./reminder.service');
+const reminderSync = require('./reminderSync.service');
+const { WITH, audienceOf, ringersOf, alarmOf, repeatUntilFor, repeatKind, oneTurnOn } = require('./reminder.service');
 
 /**
  * The server's part at reminder time. The alarm itself rings from each phone
@@ -28,6 +29,14 @@ const nextWeekly = (remindAt, now, until) => {
   let next = remindAt.getTime() + WEEK_MS;
   while (next <= now.getTime()) next += WEEK_MS;
   return until && next > until.getTime() ? null : new Date(next);
+};
+
+// The same for any repeat: daily, weekly or monthly.
+const nextTurnOf = (reminder, now, until) => {
+  if (repeatKind(reminder) === 'weekly') return nextWeekly(reminder.remindAt, now, until);
+  let next = oneTurnOn(reminder, reminder.remindAt);
+  for (let i = 0; i < 1000 && next && next <= now; i += 1) next = oneTurnOn(reminder, next);
+  return !next || (until && next > until) ? null : next;
 };
 
 /**
@@ -107,15 +116,27 @@ const fire = async (due, now) => {
     }
   }
 
-  if (reminder.repeatWeekly) {
-    const next = nextWeekly(reminder.remindAt, now, repeatUntilFor(reminder.group));
-    if (next) {
+  const kind = repeatKind(reminder);
+  if (kind) {
+    const next = nextTurnOf(reminder, now, repeatUntilFor(reminder.group));
+    if (next && kind === 'weekly') {
       // armedBy is kept: a phone re-arms a weekly alarm by itself when it rings.
       await Reminder.updateOne(
         { _id: reminder._id },
         { $set: { remindAt: next, firedAt: null } },
         { timestamps: false }
       );
+    } else if (next) {
+      // Daily and monthly: the phones are given the next turn (an app from
+      // before these existed only rings a reminder once), and each says again
+      // that it has it set, or gets the backup push next time.
+      await Reminder.updateOne(
+        { _id: reminder._id },
+        { $set: { remindAt: next, firedAt: null, armedBy: [] } },
+        { timestamps: false }
+      );
+      reminder.remindAt = next;
+      reminderSync.upsert(ringersOf(reminder), alarmOf(reminder));
     }
   }
   return true;
@@ -166,4 +187,4 @@ const stop = () => {
   timer = null;
 };
 
-module.exports = { start, stop, sweepOnce, nextWeekly, recipientsOf, wording, STALE_AFTER_MS };
+module.exports = { start, stop, sweepOnce, nextWeekly, nextTurnOf, recipientsOf, wording, STALE_AFTER_MS };

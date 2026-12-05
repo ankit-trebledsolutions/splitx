@@ -6,6 +6,8 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   StyleSheet,
+  Modal,
+  Pressable,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -19,6 +21,12 @@ import MessageActionsSheet from '../components/MessageActionsSheet';
 import { radius, spacing, useStyles, useTheme } from '../theme';
 import { usd, formatDate, formatTime } from '../utils/format';
 import AppAlert from '../components/AppAlert';
+import { CategoryTile } from '../components/spendingUi';
+import { tasksLook } from '../components/tasksUi';
+import { setCategoryOverride } from '../api/spending.api';
+import { SPENDING_CATEGORIES, categoryOf, monthKeyOf, monthName, spendingKey } from '../utils/spending';
+import { rupees } from '../utils/format';
+import useSheetBottom from '../hooks/useSheetBottom';
 
 const CATEGORY_LABEL = {
   general: 'General',
@@ -31,6 +39,9 @@ const CATEGORY_LABEL = {
   housing: 'Stay',
   entertainment: 'Fun',
   utilities: 'Bills',
+  health: 'Health',
+  education: 'Education',
+  rent: 'Rent',
   other: 'Other',
 };
 
@@ -43,16 +54,26 @@ const ExpenseDetailScreen = ({ route, navigation }) => {
   const [loading, setLoading] = useState(true);
   const [settling, setSettling] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  // "Change the category just for you" (Just me module): the picker, and a save under way.
+  const [picking, setPicking] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const sheetBottom = useSheetBottom(spacing.lg);
 
   const load = useCallback(async () => {
     try {
-      setExpense(await fetchExpense(expenseId));
+      const found = await fetchExpense(expenseId);
+      // One of my own expenses (from a push or a link) has its own screen.
+      if (found?.kind === 'personal') {
+        navigation.replace('PersonalExpense', { expense: found });
+        return;
+      }
+      setExpense(found);
     } catch (err) {
       AppAlert.alert('Could not load expense', err.message);
     } finally {
       setLoading(false);
     }
-  }, [expenseId]);
+  }, [expenseId, navigation]);
 
   useFocusEffect(
     useCallback(() => {
@@ -139,6 +160,24 @@ const ExpenseDetailScreen = ({ route, navigation }) => {
       },
     ]);
   };
+
+  // My share lands in My spending under this category; moving it changes
+  // only my spending, never the group expense or anyone else's.
+  const moveMyShare = async (category) => {
+    setPicking(false);
+    if (category === spendingKey(expense.myCategory ?? expense.category)) return;
+    setMoving(true);
+    try {
+      const result = await setCategoryOverride(expense._id, category);
+      setExpense((prev) => ({ ...prev, myCategory: result?.myCategory ?? category }));
+    } catch (err) {
+      AppAlert.alert('Could not change the category', err.message);
+    } finally {
+      setMoving(false);
+    }
+  };
+  const myCategory = categoryOf(expense.myCategory ?? expense.category);
+  const countsIn = typeof expense.myShare === 'number' && expense.myShare > 0;
 
   // The ⋯ menu: reopen (when something is marked paid) and delete.
   const menuActions = [
@@ -242,6 +281,28 @@ const ExpenseDetailScreen = ({ route, navigation }) => {
           })}
         </View>
 
+        {countsIn ? (
+          <TouchableOpacity
+            style={styles.counts}
+            activeOpacity={0.85}
+            onPress={() => setPicking(true)}
+            disabled={moving}
+            accessibilityRole="button"
+            accessibilityLabel={`${rupees(expense.myShare)} counts in your spending as ${myCategory.label}. Change the category just for you`}
+          >
+            <Text style={styles.countsEmoji}>{'\u{1F4B0}'}</Text>
+            <View style={styles.countsBody}>
+              <Text style={styles.countsTitle}>
+                <Text style={styles.countsStrong}>{`${rupees(expense.myShare)} counts in your spending`}</Text>
+                {` as ${myCategory.label}, ${monthName(monthKeyOf(expense.date))}.`}
+              </Text>
+              <Text style={styles.countsMeta}>
+                {moving ? 'Changing…' : 'Your share, not the full bill. Change the category just for you \u203A'}
+              </Text>
+            </View>
+          </TouchableOpacity>
+        ) : null}
+
         <Text style={styles.sectionLabel}>Receipt attachment</Text>
         <View style={styles.receipt}>
           <Ionicons name="image-outline" size={22} color={theme.textMuted} />
@@ -275,6 +336,37 @@ const ExpenseDetailScreen = ({ route, navigation }) => {
         </TouchableOpacity>
       </View>
 
+      <Modal visible={picking} transparent animationType="slide" onRequestClose={() => setPicking(false)}>
+        <View style={styles.backdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setPicking(false)} accessibilityLabel="Close" />
+          <View style={[styles.sheet, { paddingBottom: sheetBottom }]}>
+            <View style={styles.grabber} />
+            <Text style={styles.sheetTitle}>Count my share as</Text>
+            <Text style={styles.sheetMeta}>Only your spending changes. The group expense stays as it is.</Text>
+            <ScrollView style={styles.sheetList} showsVerticalScrollIndicator={false}>
+              {SPENDING_CATEGORIES.map((option) => {
+                const on = option.key === myCategory.key;
+                return (
+                  <TouchableOpacity
+                    key={option.key}
+                    style={styles.pickRow}
+                    activeOpacity={0.8}
+                    onPress={() => moveMyShare(option.key)}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: on }}
+                    accessibilityLabel={option.label}
+                  >
+                    <CategoryTile category={option.key} size={38} />
+                    <Text style={styles.pickName}>{option.label}</Text>
+                    {on ? <Ionicons name="checkmark" size={20} color={tasksLook(theme).green} /> : null}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
       <MessageActionsSheet
         visible={menuOpen}
         preview={expense.description}
@@ -287,6 +379,46 @@ const ExpenseDetailScreen = ({ route, navigation }) => {
 
 const makeStyles = (theme) => StyleSheet.create({
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+
+  // "₹600 counts in your spending as Food, December." (Just me module, screen 6)
+  counts: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: spacing.md,
+    borderRadius: 20,
+    borderWidth: 1.5,
+    borderColor: theme.isDark ? '#1B5A48' : tasksLook(theme).greenBorder,
+    backgroundColor: tasksLook(theme).greenTint,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 14,
+  },
+  countsEmoji: { fontSize: 20, marginTop: 1 },
+  countsBody: { flex: 1 },
+  countsTitle: { color: theme.text, fontSize: 15, lineHeight: 21 },
+  countsStrong: { fontWeight: '800' },
+  countsMeta: { color: theme.textMuted, fontSize: 13, lineHeight: 19, marginTop: 4 },
+  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.6)' },
+  sheet: {
+    maxHeight: '80%',
+    backgroundColor: theme.isDark ? '#0F1217' : '#FFFFFF',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    paddingHorizontal: 20,
+  },
+  grabber: {
+    alignSelf: 'center',
+    width: 40,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: theme.isDark ? '#3A424D' : '#CBD5E1',
+    marginTop: 12,
+    marginBottom: 16,
+  },
+  sheetTitle: { color: theme.text, fontSize: 22, fontWeight: '800' },
+  sheetMeta: { color: theme.textMuted, fontSize: 13, marginTop: 4, marginBottom: 10 },
+  sheetList: { flexGrow: 0 },
+  pickRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 9 },
+  pickName: { flex: 1, color: theme.text, fontSize: 16, fontWeight: '600' },
   content: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl },
 
   amount: { color: theme.text, fontSize: 40, fontWeight: '800', textAlign: 'center', marginTop: spacing.sm },

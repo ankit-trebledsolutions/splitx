@@ -16,6 +16,7 @@ const groupService = require('./group.service');
 const notificationService = require('./notification.service');
 const reminderSync = require('./reminderSync.service');
 const walletService = require('./wallet.service');
+const spendingService = require('./spending.service');
 const storage = require('../storage');
 const realtime = require('../realtime/socket');
 
@@ -77,6 +78,10 @@ const deleteGroup = async (groupId, userId) => {
   // A plan still being made dies with the group, so whoever asked for it is
   // refunded: once its row is deleted the job can no longer fail and refund.
   const planning = await ItineraryJob.find({ group: groupId, status: 'running' }).select('_id').lean();
+
+  // What each member spent here keeps counting in their own My spending,
+  // under the group's last name (spec 3.3). Copied before anything goes.
+  await spendingService.archiveGroupShares(group);
 
   // The group first: from this moment every request for it answers 404, so
   // nothing new can be added to it while its contents are being removed.

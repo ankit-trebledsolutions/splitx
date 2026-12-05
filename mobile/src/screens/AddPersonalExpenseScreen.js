@@ -1,0 +1,416 @@
+import React, { useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Image,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
+import DarkScreen from '../components/DarkScreen';
+import GradientButton from '../components/GradientButton';
+import CalendarPanel from '../components/CalendarPanel';
+import AppAlert from '../components/AppAlert';
+import { BackButton } from '../components/spendingUi';
+import { tasksLook } from '../components/tasksUi';
+import { createPersonalExpense, updatePersonalExpense, uploadReceipt } from '../api/spending.api';
+import { API_ORIGIN } from '../api/client';
+import {
+  CHIP_CATEGORIES,
+  MORE_CATEGORIES,
+  PAID_WITH,
+  categoryOf,
+  guessCategory,
+  spendingKey,
+} from '../utils/spending';
+import { useStyles, useTheme } from '../theme';
+
+const MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
+
+// "Today" / "Yesterday" / "3 Dec"
+const dayLabel = (date) => {
+  const day0 = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((day0(new Date()) - day0(date)) / 86400000);
+  if (days === 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+};
+
+// The typed amount ("12400.5") shown with Indian grouping ("12,400.5").
+const shownAmount = (typed) => {
+  if (!typed) return '0';
+  const [whole, part] = typed.split('.');
+  const grouped = Number(whole || 0).toLocaleString('en-IN');
+  return part !== undefined ? `${grouped}.${part}` : grouped;
+};
+
+const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'back'];
+
+// A receipt URL the server gave back may be relative ("/uploads/...").
+const absolute = (url) => (url && url.startsWith('/') ? `${API_ORIGIN}${url}` : url);
+
+/**
+ * Adding (or changing) one of your own expenses (Just me module, design
+ * screen 5): the amount on a number pad, what it was, a category guessed
+ * from that ("Swiggy" → Food), how it was paid, the day, "Repeat every
+ * month" and a receipt photo. Only its owner ever sees it.
+ *
+ * route.params.expense: a personal expense to change instead of a new one.
+ */
+const AddPersonalExpenseScreen = ({ navigation, route }) => {
+  const theme = useTheme();
+  const styles = useStyles(makeStyles);
+  const look = tasksLook(theme);
+  const editing = route?.params?.expense ?? null;
+
+  const [typed, setTyped] = useState(editing ? String(editing.amount) : '');
+  const [description, setDescription] = useState(editing?.description ?? '');
+  const [category, setCategory] = useState(editing ? spendingKey(editing.category) : null);
+  const [moreOpen, setMoreOpen] = useState(editing ? MORE_CATEGORIES.includes(spendingKey(editing.category)) : false);
+  const [paidWith, setPaidWith] = useState(editing ? editing.paidWith ?? null : 'upi');
+  const [date, setDate] = useState(editing?.date ? new Date(editing.date) : new Date());
+  const [dateOpen, setDateOpen] = useState(false);
+  const [repeat, setRepeat] = useState(Boolean(editing?.repeat));
+  // { uri, name, type } picked on this phone, or { url } already on the server.
+  const [receipt, setReceipt] = useState(editing?.receipt ? { url: editing.receipt } : null);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  // Once a category is tapped, typing no longer changes it.
+  const pickedByHand = useRef(Boolean(editing));
+
+  const onDescription = (text) => {
+    setDescription(text);
+    if (error) setError('');
+    if (!pickedByHand.current) {
+      const guess = guessCategory(text);
+      if (guess) {
+        setCategory(guess);
+        if (MORE_CATEGORIES.includes(guess)) setMoreOpen(true);
+      }
+    }
+  };
+
+  const pickCategory = (key) => {
+    pickedByHand.current = true;
+    setCategory(key);
+  };
+
+  const press = (key) => {
+    if (error) setError('');
+    setTyped((now) => {
+      if (key === 'back') return now.slice(0, -1);
+      if (key === '.') return now.includes('.') ? now : `${now || '0'}.`;
+      const [whole, part] = now.split('.');
+      if (part !== undefined && part.length >= 2) return now;
+      if (part === undefined && whole.length >= 8) return now;
+      if (now === '0') return key;
+      return `${now}${key}`;
+    });
+  };
+
+  const pickFrom = async (camera) => {
+    const permission = camera
+      ? await ImagePicker.requestCameraPermissionsAsync()
+      : await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      AppAlert.alert('Permission needed', camera ? 'Allow the camera to take a photo of the receipt.' : 'Allow photo access to attach the receipt.');
+      return;
+    }
+    const result = camera
+      ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.7 })
+      : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7 });
+    if (result.canceled || !result.assets?.length) return;
+    const asset = result.assets[0];
+    if (asset.fileSize && asset.fileSize > MAX_RECEIPT_BYTES) {
+      AppAlert.alert('Photo too large', 'Pick a receipt photo under 10 MB.');
+      return;
+    }
+    setReceipt({ uri: asset.uri, name: asset.fileName ?? `receipt-${Date.now()}.jpg`, type: asset.mimeType ?? 'image/jpeg' });
+  };
+
+  const addReceipt = () => {
+    if (receipt) {
+      AppAlert.alert('Receipt photo', null, [
+        { text: 'Remove it', style: 'destructive', onPress: () => setReceipt(null) },
+        { text: 'Pick another', onPress: () => pickFrom(false) },
+        { text: 'Cancel', style: 'cancel' },
+      ]);
+      return;
+    }
+    AppAlert.alert('Add receipt photo', null, [
+      { text: 'Take a photo', onPress: () => pickFrom(true) },
+      { text: 'Choose from gallery', onPress: () => pickFrom(false) },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  };
+
+  const save = async () => {
+    const amount = Number(typed);
+    if (!(amount > 0)) {
+      setError('Type the amount on the keys below');
+      return;
+    }
+    if (!description.trim()) {
+      setError('Say what it was, e.g. "Swiggy dinner"');
+      return;
+    }
+    setSaving(true);
+    try {
+      let receiptUrl = receipt?.url ?? null;
+      if (receipt?.uri) receiptUrl = await uploadReceipt(receipt);
+      const payload = {
+        amount: Math.round(amount * 100) / 100,
+        description: description.trim(),
+        category: category ?? 'general',
+        date: date.toISOString(),
+        paidWith: paidWith ?? null,
+        receipt: receiptUrl,
+        repeat: repeat ? { every: 'month', dayOfMonth: date.getDate() } : null,
+      };
+      if (editing) {
+        // Only what changed, so a copy's repeat is not touched by accident.
+        const changes = {};
+        if (payload.amount !== editing.amount) changes.amount = payload.amount;
+        if (payload.description !== editing.description) changes.description = payload.description;
+        if (payload.category !== spendingKey(editing.category)) changes.category = payload.category;
+        if (new Date(editing.date).getTime() !== date.getTime()) changes.date = payload.date;
+        if ((editing.paidWith ?? null) !== payload.paidWith) changes.paidWith = payload.paidWith;
+        if ((editing.receipt ?? null) !== receiptUrl) changes.receipt = receiptUrl;
+        if (Boolean(editing.repeat) !== repeat) changes.repeat = payload.repeat;
+        const updated = Object.keys(changes).length ? await updatePersonalExpense(editing._id, changes) : editing;
+        navigation.navigate({ name: 'PersonalExpense', params: { expense: updated }, merge: true });
+        return;
+      }
+      if (!payload.paidWith) delete payload.paidWith;
+      if (!payload.receipt) delete payload.receipt;
+      if (!payload.repeat) delete payload.repeat;
+      await createPersonalExpense(payload);
+      navigation.goBack();
+    } catch (err) {
+      AppAlert.alert('Could not save the expense', err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const chip = (key, { emoji, label, on, onPress }) => (
+    <TouchableOpacity
+      key={key}
+      style={[styles.chip, on && styles.chipOn]}
+      activeOpacity={0.8}
+      onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityState={{ selected: Boolean(on) }}
+      accessibilityLabel={label}
+    >
+      {emoji ? <Text style={styles.chipEmoji}>{emoji}</Text> : null}
+      <Text style={[styles.chipText, on && styles.chipTextOn]}>{label}</Text>
+    </TouchableOpacity>
+  );
+
+  const categoryChip = (key) => {
+    const meta = categoryOf(key);
+    return chip(key, { emoji: meta.chip ?? meta.emoji, label: meta.label, on: category === key, onPress: () => pickCategory(key) });
+  };
+
+  return (
+    <DarkScreen>
+      <View style={styles.header}>
+        <BackButton onPress={() => navigation.goBack()} />
+        <Text style={styles.headerTitle}>{editing ? 'Edit expense' : 'Just me'}</Text>
+        <TouchableOpacity
+          style={styles.day}
+          onPress={() => setDateOpen((open) => !open)}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={`Day: ${dayLabel(date)}. Change it`}
+        >
+          <Text style={styles.dayText}>{dayLabel(date)}</Text>
+          <Ionicons name={dateOpen ? 'caret-up' : 'caret-down'} size={12} color={theme.textMuted} />
+        </TouchableOpacity>
+      </View>
+
+      <ScrollView style={styles.flex} contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        {dateOpen ? (
+          <CalendarPanel
+            value={date}
+            allowPast
+            onChange={(next) => {
+              // A day still to come is not spent yet.
+              setDate(next.getTime() > Date.now() ? new Date() : next);
+            }}
+            onDone={() => setDateOpen(false)}
+          />
+        ) : null}
+
+        <Text style={[styles.amount, !typed && styles.amountEmpty]} numberOfLines={1} adjustsFontSizeToFit>
+          {'₹'}
+          {shownAmount(typed)}
+        </Text>
+        <TextInput
+          style={styles.description}
+          value={description}
+          onChangeText={onDescription}
+          placeholder="What was it?"
+          placeholderTextColor={theme.textMuted}
+          maxLength={200}
+          returnKeyType="done"
+          textAlign="center"
+        />
+        {error ? <Text style={styles.error}>{error}</Text> : null}
+
+        <Text style={styles.label}>Category</Text>
+        <View style={styles.wrap}>
+          {CHIP_CATEGORIES.map(categoryChip)}
+          {moreOpen
+            ? MORE_CATEGORIES.map(categoryChip)
+            : chip('more', { label: '+ Other', on: false, onPress: () => setMoreOpen(true) })}
+        </View>
+
+        <Text style={styles.label}>Paid with</Text>
+        <View style={styles.wrap}>
+          {PAID_WITH.map((option) =>
+            chip(option.value, {
+              label: option.label,
+              on: paidWith === option.value,
+              onPress: () => setPaidWith((now) => (now === option.value ? null : option.value)),
+            })
+          )}
+        </View>
+
+        <View style={styles.line}>
+          <Text style={styles.lineText}>{'\u{1F501}  Repeat every month'}</Text>
+          <Switch
+            value={repeat}
+            onValueChange={setRepeat}
+            trackColor={{ false: theme.overlayStrong, true: look.greenFill }}
+            thumbColor="#FFFFFF"
+            ios_backgroundColor="rgba(255,255,255,0.14)"
+            accessibilityLabel="Repeat every month"
+          />
+        </View>
+        {repeat ? (
+          <Text style={styles.hint}>{`Added again on the ${date.getDate()}${ordinal(date.getDate())} of every month.`}</Text>
+        ) : null}
+
+        <TouchableOpacity style={styles.line} activeOpacity={0.8} onPress={addReceipt} accessibilityRole="button">
+          <Text style={styles.lineText}>{'\u{1F4F7}  Add receipt photo'}</Text>
+          {receipt ? (
+            <Image source={{ uri: receipt.uri ?? absolute(receipt.url) }} style={styles.thumb} />
+          ) : (
+            <Text style={styles.optional}>optional</Text>
+          )}
+        </TouchableOpacity>
+      </ScrollView>
+
+      <View style={styles.bottom}>
+        <View style={styles.pad}>
+          {KEYS.map((key) => (
+            <TouchableOpacity
+              key={key}
+              style={styles.key}
+              activeOpacity={0.6}
+              onPress={() => press(key)}
+              accessibilityRole="button"
+              accessibilityLabel={key === 'back' ? 'Delete' : key === '.' ? 'Point' : key}
+            >
+              {key === 'back' ? (
+                <Ionicons name="backspace-outline" size={24} color={theme.text} />
+              ) : (
+                <Text style={styles.keyText}>{key}</Text>
+              )}
+            </TouchableOpacity>
+          ))}
+        </View>
+        {saving ? (
+          <View style={styles.savingRow}>
+            <ActivityIndicator color={look.green} />
+          </View>
+        ) : (
+          <GradientButton pill title="Save" onPress={save} style={styles.save} />
+        )}
+      </View>
+    </DarkScreen>
+  );
+};
+
+const ordinal = (n) => {
+  if (n % 100 >= 11 && n % 100 <= 13) return 'th';
+  return { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th';
+};
+
+const makeStyles = (theme) => {
+  const look = tasksLook(theme);
+  const field = theme.isDark ? '#181C22' : '#F1F4F8';
+  return StyleSheet.create({
+    flex: { flex: 1 },
+    header: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 4 },
+    headerTitle: { flex: 1, color: theme.text, fontSize: 22, fontWeight: '800' },
+    day: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+    dayText: { color: theme.textMuted, fontSize: 16, fontWeight: '700' },
+    form: { paddingHorizontal: 20, paddingBottom: 16 },
+    amount: { color: theme.text, fontSize: 52, fontWeight: '800', textAlign: 'center', marginTop: 12 },
+    amountEmpty: { color: theme.textMuted },
+    description: { color: theme.textMuted, fontSize: 18, paddingVertical: 6, marginTop: 2 },
+    error: { color: theme.danger, fontSize: 13, textAlign: 'center', marginTop: 4 },
+    label: {
+      color: theme.textMuted,
+      fontSize: 12,
+      fontWeight: '800',
+      letterSpacing: 1.6,
+      textTransform: 'uppercase',
+      marginTop: 20,
+      marginBottom: 10,
+    },
+    wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+    chip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 7,
+      height: 44,
+      borderRadius: 22,
+      borderWidth: 1.5,
+      borderColor: look.cardBorder,
+      backgroundColor: field,
+      paddingHorizontal: 16,
+    },
+    chipOn: { borderColor: look.greenBorder, backgroundColor: look.greenTint },
+    chipEmoji: { fontSize: 15 },
+    chipText: { color: theme.text, fontSize: 15, fontWeight: '700' },
+    chipTextOn: { color: look.green },
+    line: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      minHeight: 60,
+      borderRadius: 18,
+      backgroundColor: field,
+      paddingHorizontal: 18,
+      marginTop: 14,
+    },
+    lineText: { color: theme.text, fontSize: 16 },
+    optional: { color: theme.textMuted, fontSize: 14 },
+    hint: { color: theme.textMuted, fontSize: 12, marginTop: 6, marginLeft: 4 },
+    thumb: { width: 40, height: 40, borderRadius: 8 },
+    bottom: { paddingHorizontal: 20, paddingBottom: 8 },
+    pad: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 8, paddingTop: 8 },
+    key: {
+      width: '32%',
+      height: 50,
+      borderRadius: 14,
+      backgroundColor: field,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    keyText: { color: theme.text, fontSize: 24, fontWeight: '700' },
+    save: { marginTop: 12 },
+    savingRow: { height: 58, marginTop: 12, alignItems: 'center', justifyContent: 'center' },
+  });
+};
+
+export default AddPersonalExpenseScreen;

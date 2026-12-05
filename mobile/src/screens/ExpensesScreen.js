@@ -12,25 +12,53 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import DarkScreen, { TOP_ONLY } from '../components/DarkScreen';
 import Avatar from '../components/Avatar';
+import MySpendingView from '../components/MySpendingView';
+import WhoIsThisForSheet from '../components/WhoIsThisForSheet';
+import { EmojiButton } from '../components/spendingUi';
+import { SegmentedTabs, tasksLook } from '../components/tasksUi';
+import { currentMonth } from '../utils/spending';
 import { useAuth } from '../context/AuthContext';
 import { fetchGroups, fetchExpensePage } from '../api/groups.api';
 import { radius, spacing, useStyles, useTheme } from '../theme';
-import { usd, formatDate } from '../utils/format';
+import { usd, formatDate, rupees } from '../utils/format';
 
 // The latest few of each group. Its header shows the group's whole total and
 // opens the group's Expenses tab, which has the rest.
 const PER_GROUP = 20;
 
-// Bottom-tab Expenses: every expense across all your groups. Tapping a group
-// header opens that group's Expenses tab; tapping a row opens the expense.
-const ExpensesScreen = ({ navigation }) => {
+const TABS = [
+  { key: 'mine', label: 'My spending', emoji: '\u{1F4B0}' },
+  { key: 'groups', label: 'Group expenses', emoji: '\u{1F465}' },
+];
+
+// Bottom-tab Expenses, in two tabs (Just me module, design screens 2 and 3):
+// My spending, which opens first, and Group expenses: every expense across
+// all your groups, as before, with what you owe and are owed on top. Tapping
+// a group header opens that group's Expenses tab; tapping a row opens the
+// expense. "+ Add" asks who it is for: just me, or one of the groups.
+// A push or link can open it on a tab and month: { tab: 'mine' | 'groups', month }.
+const ExpensesScreen = ({ navigation, route }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
+  const look = tasksLook(theme);
   const { user } = useAuth();
   const currentUserId = user?._id;
+  const [tab, setTab] = useState(route?.params?.tab === 'groups' ? 'groups' : 'mine');
+  const [month, setMonth] = useState(route?.params?.month ?? currentMonth());
+  const [groups, setGroups] = useState([]);
+  const [adding, setAdding] = useState(false);
   const [sections, setSections] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+
+  // Opened again from a push ("November spending") or a Home card: go there.
+  useEffect(() => {
+    const params = route?.params;
+    if (!params?.tab && !params?.month) return;
+    if (params.tab) setTab(params.tab === 'groups' ? 'groups' : 'mine');
+    if (params.month) setMonth(params.month);
+    navigation.setParams({ tab: undefined, month: undefined });
+  }, [route?.params?.tab, route?.params?.month, navigation]);
   const mounted = useRef(true);
   useEffect(
     () => () => {
@@ -43,6 +71,7 @@ const ExpensesScreen = ({ navigation }) => {
   const load = useCallback(async () => {
     try {
       const groups = await fetchGroups();
+      if (mounted.current) setGroups(groups);
       const perGroup = await Promise.all(
         groups.map(async (group) => ({
           group,
@@ -81,15 +110,21 @@ const ExpensesScreen = ({ navigation }) => {
     if (mounted.current) setRefreshing(false);
   };
 
-  if (loading) {
-    return (
-      <DarkScreen edges={TOP_ONLY}>
-        <View style={styles.loading}>
-          <ActivityIndicator color={theme.accentGreen} />
-        </View>
-      </DarkScreen>
-    );
-  }
+  // "+ Add": just me opens the personal form; a group, that group's Add Expense as today.
+  const addFor = (group) => {
+    setAdding(false);
+    if (!group) navigation.navigate('AddPersonalExpense');
+    else navigation.navigate('AddExpense', { groupId: group._id, members: group.members ?? [] });
+  };
+
+  // What you owe and are owed across every group (each group's Balances card).
+  const totals = groups.reduce(
+    (sum, group) => ({
+      owe: sum.owe + (group.balance?.youOwe ?? 0),
+      get: sum.get + (group.balance?.owedToYou ?? 0),
+    }),
+    { owe: 0, get: 0 }
+  );
 
   const renderExpense = ({ item }) => {
     const mine = item.splits?.find((s) => (s.user?._id ?? s.user) === currentUserId);
@@ -130,7 +165,21 @@ const ExpensesScreen = ({ navigation }) => {
 
   return (
     <DarkScreen edges={TOP_ONLY}>
-      <Text style={styles.title}>Expenses</Text>
+      <View style={styles.titleRow}>
+        <Text style={styles.title}>Expenses</Text>
+        {tab === 'mine' ? (
+          <EmojiButton emoji={'\u{1F3AF}'} label="Budgets" onPress={() => navigation.navigate('Budgets')} />
+        ) : null}
+      </View>
+      <SegmentedTabs items={TABS} value={tab} onChange={setTab} style={styles.tabs} />
+
+      {tab === 'mine' ? (
+        <MySpendingView month={month} onMonth={setMonth} onAdd={() => setAdding(true)} navigation={navigation} />
+      ) : loading ? (
+        <View style={styles.loading}>
+          <ActivityIndicator color={theme.accentGreen} />
+        </View>
+      ) : (
       <SectionList
         sections={sections}
         keyExtractor={(item) => item._id}
@@ -167,11 +216,35 @@ const ExpensesScreen = ({ navigation }) => {
             <Ionicons name="chevron-forward" size={14} color={theme.textMuted} />
           </TouchableOpacity>
         )}
+        ListHeaderComponent={
+          groups.length ? (
+            <View style={styles.totals}>
+              <View style={styles.total}>
+                <Text style={styles.totalLabel}>YOU OWE</Text>
+                <Text style={[styles.totalValue, { color: look.orange }]}>{rupees(totals.owe)}</Text>
+              </View>
+              <View style={styles.total}>
+                <Text style={styles.totalLabel}>YOU GET</Text>
+                <Text style={[styles.totalValue, { color: look.green }]}>{rupees(totals.get)}</Text>
+              </View>
+            </View>
+          ) : null
+        }
         ListEmptyComponent={
           <Text style={styles.empty}>
             No expenses yet — open a group and add the first one.
           </Text>
         }
+      />
+      )}
+
+      <WhoIsThisForSheet
+        visible={adding}
+        kind="expense"
+        groups={groups}
+        onClose={() => setAdding(false)}
+        onJustMe={() => addFor(null)}
+        onGroup={addFor}
       />
     </DarkScreen>
   );
@@ -179,13 +252,29 @@ const ExpensesScreen = ({ navigation }) => {
 
 const makeStyles = (theme) => StyleSheet.create({
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  title: {
-    color: theme.text,
-    fontSize: 24,
-    fontWeight: '800',
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingTop: spacing.md,
+    paddingBottom: 12,
+    minHeight: 72,
   },
+  title: { color: theme.text, fontSize: 30, fontWeight: '800', letterSpacing: -0.5 },
+  tabs: { marginHorizontal: 20, marginBottom: 12 },
+  totals: { flexDirection: 'row', gap: 12, marginTop: spacing.sm, marginBottom: spacing.sm },
+  total: {
+    flex: 1,
+    backgroundColor: theme.card,
+    borderWidth: 1,
+    borderColor: theme.border,
+    borderRadius: 18,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 14,
+  },
+  totalLabel: { color: theme.textMuted, fontSize: 12, fontWeight: '800', letterSpacing: 1.6 },
+  totalValue: { fontSize: 22, fontWeight: '800', marginTop: 4 },
   list: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl },
   empty: {
     color: theme.textMuted,

@@ -90,3 +90,14 @@ export const initials = (name = '') =>
     .slice(0, 2)
     .join('')
     .toUpperCase();
+
+// "₹38,400" / "₹450.50": Indian digit grouping like usd(), but no ".00" on
+// whole rupees, as the My spending screens show amounts (Just me module).
+export const rupees = (amount = 0) => {
+  const value = Math.round(Math.abs(Number(amount) || 0) * 100) / 100;
+  const whole = Number.isInteger(value);
+  return `₹${value.toLocaleString('en-IN', {
+    minimumFractionDigits: whole ? 0 : 2,
+    maximumFractionDigits: 2,
+  })}`;
+};

@@ -95,9 +95,11 @@ export const startTaskTimer = async (task, minutes, navigation) => {
   const running = await readTimer();
   const start = async () => {
     const groupId = idOf(task.group);
-    // The group's name is for the alarm's wording; the timer starts without it.
-    const name = task.group?.name ?? (await fetchGroup(groupId).then((g) => g?.name).catch(() => null));
-    await startTimer(task, minutes, { _id: groupId, name });
+    // The group's name is for the alarm's wording; the timer starts without
+    // it, and a personal task (Just me) has none.
+    const name =
+      task.group?.name ?? (groupId ? await fetchGroup(groupId).then((g) => g?.name).catch(() => null) : null);
+    await startTimer(task, minutes, groupId ? { _id: groupId, name } : null);
     navigation.navigate('Timer', { taskId: task._id });
   };
   if (running && running.taskId !== String(task._id)) {

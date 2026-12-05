@@ -478,6 +478,17 @@ const GroupChatScreen = ({ route, navigation }) => {
     navigation.setParams({ initialTab: undefined });
   }, [initialTab, navigation]);
 
+  // "+ Task" on My Day picked this group: its Tasks tab, with the New task
+  // sheet already open, as if "+ Task" had been tapped here.
+  const newTask = route.params?.newTask;
+  useEffect(() => {
+    if (!newTask) return;
+    setTab('tasks');
+    setSheetSeed(null);
+    setTaskSheetOpen(true);
+    navigation.setParams({ newTask: undefined });
+  }, [newTask, navigation]);
+
   useEffect(() => {
     let active = true;
     setAiNudgeDismissed(true);

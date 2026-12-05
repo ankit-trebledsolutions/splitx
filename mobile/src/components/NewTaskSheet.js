@@ -45,6 +45,27 @@ const ENSURE = [
   { value: 'timer', label: 'Timer', hint: 'Focus countdown', emoji: '⏱️' },
 ];
 
+// Personal mode (Just me, design screen 12) words the three cards this way.
+const ENSURE_PERSONAL = {
+  none: { label: 'Nothing', emoji: '\u{1F515}', hint: null },
+  reminder: { label: 'Reminder', emoji: '\u23F0', hint: 'rings like an alarm' },
+  timer: { label: 'Timer', emoji: '\u23F1\uFE0F', hint: null },
+};
+
+// The task comes back: the server makes the next one when this one is done.
+const REPEATS = [
+  { value: 'daily', label: 'Daily' },
+  { value: 'weekly', label: 'Weekly' },
+  { value: 'monthly', label: 'Monthly' },
+];
+
+// The priority row of personal mode, as drawn: Low · Med · High.
+const PRIORITY_ROW = [
+  { value: 'low', label: 'Low' },
+  { value: 'med', label: 'Med' },
+  { value: 'high', label: 'High' },
+];
+
 const PRIORITIES = [
   { value: 'high', label: 'High', emoji: '\u{1F525}' },
   { value: 'med', label: 'Medium', emoji: '\u{1F538}' },
@@ -68,6 +89,19 @@ const defaultDueAt = () => {
   date.setDate(date.getDate() + 1);
   date.setMinutes(date.getMinutes() > 30 ? 60 : 30, 0, 0);
   return date;
+};
+
+// "Today · 9:00 PM", "Tomorrow · 10:00 AM", "Sat 6 Dec · 10:00 AM"
+const dueLabelOf = (date) => {
+  const day0 = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((day0(date) - day0(new Date())) / 86400000);
+  const day =
+    days === 0
+      ? 'Today'
+      : days === 1
+        ? 'Tomorrow'
+        : date.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  return `${day} \u00B7 ${formatTime(date)}`;
 };
 
 // A subtask as the server takes it: with its id when it has one, so the
@@ -96,6 +130,13 @@ const subtaskPayload = (s) => ({ ...(s._id ? { _id: s._id } : {}), title: s.titl
  *   { kind: 'none' } | { kind: 'timer', minutes }
  *   | { kind: 'reminder', audience, earlyMinutes, repeatWeekly }   (rings at task.dueAt)
  *
+ * `personal` (Just me): a task in no group. No assignees and no "who is
+ * reminded" (it rings for its owner alone), a "Just me" mark at the top, and
+ * the due time, priority, checklist and notes as rows (design screen 12).
+ * Either kind can repeat daily, weekly or monthly: `repeat` in the payload.
+ * repeatWeekly stays only for a group reminder that already repeats weekly
+ * from before, and only while its task is left on Weekly.
+ *
  * Pull the grabber or the title down to close it. A picker opened inside
  * scrolls itself into sight.
  */
@@ -111,6 +152,7 @@ const NewTaskSheet = ({
   onSubmit,
   onDelete,
   onStartTimer,
+  personal = false,
 }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
@@ -128,7 +170,14 @@ const NewTaskSheet = ({
   const [newSubtask, setNewSubtask] = useState('');
   const [ensure, setEnsure] = useState('reminder');
   const [early, setEarly] = useState(false);
-  const [repeat, setRepeat] = useState(false);
+  // null | 'daily' | 'weekly' | 'monthly'
+  const [repeatEvery, setRepeatEvery] = useState(null);
+  // The task's reminder repeats weekly from before task repeats existed.
+  const legacyWeekly = useRef(false);
+  const [notes, setNotes] = useState('');
+  // Personal mode: the date and time pickers, and the checklist and notes, open under their rows.
+  const [dueOpen, setDueOpen] = useState(false);
+  const [extrasOpen, setExtrasOpen] = useState(false);
   const [audience, setAudience] = useState('me');
   const [minutes, setMinutes] = useState(25);
   // Which chip's choices are open under the row: 'list' | 'assign' | null
@@ -179,8 +228,12 @@ const NewTaskSheet = ({
       setEnsure(kind === 'reminder' ? 'reminder' : kind === 'timer' ? 'timer' : 'none');
       setMinutes(kind === 'timer' && editing.alert.minutes ? editing.alert.minutes : 25);
       setEarly(false);
-      setRepeat(false);
-      setAudience(editing.assignees?.length ? 'assignees' : 'me');
+      setRepeatEvery(editing.repeat ?? null);
+      legacyWeekly.current = false;
+      setNotes(editing.notes ?? '');
+      setDueOpen(false);
+      setExtrasOpen(Boolean(editing.notes) || (editing.subtasks ?? []).length > 0);
+      setAudience(personal ? 'me' : editing.assignees?.length ? 'assignees' : 'me');
       return;
     }
     dueBefore.current = null;
@@ -194,7 +247,11 @@ const NewTaskSheet = ({
     setAmount('');
     setSubtasks([]);
     setEarly(false);
-    setRepeat(false);
+    setRepeatEvery(null);
+    legacyWeekly.current = false;
+    setNotes('');
+    setDueOpen(false);
+    setExtrasOpen(false);
     setMinutes(25);
   }, [visible, suggestion, editing]);
 
@@ -204,7 +261,11 @@ const NewTaskSheet = ({
     if (!visible || !editing || !reminder) return;
     setAudience(reminder.scope === 'me' ? 'me' : reminder.audience === 'assignees' ? 'assignees' : 'everyone');
     setEarly(Boolean(reminder.earlyMinutes));
-    setRepeat(Boolean(reminder.repeatWeekly));
+    // A reminder that repeats weekly by itself shows as a weekly task.
+    if (reminder.repeatWeekly && !editing.repeat) {
+      legacyWeekly.current = true;
+      setRepeatEvery('weekly');
+    }
   }, [visible, editing, reminder]);
 
   // The list decides which fields there are, and whether a date starts on. A
@@ -216,7 +277,7 @@ const NewTaskSheet = ({
     setHasDue(next.dueByDefault);
     setEnsure(next.dueByDefault ? 'reminder' : 'none');
     // A bill "rings everyone on the due date" unless told otherwise.
-    setAudience(next.everyone ? 'everyone' : 'me');
+    setAudience(next.everyone && !personal ? 'everyone' : 'me');
     setSection(next.sections ? next.sections[next.sections.length - 1].key : '');
   }, [visible, list, editing]);
 
@@ -230,7 +291,6 @@ const NewTaskSheet = ({
     setEnsure(value);
     // A reminder rings at the due time, so it needs one.
     if (value === 'reminder') setHasDue(true);
-    else setRepeat(false);
   };
 
   const addDue = () => {
@@ -241,20 +301,17 @@ const NewTaskSheet = ({
 
   const clearDue = () => {
     setHasDue(false);
+    setDueOpen(false);
     if (ensure === 'reminder') setEnsure('none');
-    setRepeat(false);
+    // A repeat moves the due date on, so it needs one.
+    setRepeatEvery(null);
   };
 
-  const toggleRepeat = () => {
+  // Tapping the lit one again turns repeating off.
+  const pickRepeat = (value) => {
     tapped();
-    setRepeat((on) => {
-      // Repeating is the reminder's doing: it rings again each week.
-      if (!on) {
-        setEnsure('reminder');
-        setHasDue(true);
-      }
-      return !on;
-    });
+    setRepeatEvery((current) => (current === value ? null : value));
+    if (value !== repeatEvery) setHasDue(true);
   };
 
   const cyclePriority = () => {
@@ -292,9 +349,11 @@ const NewTaskSheet = ({
       ? {
           kind: 'reminder',
           // "The assignees" with nobody picked would ring for no one but me anyway.
-          audience: audience === 'assignees' && !assignees.length ? 'me' : audience,
+          audience: personal || (audience === 'assignees' && !assignees.length) ? 'me' : audience,
           earlyMinutes: early ? 60 : null,
-          repeatWeekly: repeat,
+          // The task repeating makes each next one its own reminder; only an
+          // old weekly reminder left on Weekly keeps repeating by itself.
+          repeatWeekly: legacyWeekly.current && repeatEvery === 'weekly',
         }
       : ensure === 'timer'
         ? { kind: 'timer', minutes }
@@ -320,10 +379,13 @@ const NewTaskSheet = ({
     }
     const pending = newSubtask.trim();
     const allSubtasks = pending ? [...subtasks, { title: pending, done: false }] : subtasks;
+    // An old weekly reminder left on Weekly keeps doing the repeating itself.
+    const repeatValue = legacyWeekly.current && repeatEvery === 'weekly' ? null : repeatEvery;
+    const checklist = fields.subtasks || personal;
     setSaving(true);
     try {
       if (editing) {
-        const showSubtasks = fields.subtasks || (editing.subtasks ?? []).length > 0;
+        const showSubtasks = checklist || (editing.subtasks ?? []).length > 0;
         await onSubmit(
           {
             title: title.trim(),
@@ -334,6 +396,8 @@ const NewTaskSheet = ({
             ...(fields.sections && section ? { section } : {}),
             ...(fields.amount && amount.trim() ? { amount: rupees } : {}),
             ...(showSubtasks ? { subtasks: allSubtasks.map(subtaskPayload) } : {}),
+            ...(repeatValue !== (editing.repeat ?? null) ? { repeat: repeatValue } : {}),
+            ...(personal && notes.trim() !== (editing.notes ?? '') ? { notes: notes.trim() } : {}),
           },
           ensurePayload()
         );
@@ -349,9 +413,11 @@ const NewTaskSheet = ({
           ...(fields.quantity && quantity.trim() ? { quantity: quantity.trim() } : {}),
           ...(fields.sections ? { section } : {}),
           ...(fields.amount && amount.trim() ? { amount: rupees } : {}),
-          ...(fields.subtasks && allSubtasks.length
+          ...(checklist && allSubtasks.length
             ? { subtasks: allSubtasks.map((s) => ({ title: s.title, done: false })) }
             : {}),
+          ...(repeatValue ? { repeat: repeatValue } : {}),
+          ...(personal && notes.trim() ? { notes: notes.trim() } : {}),
           source: suggestion?.source,
         },
         ensurePayload()
@@ -381,7 +447,9 @@ const NewTaskSheet = ({
         ]
       : []),
   ];
-  const showSubtasks = fields.subtasks || (editing && subtasks.length > 0);
+  // Personal mode keeps the checklist under its own row, further down.
+  const showSubtasks = !personal && (fields.subtasks || (editing && subtasks.length > 0));
+  const showChips = (lists.length > 1 && !editing && !personal) || (!personal && (fields.assignees || fields.priority));
   const taskDone = editing?.status === 'done';
 
   const chip = (key, emoji, label, { on = false, onPress }) => (
@@ -414,9 +482,16 @@ const NewTaskSheet = ({
             {/* The top of the sheet: pull it down to close. */}
             <View {...drag.handleProps}>
               <View style={styles.grabber} />
-              <Text style={styles.title}>
-                {editing ? (fields.quantity ? 'Edit item' : 'Edit task') : fields.quantity ? 'New item' : 'New task'}
-              </Text>
+              <View style={styles.titleRow}>
+                <Text style={styles.title}>
+                  {editing ? (fields.quantity ? 'Edit item' : 'Edit task') : fields.quantity ? 'New item' : 'New task'}
+                </Text>
+                {personal ? (
+                  <View style={styles.justMe}>
+                    <Text style={styles.justMeText}>{'\u{1F64B} Just me'}</Text>
+                  </View>
+                ) : null}
+              </View>
             </View>
 
             <View style={styles.bodyFrame} {...reveal.frameProps}>
@@ -459,18 +534,19 @@ const NewTaskSheet = ({
               />
               {error ? <Text style={styles.error}>{error}</Text> : null}
 
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll} keyboardShouldPersistTaps="handled">
-                <View style={styles.chipRow}>
-                  {lists.length > 1 && !editing
-                    ? chip('list', listMeta(list).emoji, listMeta(list).label, { on: panel === 'list', onPress: () => togglePanel('list') })
-                    : null}
-                  {fields.assignees
-                    ? chip('assign', '\u{1F464}', assigneeLabel, { on: picked.length > 0, onPress: () => togglePanel('assign') })
-                    : null}
-                  {fields.priority ? chip('priority', priorityNow.emoji, priorityNow.label, { onPress: cyclePriority }) : null}
-                  {chip('repeat', '\u{1F501}', repeat ? 'Every week' : 'Repeat', { on: repeat, onPress: toggleRepeat })}
-                </View>
-              </ScrollView>
+              {showChips ? (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll} keyboardShouldPersistTaps="handled">
+                  <View style={styles.chipRow}>
+                    {lists.length > 1 && !editing
+                      ? chip('list', listMeta(list).emoji, listMeta(list).label, { on: panel === 'list', onPress: () => togglePanel('list') })
+                      : null}
+                    {fields.assignees
+                      ? chip('assign', '\u{1F464}', assigneeLabel, { on: picked.length > 0, onPress: () => togglePanel('assign') })
+                      : null}
+                    {fields.priority ? chip('priority', priorityNow.emoji, priorityNow.label, { onPress: cyclePriority }) : null}
+                  </View>
+                </ScrollView>
+              ) : null}
 
               {panel === 'list' ? (
                 <Reveal key="list" reveal={revealOnTap}>
@@ -521,8 +597,25 @@ const NewTaskSheet = ({
                 </Reveal>
               ) : null}
 
+              {/* Personal mode: "📅 Due   Tomorrow · 10:00 AM", the pickers open under it. */}
+              {personal ? (
+                <TouchableOpacity
+                  style={[styles.line, styles.lineFirst]}
+                  activeOpacity={0.8}
+                  onPress={() => {
+                    tapped();
+                    if (!hasDue) setHasDue(true);
+                    setDueOpen((open) => !(open && hasDue));
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Due date and time"
+                >
+                  <Text style={styles.lineLabel}>{'\u{1F4C5}  Due'}</Text>
+                  <Text style={styles.lineValue}>{hasDue ? dueLabelOf(dueAt) : 'No date'}</Text>
+                </TouchableOpacity>
+              ) : null}
               {/* The date and time, straight on the form as on the reminder sheet. */}
-              {hasDue ? (
+              {personal && !(hasDue && dueOpen) ? null : hasDue ? (
                 <Reveal key="due" reveal={revealOnTap}>
                   <DateTimeFields value={dueAt} onChange={changeDue} labelStyle={styles.dueLabel} allowPast={Boolean(editing)} />
                   <View style={styles.dueFoot}>
@@ -620,9 +713,16 @@ const NewTaskSheet = ({
                 </>
               ) : null}
 
-              <Text style={styles.label}>Make sure it gets done</Text>
+              <Text style={styles.label}>{personal ? "When it's due" : 'Make sure it gets done'}</Text>
               <View style={styles.ensureRow}>
-                {ENSURE.map((option) => {
+                {ENSURE.map((base) => {
+                  const option = personal
+                    ? {
+                        ...base,
+                        ...ENSURE_PERSONAL[base.value],
+                        hint: base.value === 'timer' ? `focus for ${minutes} min` : ENSURE_PERSONAL[base.value].hint,
+                      }
+                    : base;
                   const active = ensure === option.value;
                   return (
                     <TouchableOpacity
@@ -632,11 +732,11 @@ const NewTaskSheet = ({
                       onPress={() => pickEnsure(option.value)}
                       accessibilityRole="radio"
                       accessibilityState={{ selected: active }}
-                      accessibilityLabel={`${option.label}: ${option.hint}`}
+                      accessibilityLabel={option.hint ? `${option.label}: ${option.hint}` : option.label}
                     >
                       {option.emoji ? <Text style={styles.ensureEmoji}>{option.emoji}</Text> : <View style={styles.ensureDash} />}
                       <Text style={styles.ensureLabel}>{option.label}</Text>
-                      <Text style={styles.ensureHint}>{option.hint}</Text>
+                      {option.hint ? <Text style={styles.ensureHint}>{option.hint}</Text> : null}
                     </TouchableOpacity>
                   );
                 })}
@@ -645,10 +745,10 @@ const NewTaskSheet = ({
               {/* What the card picked brings with it; it scrolls into sight. */}
               {ensure === 'reminder' ? (
                 <Reveal key="reminder" reveal={revealOnTap}>
-                  <View style={styles.switchRow}>
+                  <View style={personal ? styles.lineSwitch : styles.switchRow}>
                     <View style={styles.switchBody}>
-                      <Text style={styles.switchTitle}>Also ring 1 hour before</Text>
-                      <Text style={styles.switchMeta}>A heads-up before the due time</Text>
+                      <Text style={personal ? styles.lineLabel : styles.switchTitle}>Also ring 1 hour before</Text>
+                      {personal ? null : <Text style={styles.switchMeta}>A heads-up before the due time</Text>}
                     </View>
                     <Switch
                       value={early}
@@ -660,8 +760,12 @@ const NewTaskSheet = ({
                     />
                   </View>
 
-                  <Text style={styles.label}>Who should be reminded?</Text>
-                  <SegmentChoice options={audiences} value={audience} onChange={setAudience} />
+                  {personal ? null : (
+                    <>
+                      <Text style={styles.label}>Who should be reminded?</Text>
+                      <SegmentChoice options={audiences} value={audience} onChange={setAudience} />
+                    </>
+                  )}
                 </Reveal>
               ) : null}
 
@@ -686,6 +790,129 @@ const NewTaskSheet = ({
                     <Text style={styles.note}>Start it from the task when you sit down to do it.</Text>
                   )}
                 </Reveal>
+              ) : null}
+
+              {/* 🔁 Repeat   Daily  Weekly  Monthly */}
+              <View style={styles.pickRow}>
+                <Text style={styles.lineLabel}>{'\u{1F501}  Repeat'}</Text>
+                <View style={styles.pickPills}>
+                  {REPEATS.map((option) => {
+                    const on = repeatEvery === option.value;
+                    return (
+                      <TouchableOpacity
+                        key={option.value}
+                        style={[styles.pill, on && styles.pillOn]}
+                        activeOpacity={0.8}
+                        onPress={() => pickRepeat(option.value)}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected: on }}
+                        accessibilityLabel={`Repeat ${option.label.toLowerCase()}`}
+                      >
+                        <Text style={[styles.pillText, on && styles.pillTextOn]}>{option.label}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {personal && fields.priority ? (
+                <View style={styles.pickRow}>
+                  <Text style={styles.lineLabel}>Priority</Text>
+                  <View style={styles.pickPills}>
+                    {PRIORITY_ROW.map((option) => {
+                      const on = priority === option.value;
+                      return (
+                        <TouchableOpacity
+                          key={option.value}
+                          style={[styles.pill, on && styles.pillOn]}
+                          activeOpacity={0.8}
+                          onPress={() => setPriority(option.value)}
+                          accessibilityRole="radio"
+                          accessibilityState={{ selected: on }}
+                          accessibilityLabel={`${option.label} priority`}
+                        >
+                          <Text style={[styles.pillText, on && styles.pillTextOn]}>{option.label}</Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+              ) : null}
+
+              {personal ? (
+                <>
+                  <TouchableOpacity
+                    style={styles.line}
+                    activeOpacity={0.8}
+                    onPress={() => {
+                      tapped();
+                      setExtrasOpen((open) => !open);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Checklist and notes"
+                  >
+                    <Text style={styles.lineLabel}>{'\u2611 Checklist \u00B7 \u{1F4DD} Notes'}</Text>
+                    <Text style={styles.optional}>
+                      {subtasks.length || notes.trim()
+                        ? [subtasks.length ? `${subtasks.length} step${subtasks.length === 1 ? '' : 's'}` : null, notes.trim() ? 'note' : null]
+                            .filter(Boolean)
+                            .join(' \u00B7 ')
+                        : 'optional'}
+                    </Text>
+                  </TouchableOpacity>
+                  {extrasOpen ? (
+                    <Reveal key="extras" reveal={revealOnTap}>
+                      {subtasks.map((subtask, index) => (
+                        <View key={`${subtask._id ?? subtask.title}-${index}`} style={[styles.subtaskRow, index === 0 && styles.extrasTop]}>
+                          <TouchableOpacity
+                            onPress={() => toggleSubtask(index)}
+                            hitSlop={8}
+                            style={[styles.subtaskBox, subtask.done && styles.subtaskBoxDone]}
+                            accessibilityRole="checkbox"
+                            accessibilityState={{ checked: subtask.done }}
+                            accessibilityLabel={subtask.title}
+                          >
+                            {subtask.done ? <Ionicons name="checkmark" size={12} color="#04121C" /> : null}
+                          </TouchableOpacity>
+                          <Text style={[styles.subtaskText, subtask.done && styles.subtaskTextDone]} numberOfLines={1}>
+                            {subtask.title}
+                          </Text>
+                          <TouchableOpacity
+                            hitSlop={8}
+                            onPress={() => setSubtasks((prev) => prev.filter((_, i) => i !== index))}
+                            accessibilityLabel={`Remove ${subtask.title}`}
+                          >
+                            <Ionicons name="close" size={16} color={theme.textMuted} />
+                          </TouchableOpacity>
+                        </View>
+                      ))}
+                      <View style={[styles.subtaskAdd, !subtasks.length && styles.extrasTop]}>
+                        <TextInput
+                          style={styles.subtaskInput}
+                          value={newSubtask}
+                          onChangeText={setNewSubtask}
+                          placeholder="Add a step to the checklist"
+                          placeholderTextColor={theme.textMuted}
+                          onSubmitEditing={addSubtask}
+                          returnKeyType="done"
+                          maxLength={200}
+                        />
+                        <TouchableOpacity onPress={addSubtask} hitSlop={8} accessibilityLabel="Add the step">
+                          <Ionicons name="add-circle" size={24} color={tasksLook(theme).green} />
+                        </TouchableOpacity>
+                      </View>
+                      <TextInput
+                        style={styles.notesInput}
+                        value={notes}
+                        onChangeText={setNotes}
+                        placeholder="Notes"
+                        placeholderTextColor={theme.textMuted}
+                        multiline
+                        maxLength={500}
+                      />
+                    </Reveal>
+                  ) : null}
+                </>
               ) : null}
 
               {editing && onDelete ? (
@@ -749,6 +976,10 @@ const makeStyles = (theme) => {
       marginBottom: 18,
     },
     title: { color: theme.text, fontSize: 24, fontWeight: '800', paddingBottom: 2 },
+    titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+    // "🙋 Just me" beside the title of a personal task.
+    justMe: { backgroundColor: look.greenTint, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 5 },
+    justMeText: { color: look.green, fontSize: 13, fontWeight: '800' },
     // Shrinks with the sheet, so the body still scrolls inside it.
     bodyFrame: { flexShrink: 1 },
     body: { marginTop: 14 },
@@ -883,6 +1114,56 @@ const makeStyles = (theme) => {
     },
     lineLabel: { color: theme.text, fontSize: 16 },
     lineValue: { color: theme.text, fontSize: 15, fontWeight: '800' },
+    lineFirst: { marginTop: 12 },
+    lineSwitch: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      minHeight: 58,
+      borderRadius: 18,
+      backgroundColor: field,
+      paddingHorizontal: 18,
+      marginTop: 12,
+    },
+    optional: { color: theme.textMuted, fontSize: 13 },
+    // A row with its choices as pills on the right: Repeat, Priority.
+    pickRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+      minHeight: 62,
+      borderRadius: 18,
+      backgroundColor: field,
+      paddingLeft: 18,
+      paddingRight: 10,
+      marginTop: 12,
+    },
+    pickPills: { flexDirection: 'row', gap: 6 },
+    pill: {
+      height: 38,
+      borderRadius: 19,
+      borderWidth: 1.5,
+      borderColor: look.cardBorder,
+      paddingHorizontal: 12,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    pillOn: { borderColor: look.greenBorder, backgroundColor: look.greenTint },
+    pillText: { color: theme.text, fontSize: 14, fontWeight: '700' },
+    pillTextOn: { color: look.green },
+    extrasTop: { marginTop: 12 },
+    notesInput: {
+      minHeight: 70,
+      borderRadius: 14,
+      backgroundColor: field,
+      color: theme.text,
+      fontSize: 14,
+      paddingHorizontal: spacing.md,
+      paddingTop: 12,
+      paddingBottom: 12,
+      marginTop: 10,
+      textAlignVertical: 'top',
+    },
     lengths: { marginTop: 10 },
     note: { color: theme.textMuted, fontSize: 12, marginTop: 10 },
 
