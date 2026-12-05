@@ -8,6 +8,16 @@ export const removePushToken = async (token) => {
   await client.delete('/notifications/push-token', { data: { token } });
 };
 
+// iPhone: the token incoming calls ring through (Apple VoIP pushes), with the
+// Expo token of the same phone when there is one.
+export const registerVoipToken = async (token, pushToken) => {
+  await client.post('/notifications/voip-token', pushToken ? { token, pushToken } : { token });
+};
+
+export const removeVoipToken = async (token) => {
+  await client.delete('/notifications/voip-token', { data: { token } });
+};
+
 export const fetchNotifications = async () => {
   const { data } = await client.get('/notifications');
   return data.data.notifications;

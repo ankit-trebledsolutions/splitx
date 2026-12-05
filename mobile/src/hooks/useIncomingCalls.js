@@ -14,6 +14,7 @@ import {
   callsSupported,
   endIncomingCall,
   forgetAcceptedCall,
+  refreshVoipToken,
   showIncomingCall,
   showRingingCall,
   takeCallRoute,
@@ -51,6 +52,16 @@ const useIncomingCalls = ({ userId, ready }) => {
     if (userId) allowIncomingCalls();
     // An answer must not outlive the person who gave it.
     else forgetAcceptedCall();
+  }, [userId]);
+
+  // iPhone: Apple handed out a new VoIP token while the app runs. The server
+  // gets it in place of the old one, or calls stop ringing here.
+  useEffect(() => {
+    if (!callsSupported || !userId) return undefined;
+    const subscription = addCallListener((event) => {
+      if (event.type === 'voipToken') refreshVoipToken().catch(() => {});
+    });
+    return () => subscription.remove();
   }, [userId]);
 
   // A call can only ring where notifications and the full-screen call screen

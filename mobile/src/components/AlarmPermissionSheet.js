@@ -38,9 +38,10 @@ const isStrictBrand = () => {
 let present = null;
 
 // What each purpose needs. A call rings without "Alarms & reminders": that
-// switch is only about ringing at a set minute.
+// switch is only about ringing at a set minute. On an iPhone a call rings on
+// iOS's own call screen, which needs nothing switched on.
 const allowsAlarms = (state) => state.complete;
-const allowsCalls = (state) => state.notifications && state.fullScreen;
+const allowsCalls = (state) => Platform.OS === 'ios' || (state.notifications && state.fullScreen);
 
 const ensure = async (isEnough) => {
   const state = await getAlarmPermissions();

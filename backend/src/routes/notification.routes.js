@@ -4,6 +4,7 @@ const validate = require('../middleware/validate');
 const { protect } = require('../middleware/auth');
 const controller = require('../controllers/notification.controller');
 const { isExpoToken } = require('../services/push.service');
+const { isVoipToken } = require('../services/voipPush.service');
 
 const router = Router();
 router.use(protect);
@@ -17,6 +18,21 @@ const pushTokenSchema = {
 
 router.post('/push-token', validate(pushTokenSchema), controller.registerPushToken);
 router.delete('/push-token', validate(pushTokenSchema), controller.removePushToken);
+
+// iPhones: the PushKit token that lets a group call ring with the iPhone call
+// screen, and the same phone's Expo token (which then gets no call pushes).
+const voipToken = z.string().max(200).refine(isVoipToken, 'Invalid VoIP token');
+router.post(
+  '/voip-token',
+  validate({
+    body: z.object({
+      token: voipToken,
+      pushToken: z.string().max(200).refine(isExpoToken, 'Invalid Expo push token').optional(),
+    }),
+  }),
+  controller.registerVoipToken
+);
+router.delete('/voip-token', validate({ body: z.object({ token: voipToken }) }), controller.removeVoipToken);
 
 router.get('/', controller.listNotifications);
 router.patch('/read-all', controller.markAllRead);

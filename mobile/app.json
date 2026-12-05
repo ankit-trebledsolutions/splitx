@@ -18,7 +18,8 @@
         "usesNonExemptEncryption": false
       },
       "infoPlist": {
-        "NSAlarmKitUsageDescription": "Daizo rings your reminders like an alarm, so you don't miss them."
+        "NSAlarmKitUsageDescription": "Daizo rings your reminders like an alarm, so you don't miss them.",
+        "UIBackgroundModes": ["audio", "voip", "remote-notification"]
       },
       "splash": {
         "image": "./assets/splash-ios.png",

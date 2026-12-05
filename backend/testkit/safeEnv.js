@@ -45,6 +45,14 @@ Object.assign(process.env, {
   RESEND_API_KEY: '',
   // Pushes are never really sent from a test (fetch is stubbed); blank all the same.
   EXPO_ACCESS_TOKEN: '',
+  // No Apple push key: iPhone calls are never sent to Apple from a test. Tests
+  // that need one hand the client a throwaway key of their own.
+  APNS_KEY_ID: '',
+  APNS_TEAM_ID: '',
+  APNS_PRIVATE_KEY: '',
+  APNS_KEY_FILE: '',
+  APNS_BUNDLE_ID: '',
+  APNS_ENVIRONMENT: '',
   // Locks nothing real: only what the tests themselves store.
   SETTINGS_ENCRYPTION_KEY: 'test-only-settings-key-0123456789abcdef',
   // Not a key: the fake OpenAI server (scripts/fake-openai.js) reads it as the scenario to play.

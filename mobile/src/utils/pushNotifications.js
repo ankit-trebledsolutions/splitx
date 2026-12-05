@@ -3,6 +3,7 @@ import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { registerPushToken, removePushToken } from '../api/notifications.api';
+import { registerVoipToken, unregisterVoipToken } from './incomingCalls';
 import { routeForNotification } from './notificationRoute';
 import { dark } from '../theme';
 
@@ -42,8 +43,10 @@ export const registerForPush = () => {
  * Asks for permission, fetches this device's Expo push token and hands it to
  * the backend. Best-effort: emulators, denied permission and offline starts
  * simply leave the device without pushes until the next login/app start.
+ * On an iPhone the VoIP token for incoming calls follows (incomingCalls.js).
  */
 const register = async () => {
+  let pushToken = null;
   try {
     if (Platform.OS === 'android') {
       // Must exist before the permission prompt on Android 13+. The backend
@@ -55,21 +58,26 @@ const register = async () => {
       });
     }
 
-    if (!(await ensurePermission())) return;
+    if (await ensurePermission()) {
+      const projectId =
+        Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
+      const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
 
-    const projectId =
-      Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
-    const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
-
-    await registerPushToken(token);
-    await AsyncStorage.setItem(PUSH_TOKEN_KEY, token);
+      await registerPushToken(token);
+      await AsyncStorage.setItem(PUSH_TOKEN_KEY, token);
+      pushToken = token;
+    }
   } catch (err) {
     console.warn('Push registration skipped:', err.message);
   }
+  // A call rings on iOS's call screen, which needs no notification
+  // permission: registered whether or not notifications are allowed.
+  await registerVoipToken(pushToken);
 };
 
 // Call while the auth token is still valid, i.e. before clearing the session.
 export const unregisterFromPush = async () => {
+  await unregisterVoipToken();
   try {
     const token = await AsyncStorage.getItem(PUSH_TOKEN_KEY);
     if (!token) return;

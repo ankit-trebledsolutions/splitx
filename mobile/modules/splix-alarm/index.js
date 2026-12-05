@@ -3,11 +3,14 @@ import { requireOptionalNativeModule } from 'expo';
 
 /**
  * What rings on this phone: android/src/main/java/expo/modules/splixalarm, and
- * on iOS 26+ ios/SplixAlarmModule.swift (AlarmKit; reminder alarms only).
+ * on iOS ios/SplixAlarmModule.swift (reminder alarms through AlarmKit, iOS 26+;
+ * group calls through CallKit and VoIP pushes, every iOS version).
  *
- * Null below iOS 26, and on a build made before this module existed. Callers
- * check for that and fall back to ordinary notifications. The app talks to it
- * from two places only: src/utils/reminderAlarms.js and src/utils/incomingCalls.js.
+ * The default export, for reminder alarms, is null below iOS 26 and on a build
+ * made before this module existed. SplixCalls, for group calls, is null on a
+ * build from before calls rang. Callers check for that and fall back to
+ * ordinary notifications. The app talks to it from two places only:
+ * src/utils/reminderAlarms.js and src/utils/incomingCalls.js.
  *
  * Reminder alarms
  *
@@ -36,6 +39,8 @@ import { requireOptionalNativeModule } from 'expo';
  * server's push.
  *
  *   setSignedIn()             calls may ring for the person signed in
+ *   setSignedOut()            iOS: nothing rings until setSignedIn (clear() does it too)
+ *   getVoipToken()            iOS: this phone's VoIP push token for the server, or null
  *   showIncomingCall(call)    a ring that arrived over the socket
  *   endIncomingCall(groupId, at)
  *   getIncomingCall()         the call ringing now, or null
@@ -44,7 +49,8 @@ import { requireOptionalNativeModule } from 'expo';
  *   takeCallOpen()            the missed call that was tapped, to open its group; once
  *   setActiveCall(groupId)    which call the person is in (null for none)
  *   addListener('onCallEvent', ({ type, reason, call }) => {})
- *                             type: 'ringing' | 'stopped' | 'open'
+ *                             type: 'ringing' | 'stopped' | 'open',
+ *                             and on iOS 'voipToken' ({ token }) when Apple hands out a new one
  *
  * A call is { groupId, groupName, callerId, callerName, video, at }: `video`
  * is null when the caller's app did not say, `at` is when the server sent the
@@ -54,3 +60,7 @@ const native = requireOptionalNativeModule('SplixAlarm');
 
 // On iOS the module is in every build, but AlarmKit only exists from iOS 26.
 export default Platform.OS === 'ios' && native && !native.isSupported ? null : native;
+
+// Group calls, on both platforms. The module is older than calls, so its
+// presence is not enough: the functions are checked for.
+export const SplixCalls = native && typeof native.showIncomingCall === 'function' ? native : null;

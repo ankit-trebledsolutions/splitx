@@ -332,6 +332,84 @@ const INTEGRATIONS = [
     ],
   },
   {
+    key: 'apns',
+    name: 'Apple push (iPhone calls)',
+    purpose:
+      'Makes group calls ring on iPhones like a phone call, with the iPhone call screen, also when the phone is locked or the app was closed. Without it iPhones get an ordinary notification instead.',
+    warning:
+      'Expo needs the same key for the other iPhone notifications; that is set up in Expo, not here. Revoking the key in Apple Developer stops both.',
+    steps: [
+      {
+        title: 'Create an Apple push key, or use the one you have',
+        body: 'A push key is a file ending in .p8. To make one: in Apple Developer open Keys, add a key, tick Apple Push Notifications service (APNs) and choose Sandbox & Production. Apple lets you download the file once only, so keep it somewhere safe.',
+        link: { label: 'Open Keys', url: 'https://developer.apple.com/account/resources/authkeys/list' },
+      },
+      {
+        title: 'Note the Key ID and the Team ID',
+        body: "The Key ID is on the key's page (10 letters and numbers). The Team ID is in Membership details.",
+        link: { label: 'Open Membership details', url: 'https://developer.apple.com/account#MembershipDetailsCard' },
+      },
+      {
+        title: 'Paste them here',
+        body: 'Open the .p8 file in a text editor and copy all of it, including the BEGIN and END lines. The bundle ID is the iPhone app\'s: com.daizo.app. For the environment write production (App Store and TestFlight builds); a phone with a build run from Xcode is still reached, it just takes Apple one extra answer the first time.',
+      },
+    ],
+    fields: [
+      {
+        key: 'keyId',
+        label: 'Key ID',
+        type: 'text',
+        placeholder: 'ABC123DEFG',
+        pattern: /^[A-Z0-9]{10}$/,
+        patternHint: 'The Key ID is 10 capital letters and numbers',
+        fromEnv: () => env.apns.keyId,
+      },
+      {
+        key: 'teamId',
+        label: 'Team ID',
+        type: 'text',
+        placeholder: 'ABC123DEFG',
+        pattern: /^[A-Z0-9]{10}$/,
+        patternHint: 'The Team ID is 10 capital letters and numbers',
+        fromEnv: () => env.apns.teamId,
+      },
+      {
+        key: 'privateKey',
+        label: 'Key file (.p8)',
+        type: 'secret',
+        placeholder: '-----BEGIN PRIVATE KEY----- ...',
+        // A box in the panel is one line, so the file arrives with its line
+        // breaks gone. Only the key itself is kept (see normalize).
+        pattern: /^(?:-----BEGIN PRIVATE KEY-----)?[A-Za-z0-9+/=\s]{100,2000}(?:-----END PRIVATE KEY-----)?$/,
+        patternHint: 'Paste the whole .p8 file, from -----BEGIN PRIVATE KEY----- to -----END PRIVATE KEY-----',
+        normalize: (value) =>
+          value
+            .replace(/-----(BEGIN|END) PRIVATE KEY-----/g, '')
+            .replace(/\s+/g, ''),
+        fromEnv: () => env.apns.privateKey,
+      },
+      {
+        key: 'bundleId',
+        label: 'Bundle ID',
+        type: 'text',
+        placeholder: 'com.daizo.app',
+        pattern: /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/,
+        patternHint: 'Write the bundle ID exactly as in Xcode, for example com.daizo.app',
+        fromEnv: () => env.apns.bundleId,
+      },
+      {
+        key: 'environment',
+        label: 'Environment',
+        type: 'text',
+        placeholder: 'production',
+        pattern: /^(?:production|sandbox)$/,
+        patternHint: 'Write production or sandbox',
+        help: 'Where a call is sent first: production for App Store and TestFlight builds, sandbox for builds run from Xcode.',
+        fromEnv: () => env.apns.environment,
+      },
+    ],
+  },
+  {
     key: 'google',
     name: 'Google Sign-In',
     purpose: 'Lets people sign up and log in with their Google account.',

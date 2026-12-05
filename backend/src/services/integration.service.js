@@ -167,7 +167,9 @@ const readInput = (integration, input = {}) => {
       problems.push(`${field.label}: ${field.patternHint}.`);
       continue;
     }
-    given[field.key] = value;
+    // Kept in one fixed form, where a value can be pasted in several (a key
+    // file with or without its line breaks).
+    given[field.key] = field.normalize ? field.normalize(value) : value;
   }
 
   if (problems.length) throw ApiError.badRequest(problems.join(' '));

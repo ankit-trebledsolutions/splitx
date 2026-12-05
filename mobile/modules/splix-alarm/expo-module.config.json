@@ -4,6 +4,7 @@
     "modules": ["expo.modules.splixalarm.SplixAlarmModule"]
   },
   "apple": {
-    "modules": ["SplixAlarmModule"]
+    "modules": ["SplixAlarmModule"],
+    "appDelegateSubscribers": ["SplixCallAppDelegate"]
   }
 }

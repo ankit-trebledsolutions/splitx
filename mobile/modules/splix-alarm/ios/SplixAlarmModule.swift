@@ -14,16 +14,39 @@ import SwiftUI
  * alarm with the app closed, the phone locked, on silent or in a Focus.
  *
  * AlarmKit exists from iOS 26. Below that `isSupported` is false and index.js
- * hands the app no module at all, so reminders fall back to notifications.
+ * hands the reminder code no module, so reminders fall back to notifications.
  *
- * Incoming-call ringing (showIncomingCall and friends) is Android only; the
- * app checks for those functions before calling them.
+ * Incoming group calls (showIncomingCall and friends, the same API as on
+ * Android) work on every iOS version: CallKit's call screen, woken by VoIP
+ * pushes (CallCenter.swift, VoipPush.swift). index.js hands them to the app
+ * as SplixCalls.
  */
 public class SplixAlarmModule: Module {
+  private var callListener: Int?
+
+  private func notifyJsOfCall(_ type: String, _ call: IncomingCall, _ reason: String?) {
+    sendEvent("onCallEvent", ["type": type, "reason": reason, "call": call.dictionary])
+  }
+
   public func definition() -> ModuleDefinition {
     Name("SplixAlarm")
 
-    Events("onAlarmEvent")
+    Events("onAlarmEvent", "onCallEvent")
+
+    OnCreate {
+      self.callListener = CallCenter.shared.addListener { [weak self] type, call, reason in
+        self?.notifyJsOfCall(type, call, reason)
+      }
+      VoipPush.shared.onToken = { [weak self] token in
+        self?.sendEvent("onCallEvent", ["type": "voipToken", "token": token])
+      }
+    }
+
+    OnDestroy {
+      if let id = self.callListener { CallCenter.shared.removeListener(id) }
+      self.callListener = nil
+      VoipPush.shared.onToken = nil
+    }
 
     Constant("isSupported") { SplixAlarmModule.isSupported }
 
@@ -80,10 +103,12 @@ public class SplixAlarmModule: Module {
       #endif
     }
 
+    // Signing out: nothing may ring for the next person, calls included.
     AsyncFunction("clear") {
       #if canImport(AlarmKit)
       if #available(iOS 26.0, *) { AlarmBridge.clear() }
       #endif
+      CallCenter.shared.signedOut()
     }
 
     Function("getScheduled") { () -> [[String: Any]] in
@@ -118,7 +143,60 @@ public class SplixAlarmModule: Module {
       return nil
     }
 
-    OnStartObserving {
+    // MARK: Incoming group calls
+
+    // Someone is signed in: their groups' calls may ring here (and VoIP pushes are asked for).
+    Function("setSignedIn") {
+      CallCenter.shared.signedIn()
+    }
+
+    // iOS only: signing out, for builds where clear() is not reached (below iOS 26).
+    Function("setSignedOut") {
+      CallCenter.shared.signedOut()
+    }
+
+    // A ring over the app's own connection. The same ring arriving by push as well rings once.
+    AsyncFunction("showIncomingCall") { (call: [String: Any]) -> Bool in
+      guard let parsed = IncomingCall.from(call) else { return false }
+      CallCenter.shared.ringFromApp(parsed)
+      return true
+    }
+
+    AsyncFunction("endIncomingCall") { (groupId: String, at: Double) in
+      if ServerId.isValid(groupId) { CallCenter.shared.endFromApp(groupId: groupId, at: Int64(at)) }
+    }
+
+    Function("getIncomingCall") { () -> [String: Any]? in
+      CallCenter.shared.ringingNow()?.dictionary
+    }
+
+    // iOS shows the call screen itself: there is nothing to bring forward.
+    AsyncFunction("showRingingCall") { () -> Bool in
+      false
+    }
+
+    // The call the person answered on the call screen, to join; once.
+    Function("takeAnsweredCall") { () -> [String: Any]? in
+      CallCenter.shared.takeAnswered()?.dictionary
+    }
+
+    // A tapped "Missed call" notice reaches the app as an ordinary notification.
+    Function("takeCallOpen") { () -> [String: Any]? in
+      nil
+    }
+
+    Function("setActiveCall") { (groupId: String?) in
+      CallCenter.shared.setInCall(groupId)
+    }
+
+    // iOS only: this phone's VoIP push token, for the server; waits up to 10 s
+    // for Apple to hand it out. Null when there is none (no network, or the
+    // build has no push entitlement).
+    AsyncFunction("getVoipToken") { (promise: Promise) in
+      VoipPush.shared.waitForToken(timeout: 10) { token in promise.resolve(token) }
+    }
+
+    OnStartObserving("onAlarmEvent") {
       #if canImport(AlarmKit)
       if #available(iOS 26.0, *) {
         AlarmBridge.observe { [weak self] event in
@@ -128,7 +206,7 @@ public class SplixAlarmModule: Module {
       #endif
     }
 
-    OnStopObserving {
+    OnStopObserving("onAlarmEvent") {
       #if canImport(AlarmKit)
       if #available(iOS 26.0, *) { AlarmBridge.stopObserving() }
       #endif

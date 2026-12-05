@@ -60,7 +60,11 @@ const registerToken = async (userId, token) => {
   const known = await User.exists({ _id: userId, pushTokens: token });
   const previousOwners = await User.find({ _id: { $ne: userId }, pushTokens: token }).distinct('_id');
 
-  await User.updateMany({ _id: { $ne: userId }, pushTokens: token }, { $pull: { pushTokens: token } });
+  // With it goes that phone's VoIP token, if the other account had one (an iPhone).
+  await User.updateMany(
+    { _id: { $ne: userId }, pushTokens: token },
+    { $pull: { pushTokens: token, voipTokens: { pushToken: token } } }
+  );
   // Pull then push (Mongo can't do both on one field at once) so the token lands
   // at the end, and keep only the newest few devices.
   await User.updateOne({ _id: userId }, { $pull: { pushTokens: token } });
@@ -73,7 +77,9 @@ const registerToken = async (userId, token) => {
 };
 
 const removeToken = async (userId, token) => {
-  await User.updateOne({ _id: userId }, { $pull: { pushTokens: token } });
+  // The same phone's VoIP token goes too (voipPush.service): signed out, an
+  // iPhone must not ring for this account's calls.
+  await User.updateOne({ _id: userId }, { $pull: { pushTokens: token, voipTokens: { pushToken: token } } });
   await forgetArmed([userId]);
 };
 
@@ -122,6 +128,40 @@ const silentMessage = ({ data }) => ({
   _contentAvailable: true,
 });
 
+// Sends one message to these Expo tokens, then drops the dead ones.
+const deliver = async (tokens, message) => {
+  const dead = [];
+  const tokenByTicket = new Map();
+
+  for (const batch of chunk(tokens, CHUNK_SIZE)) {
+    const tickets = await post(
+      EXPO_SEND_URL,
+      batch.map((to) => ({ to, ...message }))
+    );
+    tickets.forEach((ticket, i) => {
+      if (ticket.status === 'ok') tokenByTicket.set(ticket.id, batch[i]);
+      else if (ticket.details?.error === 'DeviceNotRegistered') dead.push(batch[i]);
+      else console.error('Push ticket error:', ticket.details?.error ?? ticket.message);
+    });
+  }
+
+  await forgetTokens(dead);
+
+  if (tokenByTicket.size) {
+    setTimeout(() => {
+      checkReceipts(tokenByTicket).catch((err) =>
+        console.error('Push receipt check failed:', err.message)
+      );
+    }, RECEIPT_DELAY_MS).unref();
+  }
+};
+
+const messageOf = ({ title, body, data = {}, categoryId }, { silent = false, ttl } = {}) => {
+  const message = silent ? silentMessage({ data }) : visibleMessage({ title, body, data, categoryId });
+  if (ttl !== undefined) message.ttl = ttl;
+  return message;
+};
+
 /**
  * Sends one push to every device of the given users. Never throws: a push
  * failure must not fail (or slow down) the action that caused it.
@@ -131,45 +171,43 @@ const silentMessage = ({ data }) => ({
  * ttl: seconds a phone that cannot be reached is still tried for, instead of
  * the push services' own weeks. For what is only worth having now, such as a
  * ringing call.
+ * skipTokens: Expo tokens left out, because those phones are reached another
+ * way (an iPhone rung for a call through Apple; see callRing.service).
  */
-const sendToUsers = async (userIds, { title, body, data = {}, categoryId }, { silent = false, ttl } = {}) => {
+const sendToUsers = async (userIds, content, { silent = false, ttl, skipTokens } = {}) => {
   try {
     if (!userIds.length) return;
-    const message = silent ? silentMessage({ data }) : visibleMessage({ title, body, data, categoryId });
-    if (ttl !== undefined) message.ttl = ttl;
+    const message = messageOf(content, { silent, ttl });
     const users = await User.find({ _id: { $in: userIds }, 'pushTokens.0': { $exists: true } })
       .select('pushTokens')
       .lean();
-    const tokens = [...new Set(users.flatMap((u) => u.pushTokens))].filter(isExpoToken);
+    const skip = new Set(skipTokens ?? []);
+    const tokens = [...new Set(users.flatMap((u) => u.pushTokens))].filter(
+      (token) => isExpoToken(token) && !skip.has(token)
+    );
     if (!tokens.length) return;
-
-    const dead = [];
-    const tokenByTicket = new Map();
-
-    for (const batch of chunk(tokens, CHUNK_SIZE)) {
-      const tickets = await post(
-        EXPO_SEND_URL,
-        batch.map((to) => ({ to, ...message }))
-      );
-      tickets.forEach((ticket, i) => {
-        if (ticket.status === 'ok') tokenByTicket.set(ticket.id, batch[i]);
-        else if (ticket.details?.error === 'DeviceNotRegistered') dead.push(batch[i]);
-        else console.error('Push ticket error:', ticket.details?.error ?? ticket.message);
-      });
-    }
-
-    await forgetTokens(dead);
-
-    if (tokenByTicket.size) {
-      setTimeout(() => {
-        checkReceipts(tokenByTicket).catch((err) =>
-          console.error('Push receipt check failed:', err.message)
-        );
-      }, RECEIPT_DELAY_MS).unref();
-    }
+    await deliver(tokens, message);
   } catch (err) {
     console.error('Push send failed:', err.message);
   }
 };
 
-module.exports = { isExpoToken, registerToken, removeToken, sendToUsers };
+/**
+ * The same, to these Expo tokens only (each still belonging to an account:
+ * one that has been signed out of is not sent to). Never throws.
+ */
+const sendToTokens = async (tokens, content, options = {}) => {
+  try {
+    const wanted = [...new Set(tokens)].filter(isExpoToken);
+    if (!wanted.length) return;
+    const owners = await User.find({ pushTokens: { $in: wanted } }).select('pushTokens').lean();
+    const owned = new Set(owners.flatMap((u) => u.pushTokens));
+    const live = wanted.filter((token) => owned.has(token));
+    if (!live.length) return;
+    await deliver(live, messageOf(content, options));
+  } catch (err) {
+    console.error('Push send failed:', err.message);
+  }
+};
+
+module.exports = { isExpoToken, registerToken, removeToken, sendToUsers, sendToTokens };

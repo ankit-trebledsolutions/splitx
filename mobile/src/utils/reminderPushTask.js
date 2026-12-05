@@ -1,7 +1,8 @@
+import { Platform } from 'react-native';
 import { requireOptionalNativeModule } from 'expo';
 import * as Notifications from 'expo-notifications';
 import { applyReminderPush } from './reminderAlarms';
-import { callsSupported } from './incomingCalls';
+import { callsSupported, endIncomingCall, showIncomingCall } from './incomingCalls';
 import { handleChatAction } from './chatNotifications';
 
 /**
@@ -13,8 +14,11 @@ import { handleChatAction } from './chatNotifications';
  *
  * A group call's ring arrives the same way (silently, so that Android hands
  * it to the app instead of showing it). On Android the native side rings
- * before this task is reached; a phone that cannot ring (an iPhone, an older
- * build) is shown an ordinary notification from here instead.
+ * before this task is reached. An iPhone that can ring is sent its rings
+ * through Apple's VoIP pushes instead, and gets this push only when that
+ * could not be sent (no VoIP token yet, or Apple refused it): the ring is
+ * passed on to the native side from here. A build that cannot ring at all is
+ * shown an ordinary notification.
  */
 const TASK = 'splix-reminder-sync';
 
@@ -40,7 +44,14 @@ const dataOf = (payload) => {
 // Where the phone cannot ring for a call: the words the server sent, as a
 // notification that opens the group when tapped.
 const showCallNotification = async (data) => {
-  if (callsSupported || data.action !== 'ring' || !data.groupId) return;
+  if (callsSupported) {
+    // Android has already rung from its own push service.
+    if (Platform.OS !== 'ios') return;
+    if (data.action === 'ring') await showIncomingCall(data);
+    else if (data.action === 'end') await endIncomingCall(data);
+    return;
+  }
+  if (data.action !== 'ring' || !data.groupId) return;
   await Notifications.scheduleNotificationAsync({
     content: {
       title: data.groupName || 'Group call',

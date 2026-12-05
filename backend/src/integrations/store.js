@@ -163,6 +163,10 @@ const r2 = () => {
 
 const stream = () => valuesOf('stream');
 
+// The Apple push key for ringing iPhones (services/apns.client.js), as one set:
+// the panel's values, or the server's.
+const apns = () => valuesOf('apns');
+
 // The address, the timeout and the cache length are the server's business and
 // stay in config/env; the key and the caps can come from the panel.
 const geoapify = () => ({ ...env.geoapify, ...valuesOf('geoapify') });
@@ -190,6 +194,7 @@ module.exports = {
   openai,
   r2,
   stream,
+  apns,
   geoapify,
   googleClientIds,
 };

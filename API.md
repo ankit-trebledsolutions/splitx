@@ -867,9 +867,11 @@ Body: `{ "groupId": "<groupId>", "event": "started" | "ended", "video"?: true | 
   `text` is the sentence for a phone that cannot ring: "Asha started a group video call" (or "voice call", or just "call"). `at` is the server's time in epoch milliseconds; with the group it names the ring. The push is given up on after 45 seconds (as long as a phone rings), so a phone that was out of reach does not ring for a call long over;
 - the realtime event `call:ring` with the same `data`, which is quicker while the app is open. A phone that gets both rings once.
 
-An Android app that knows about calls rings like a phone call from it; an iPhone, or an older Android build, shows `text` as an ordinary notification instead (made by the app's background push task), which opens the group when tapped. A second `started` for the same group within 15 seconds is the same call and rings nobody again.
+An Android app that knows about calls rings like a phone call from it; an older build shows `text` as an ordinary notification instead (made by the app's background push task), which opens the group when tapped. A second `started` for the same group within 15 seconds is the same call and rings nobody again.
 
-**`ended` stops the ringing.** Every other member (muted or not) gets a silent push `data: { type: "call", action: "end", groupId, at }` and the realtime event `call:end` with the same `data`. A phone still ringing for that group stops and shows the call as missed; one that has not had the ring yet shows it as missed when it arrives. It also stops the call's bill (see below), as a hint the billing sweep checks against Stream.
+**iPhones ring through Apple.** An iPhone that registered a VoIP token (`POST /notifications/voip-token`) is sent the ring as an Apple **VoIP push** instead, straight to APNs (`apns-push-type: voip`, topic `<bundle id>.voip`, priority 10, expiring after 45 seconds), whose payload is the same `data`; the app shows it on iOS's own call screen (CallKit), also locked or swiped away. That phone's Expo token is skipped for the ring, so it rings once. If Apple refuses the VoIP push or cannot be reached, the phone gets the ordinary silent push after all. Apple drops an app that is sent VoIP pushes it does not ring for, so `ended` goes to an iPhone through Apple only when it was rung for that call within the last 55 seconds. Needs the Apple push key in the admin panel (Third-Party APIs → Apple push) or the `APNS_*` settings; without it every phone gets the Expo push as before.
+
+**`ended` stops the ringing.** Every other member (muted or not) gets a silent push `data: { type: "call", action: "end", groupId, at }` (an iPhone: see above) and the realtime event `call:end` with the same `data`. A phone still ringing for that group stops and shows the call as missed; one that has not had the ring yet shows it as missed when it arrives. It also stops the call's bill (see below), as a hint the billing sweep checks against Stream.
 
 ### `POST /stream/call-start`
 
@@ -1267,7 +1269,15 @@ Register this device for pushes. Body: `{ "token": "ExponentPushToken[...]" }`. 
 
 ### `DELETE /notifications/push-token`
 
-Unregister this device (call on logout). Body: `{ "token": "ExponentPushToken[...]" }`.
+Unregister this device (call on logout). Body: `{ "token": "ExponentPushToken[...]" }`. Also forgets the VoIP token linked to it.
+
+### `POST /notifications/voip-token`
+
+iPhone: register this phone's Apple VoIP push token, through which incoming group calls ring (see "iPhones ring through Apple"). Body: `{ "token": "<hex>", "pushToken"?: "ExponentPushToken[...]" }`. `token` is the hex token PushKit hands out (64–200 hex characters); `pushToken` is the same phone's Expo token, when it has one, so that phone is not also sent the Expo ring. The token (and any entry linked to the same `pushToken`) is moved off any other account; an account keeps its 10 most recent. `400` for a token that is not hex.
+
+### `DELETE /notifications/voip-token`
+
+Unregister it (call on logout). Body: `{ "token": "<hex>" }`. Tokens Apple reports as no longer valid are dropped by the server itself.
 
 ### `GET /notifications`
 

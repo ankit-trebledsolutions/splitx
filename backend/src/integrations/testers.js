@@ -2,6 +2,7 @@ const { StreamClient } = require('@stream-io/node-sdk');
 const { PutObjectCommand, DeleteObjectCommand } = require('@aws-sdk/client-s3');
 const env = require('../config/env');
 const r2Storage = require('../storage/r2.storage');
+const apnsClient = require('../services/apns.client');
 
 /**
  * Asks each provider whether it accepts a set of keys, before they are saved.
@@ -241,4 +242,35 @@ const google = async (values) => {
   );
 };
 
-module.exports = { outside, resend, openai, r2, stream, geoapify, google };
+// Apple has no "is this key good" question. What it does have: a push to a
+// phone that does not exist is refused for the key first and for the phone
+// second, so "BadDeviceToken" means the key, the Key ID, the Team ID and the
+// bundle ID were all accepted, and nothing reached anybody.
+const APNS_REFUSALS = {
+  InvalidProviderToken:
+    'Apple did not accept the key. Check the Key ID and the Team ID, and that this key has Apple Push Notifications service turned on.',
+  TopicDisallowed: 'Apple does not let this key send to this bundle ID. Check the bundle ID, and that the key is from the same team as the app.',
+  BadTopic: 'Apple does not know this bundle ID. Check it is written exactly as in Xcode.',
+  DeviceTokenNotForTopic: 'Apple does not know this bundle ID. Check it is written exactly as in Xcode.',
+  Forbidden: 'Apple refused the key. Check that it has Apple Push Notifications service turned on.',
+};
+
+const apns = async (values) => {
+  if (!values.keyId || !values.teamId || !values.privateKey || !values.bundleId) {
+    return failed('Enter the Key ID, the Team ID, the key file and the bundle ID.');
+  }
+  const cfg = apnsClient.configFrom(values);
+  if (!cfg) return failed('That is not an Apple push key. Paste the whole .p8 file, including its BEGIN and END lines.');
+
+  const answer = await apnsClient.probe(cfg);
+  if (answer.ok) {
+    return ok(
+      `Apple accepted the key (${cfg.environment}).`,
+      'A real iPhone call is the only full proof: ring an iPhone that has the new app version.'
+    );
+  }
+  if (answer.reason === 'Timeout' || answer.reason === 'Unreachable') return unreachable('Apple');
+  return failed(APNS_REFUSALS[answer.reason] || `Apple refused the key (${answer.reason}).`);
+};
+
+module.exports = { outside, resend, openai, r2, stream, geoapify, apns, google };

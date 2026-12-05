@@ -1,6 +1,7 @@
 const asyncHandler = require('../utils/asyncHandler');
 const notificationService = require('../services/notification.service');
 const pushService = require('../services/push.service');
+const voipPush = require('../services/voipPush.service');
 
 const listNotifications = asyncHandler(async (req, res) => {
   const notifications = await notificationService.listForUser(req.user._id);
@@ -37,9 +38,22 @@ const removePushToken = asyncHandler(async (req, res) => {
   res.json({ success: true, message: 'Push token removed' });
 });
 
+// An iPhone's PushKit token, so group calls ring it with the iPhone call screen.
+const registerVoipToken = asyncHandler(async (req, res) => {
+  await voipPush.registerToken(req.user._id, { token: req.body.token, pushToken: req.body.pushToken });
+  res.json({ success: true, message: 'VoIP token registered' });
+});
+
+const removeVoipToken = asyncHandler(async (req, res) => {
+  await voipPush.removeToken(req.user._id, req.body.token);
+  res.json({ success: true, message: 'VoIP token removed' });
+});
+
 module.exports = {
   registerPushToken,
   removePushToken,
+  registerVoipToken,
+  removeVoipToken,
   listNotifications,
   markRead,
   markAllRead,

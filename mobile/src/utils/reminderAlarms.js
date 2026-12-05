@@ -5,6 +5,7 @@ import { hasToken } from '../api/sessionToken';
 import { fetchMyReminders, markRemindersArmed } from '../api/reminders.api';
 import { isServerId, serverIdOrNull } from './serverId';
 import { readTimer, stopTimer, timerAlarm } from './taskTimer';
+import { forbidIncomingCalls } from './incomingCalls';
 
 /**
  * Reminders that ring like an alarm.
@@ -191,6 +192,8 @@ export const syncReminderAlarms = () => {
 // Signing out: nothing may ring for whoever uses this phone next.
 export const clearReminderAlarms = async () => {
   epoch += 1;
+  // Group calls too: on an iPhone below iOS 26 SplixAlarm is null, so its clear() is not reached.
+  forbidIncomingCalls();
   try {
     await stopTimer({ tell: false });
     if (SplixAlarm) await SplixAlarm.clear();

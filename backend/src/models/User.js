@@ -77,6 +77,23 @@ const userSchema = new mongoose.Schema(
     lastSeenAt: { type: Date, default: null },
     // Expo push tokens, one per device this user is logged in on.
     pushTokens: { type: [String], default: [], select: false },
+    // iPhones that ring for group calls with the iPhone call screen: one
+    // PushKit (VoIP) token per phone, sent straight to Apple
+    // (services/voipPush.service.js). `pushToken` is the same phone's Expo
+    // token, which then gets no call pushes through Expo. `environment` is
+    // where Apple took the token (sandbox for builds run from Xcode), once known.
+    voipTokens: {
+      type: [
+        {
+          _id: false,
+          token: { type: String, required: true },
+          pushToken: { type: String },
+          environment: { type: String, enum: ['production', 'sandbox'] },
+        },
+      ],
+      default: [],
+      select: false,
+    },
     // False until the person enters the code emailed to them. Accounts from
     // before verification existed have no value here and count as verified, so
     // always test with `=== false`, never with a plain falsy check. No default

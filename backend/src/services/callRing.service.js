@@ -1,4 +1,5 @@
 const pushService = require('./push.service');
+const voipPush = require('./voipPush.service');
 const realtime = require('../realtime/socket');
 
 /**
@@ -18,6 +19,13 @@ const realtime = require('../realtime/socket');
  * notification, with the words sent in `text`. Both also go over the socket,
  * which is quicker while the app is open; the phone ignores whichever of the
  * two arrives second.
+ *
+ * An iPhone whose app has handed over a VoIP token (voipPush.service) is rung
+ * through Apple instead, with the iPhone's own call screen, and gets no call
+ * pushes through Expo. Apple requires such a phone to show a call for every
+ * VoIP push it gets, so "stop ringing" goes to it only while it could still be
+ * ringing: within RING_SECONDS of the ring it was sent. Later than that the
+ * phone has stopped by itself.
  */
 const TYPE = 'call';
 
@@ -43,6 +51,12 @@ const RING_WINDOW_MS = 5 * 60 * 1000;
 const lastRing = new Map();
 // groupId -> when they rang within the last RING_WINDOW_MS. Never cleared by end().
 const recentRings = new Map();
+// groupId -> { at, to }: the last ring, and whom it was sent to, until end().
+const lastRung = new Map();
+
+// After this long a phone has stopped ringing for a call by itself; a little
+// over RING_SECONDS, for the time the ring took to arrive.
+const STILL_RINGING_MS = (RING_SECONDS + 10) * 1000;
 
 const ringsWithin = (groupId, now) =>
   (recentRings.get(groupId) ?? []).filter((at) => now - at < RING_WINDOW_MS);
@@ -58,6 +72,34 @@ const forgetOldRings = (now) => {
       if (!ringsWithin(groupId, now).length) recentRings.delete(groupId);
     }
   }
+  if (lastRung.size >= 500) {
+    for (const [groupId, ring] of lastRung) {
+      if (now - ring.at > STILL_RINGING_MS) lastRung.delete(groupId);
+    }
+  }
+};
+
+/**
+ * Sends `data` to these people's phones: through Apple to iPhones with a VoIP
+ * token among `viaApple` (all of them when not given), and through Expo to
+ * every other phone. iPhones with a VoIP token get nothing through Expo, unless
+ * Apple could not be asked: then they are rung the old way.
+ */
+const deliver = async (to, data, { now, viaApple } = {}) => {
+  const devices = await voipPush.devicesOf(to).catch((err) => {
+    console.error('Call ring: VoIP phones not looked up:', err.message);
+    return [];
+  });
+  const skipTokens = devices.map((device) => device.pushToken).filter(Boolean);
+  const ringing = viaApple ? devices.filter((device) => viaApple.has(device.userId)) : devices;
+  const options = { silent: true, ttl: RING_SECONDS };
+
+  const [, apple] = await Promise.all([
+    pushService.sendToUsers(to, { data }, skipTokens.length ? { ...options, skipTokens } : options),
+    voipPush.sendCall(ringing, data, { expiresAt: now + RING_SECONDS * 1000 }),
+  ]);
+  const retry = apple.failed.map((device) => device.pushToken).filter(Boolean);
+  if (retry.length) await pushService.sendToTokens(retry, { data }, options);
 };
 
 /**
@@ -116,8 +158,10 @@ const ring = async ({ group, caller, video, now = Date.now() }) => {
       at: now,
     };
 
+    lastRung.set(groupId, { at: now, to: new Set(to) });
+
     for (const userId of to) realtime.emitToUser(userId, 'call:ring', data);
-    await pushService.sendToUsers(to, { data }, { silent: true, ttl: RING_SECONDS });
+    await deliver(to, data, { now });
     return { to, data };
   } catch (err) {
     console.error('Call ring failed:', err.message);
@@ -136,12 +180,17 @@ const end = async ({ group, by, now = Date.now() }) => {
     // The next call in this group is a new one, however soon it starts (within
     // RING_LIMIT, which this leaves alone).
     lastRing.delete(groupId);
+    const rung = lastRung.get(groupId);
+    lastRung.delete(groupId);
 
     const to = group.members.map(idOf).filter((id) => id !== idOf(by));
     const data = { type: TYPE, action: 'end', groupId, at: now };
 
+    // Only iPhones that may still be ringing for it are told through Apple.
+    const stillRinging = rung && now - rung.at <= STILL_RINGING_MS ? rung.to : new Set();
+
     for (const userId of to) realtime.emitToUser(userId, 'call:end', data);
-    await pushService.sendToUsers(to, { data }, { silent: true, ttl: RING_SECONDS });
+    await deliver(to, data, { now, viaApple: stillRinging });
     return { to, data };
   } catch (err) {
     console.error('Call end not sent:', err.message);
@@ -149,4 +198,4 @@ const end = async ({ group, by, now = Date.now() }) => {
   }
 };
 
-module.exports = { TYPE, RING_SECONDS, SAME_CALL_MS, RING_LIMIT, RING_WINDOW_MS, ringersOf, ring, end };
+module.exports = { TYPE, RING_SECONDS, SAME_CALL_MS, RING_LIMIT, RING_WINDOW_MS, STILL_RINGING_MS, ringersOf, ring, end };

@@ -1,3 +1,4 @@
+const fs = require('fs');
 require('dotenv').config();
 
 const isProduction = (process.env.NODE_ENV || 'development') === 'production';
@@ -164,6 +165,38 @@ const reminderSweep = (process.env.REMINDER_SWEEP || (isProduction ? 'on' : 'off
 // push security is off. Steps: docs/expo-push-security.md.
 const expoAccessToken = (process.env.EXPO_ACCESS_TOKEN || '').trim();
 
+// iPhone call ringing (services/apns.client.js). A group call rings an iPhone
+// through a VoIP push sent straight to Apple, because Expo's push service
+// cannot send that kind. It needs the Apple push key (.p8, with "Apple Push
+// Notifications service" enabled), its Key ID and the Team ID. The admin panel
+// (Third-Party APIs > Apple push) can hold the same values, and wins.
+//
+// The key goes in APNS_PRIVATE_KEY (the file's text; on one line, write the
+// line breaks as \n, or leave them out) or as a path in APNS_KEY_FILE. Without
+// a key iPhones are rung as before: a silent Expo push.
+//
+// APNS_ENVIRONMENT is where a push is tried first: production (TestFlight and
+// App Store builds) or sandbox (builds run from Xcode). A phone from the other
+// kind of build is still reached: Apple says so, and the push is sent there.
+const readApnsKeyFile = (file) => {
+  if (!file) return '';
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch (err) {
+    console.warn(`[apns] APNS_KEY_FILE could not be read (${err.code || err.message}): iPhone calls ring as plain pushes`);
+    return '';
+  }
+};
+const apns = {
+  keyId: (process.env.APNS_KEY_ID || '').trim(),
+  teamId: (process.env.APNS_TEAM_ID || '').trim(),
+  privateKey: process.env.APNS_PRIVATE_KEY
+    ? process.env.APNS_PRIVATE_KEY.replace(/\\n/g, '\n')
+    : readApnsKeyFile((process.env.APNS_KEY_FILE || '').trim()),
+  bundleId: (process.env.APNS_BUNDLE_ID || 'com.daizo.app').trim(),
+  environment: (process.env.APNS_ENVIRONMENT || 'production').trim().toLowerCase() === 'sandbox' ? 'sandbox' : 'production',
+};
+
 // Admin panel. The panel is a browser on a different origin to the API, and it
 // authenticates with a cookie, so its origins must be listed explicitly —
 // a wildcard is not allowed alongside credentials. The mobile app is
@@ -257,6 +290,7 @@ module.exports = {
   settingsKey,
   reminderSweep,
   expoAccessToken,
+  apns,
   // Admin sessions are shorter-lived than the mobile app's: a panel that can
   // delete accounts should not stay signed in for a week by default.
   adminJwtExpiresIn: process.env.ADMIN_JWT_EXPIRES_IN || '8h',
