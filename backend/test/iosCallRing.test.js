@@ -214,7 +214,9 @@ test('signing out of a phone takes its VoIP token with its Expo token', async (t
   t.mock.method(User, 'updateOne', async (filter, update) => writes.push(update));
   t.mock.method(require('../src/models/Reminder'), 'updateMany', async () => {});
   await pushService.removeToken(BEN, BEN_EXPO);
-  assert.deepEqual(writes, [{ $pull: { pushTokens: BEN_EXPO, voipTokens: { pushToken: BEN_EXPO } } }]);
+  assert.deepEqual(writes, [
+    { $pull: { pushTokens: BEN_EXPO, chatStackTokens: BEN_EXPO, voipTokens: { pushToken: BEN_EXPO } } },
+  ]);
 });
 
 test('without an Apple push key no phone is looked up for VoIP, so everyone is rung as before', async (t) => {

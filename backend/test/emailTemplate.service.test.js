@@ -56,7 +56,7 @@ test('an edited email goes out as edited', async (t) => {
   assert.match(mail.html, /<p>Hello Alex, use 482913\.<\/p>/);
   assert.equal(mail.text, 'Hello Alex, use 482913.');
   // Still inside the Splix frame: only the inside of the card is the admin's.
-  assert.match(mail.html, /<title>Splix<\/title>/);
+  assert.match(mail.html, /<title>Daizo<\/title>/);
 });
 
 test('a database failure costs the custom wording, never the email', async (t) => {

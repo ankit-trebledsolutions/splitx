@@ -24,7 +24,7 @@ const login = asyncHandler(async (req, res) => {
 
 // One endpoint serves both Google sign-up and sign-in.
 const googleLogin = asyncHandler(async (req, res) => {
-  const { user, token } = await authService.loginWithGoogle(req.body.idToken);
+  const { user, token } = await authService.loginWithGoogle(req.body.idToken, { intent: req.body.intent });
   res.json({ success: true, data: { user, token } });
 });
 

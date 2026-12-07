@@ -52,7 +52,23 @@ const deliver = async ({ to, subject, html, text }) => {
     const detail = await res.text().catch(() => '');
     throw new Error(`Resend responded ${res.status}: ${detail.slice(0, 300)}`);
   }
-  return { delivered: true };
+  // Resend's id for the email: searchable in its dashboard (Emails), which
+  // shows whether it was delivered, bounced or held back.
+  // Not having it is no reason to call the email unsent.
+  let id = null;
+  try {
+    id = (await res.json())?.id || null;
+  } catch {
+    // An answer without a readable body.
+  }
+  return { delivered: true, id };
+};
+
+// "j***@gmail.com": enough to match a complaint to a log line, without
+// writing people's addresses into the server logs.
+const masked = (address) => {
+  const [local = '', domain = ''] = String(address).split('@');
+  return `${local.slice(0, 1)}***@${domain}`;
 };
 
 /**
@@ -61,7 +77,11 @@ const deliver = async ({ to, subject, html, text }) => {
  */
 const send = async (to, key, vars) => {
   const mail = await emailTemplates.renderForSend(key, vars);
-  return deliver({ to, ...mail });
+  const result = await deliver({ to, ...mail });
+  // One line per code email, so "I never got the code" can be traced:
+  // accepted here means Resend has it; its dashboard says what happened next.
+  if (result.delivered) console.log(`[email] ${key} accepted by Resend for ${masked(to)} (id ${result.id || 'unknown'})`);
+  return result;
 };
 
 /**

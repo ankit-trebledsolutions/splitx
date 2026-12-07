@@ -123,11 +123,13 @@ const Step = ({ header, title, subtitle, onBack, footer, children }) => {
 };
 
 const CreateGroupScreen = ({ navigation, route }) => {
-  // "Plan a trip" buttons open this with { groupType: 'trip' } already picked.
-  const startType = route?.params?.groupType ?? 'home';
+  // "Plan a trip" buttons open this with { groupType: 'trip' } already picked,
+  // and then the "What is this group for?" step is skipped: they said already.
+  const presetType = route?.params?.groupType;
+  const startType = presetType ?? 'home';
   const styles = useStyles(makeStyles);
   // 'type' (what is it for) -> 'details' (its name) -> 'lists' (what it manages)
-  const [step, setStep] = useState('type');
+  const [step, setStep] = useState(presetType ? 'details' : 'type');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [groupType, setGroupType] = useState(startType);
@@ -245,10 +247,15 @@ const CreateGroupScreen = ({ navigation, route }) => {
   if (step === 'details') {
     return (
       <Step
-        header={`${typeLabel(groupType)} group`}
-        title="What is it called?"
+        header={presetType === 'trip' && isTrip ? 'Plan a trip' : `${typeLabel(groupType)} group`}
+        title={presetType === 'trip' && isTrip ? 'Name your trip' : 'What is it called?'}
         subtitle={isTrip ? 'A name, and when the trip starts.' : 'Give the group a name everyone will recognise.'}
-        onBack={() => !loading && setStep('type')}
+        onBack={() => {
+          if (loading) return;
+          // Opened straight on this step: back is where they came from.
+          if (presetType && navigation.canGoBack()) navigation.goBack();
+          else setStep('type');
+        }}
         footer={
           <GradientButton
             pill

@@ -280,7 +280,9 @@ const setActive = async (id, isActive, actor) => {
   return user;
 };
 
-const deleteUser = async (id, actor) => {
+// `force` deletes even with expenses still open with other members; the panel
+// only sends it after asking the administrator a second time.
+const deleteUser = async (id, actor, { force = false } = {}) => {
   const user = await User.findById(id);
   if (!user) throw ApiError.notFound('User not found');
   assertVisible(user, actor);
@@ -291,7 +293,7 @@ const deleteUser = async (id, actor) => {
   // the row alone leaves other people's groups and expenses referring to
   // somebody who no longer exists. userDeletion cleans those up, and refuses
   // when the removal would rewrite what other members owe each other.
-  await userDeletion.deleteUser(id);
+  await userDeletion.deleteUser(id, { force });
   realtime.disconnectUser(id);
   return user;
 };

@@ -60,12 +60,17 @@ const appleSchema = {
   body: z.object({
     identityToken: z.string().min(1, 'Apple identity token is required').max(8192),
     name: z.string().trim().max(60).optional(),
+    intent: z.enum(['login', 'signup']).optional(),
   }),
 };
 
+// `intent` says which screen the button was on: from Log in, no account is
+// made for somebody new (they are asked first); from Sign up, or from a build
+// that sends nothing, it is.
 const googleSchema = {
   body: z.object({
     idToken: z.string().min(1, 'Google ID token is required'),
+    intent: z.enum(['login', 'signup']).optional(),
   }),
 };
 

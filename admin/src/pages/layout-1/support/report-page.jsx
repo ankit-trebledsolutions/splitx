@@ -333,7 +333,7 @@ const ReportPage = () => {
   return (
     <>
       <Helmet>
-        <title>{`${report.subject} - Support - Splix Admin`}</title>
+        <title>{`${report.subject} - Support - Daizo Admin`}</title>
       </Helmet>
 
       <div className="container">

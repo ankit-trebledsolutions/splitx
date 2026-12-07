@@ -32,7 +32,7 @@ const EmailTemplate = () => {
   return (
     <>
       <Helmet>
-        <title>Email Templates - Splix Admin</title>
+        <title>Email Templates - Daizo Admin</title>
       </Helmet>
 
       <div className="container">

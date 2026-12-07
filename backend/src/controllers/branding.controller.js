@@ -1,3 +1,4 @@
+const path = require('path');
 const asyncHandler = require('../utils/asyncHandler');
 const branding = require('../services/branding.service');
 const { absoluteUrl, inviteBaseUrl } = require('../utils/publicUrl');
@@ -37,4 +38,19 @@ const removeLogo = asyncHandler(async (req, res) => {
   res.json({ success: true, data: { settings: view(req, await branding.removeLogo(req.user)) } });
 });
 
-module.exports = { getPublic, getSettings, updateSettings, uploadLogo, removeLogo };
+// The logo as an image address that always works: the one uploaded in the
+// panel when there is one, the built-in Daizo logo otherwise. Emails and the
+// web join page point here, so they follow the panel without being re-sent.
+// Under /api so the Nginx in front passes it on in every set-up.
+const BUILT_IN_LOGO = path.join(__dirname, '..', 'assets', 'daizo-logo-128.png');
+const logoImage = asyncHandler(async (req, res) => {
+  const settings = await branding.cachedBranding();
+  const uploaded = absoluteUrl(req, settings.logo?.url);
+  if (uploaded) {
+    res.set('Cache-Control', 'public, max-age=300').redirect(302, uploaded);
+    return;
+  }
+  res.set('Cache-Control', 'public, max-age=86400').type('png').sendFile(BUILT_IN_LOGO);
+});
+
+module.exports = { getPublic, getSettings, updateSettings, uploadLogo, removeLogo, logoImage };

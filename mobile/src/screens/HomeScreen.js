@@ -227,6 +227,8 @@ const HomeScreen = ({ navigation }) => {
 
   const runQuickAction = (key) => {
     if (key === 'invite-friend') navigation.navigate('InviteFriends');
+    else if (key === 'add-expense') setAddingExpense(true);
+    else if (key === 'plan-trip') navigation.navigate('CreateGroup', { groupType: 'trip' });
     else navigation.navigate('CreateGroup');
   };
 

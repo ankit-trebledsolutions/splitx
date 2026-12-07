@@ -44,7 +44,7 @@ const styles = `
     background: #060D11; color: #E6F1F5; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding: 24px 16px; }
   .card { width: 100%; max-width: 420px; background: #0E171D; border: 1px solid #1C2A33; border-radius: 20px; padding: 28px 24px; text-align: center; }
   .brand { display: flex; align-items: center; justify-content: center; gap: 10px; color: #8A97A6; font-size: 14px; font-weight: 600; letter-spacing: .4px; }
-  .brand img { width: 28px; height: 28px; border-radius: 50%; object-fit: contain; }
+  .brand img { width: 32px; height: 32px; border-radius: 8px; object-fit: contain; }
   .eyebrow { margin: 26px 0 6px; color: #8A97A6; font-size: 12px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; }
   h1 { margin: 0; font-size: 26px; line-height: 1.2; font-weight: 800; overflow-wrap: anywhere; }
   .meta { margin: 10px 0 0; color: #B7C3CC; font-size: 14px; }

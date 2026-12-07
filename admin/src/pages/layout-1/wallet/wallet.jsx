@@ -56,7 +56,7 @@ const Wallet = () => {
   return (
     <>
       <Helmet>
-        <title>Wallet - Splix Admin</title>
+        <title>Wallet - Daizo Admin</title>
       </Helmet>
 
       <div className="container">

@@ -256,10 +256,19 @@ const ExpenseDetailScreen = ({ route, navigation }) => {
                 {index > 0 && <View style={styles.divider} />}
                 <View style={styles.cardRow}>
                   <Avatar name={split.user?.name} size={32} solid />
-                  <Text style={styles.splitName} numberOfLines={1}>
-                    {split.user?.name}
-                    {isMe ? ' (You)' : ''}
-                  </Text>
+                  <View style={styles.splitWho}>
+                    <Text style={styles.splitName} numberOfLines={1}>
+                      {split.user?.name}
+                      {isMe ? ' (You)' : ''}
+                    </Text>
+                    {/* When their share was marked paid (stored by the server
+                        as settledAt). Older payments have no time saved. */}
+                    {split.settled && !isPayerSplit && split.settledAt ? (
+                      <Text style={styles.paidAt} numberOfLines={1}>
+                        Paid {formatDate(split.settledAt)}, {formatTime(split.settledAt)}
+                      </Text>
+                    ) : null}
+                  </View>
                   <Text style={styles.splitAmount}>{usd(split.amount)}</Text>
 
                   {split.settled || isPayerSplit ? (
@@ -480,7 +489,9 @@ const makeStyles = (theme) => StyleSheet.create({
     marginTop: spacing.lg,
     marginBottom: spacing.sm,
   },
-  splitName: { flex: 1, color: theme.text, fontSize: 13, fontWeight: '600' },
+  splitWho: { flex: 1 },
+  splitName: { color: theme.text, fontSize: 13, fontWeight: '600' },
+  paidAt: { color: theme.textMuted, fontSize: 11, marginTop: 2 },
   splitAmount: { color: theme.text, fontSize: 14, fontWeight: '700' },
   paid: { color: theme.accentGreen, fontSize: 11, fontWeight: '600', width: 62, textAlign: 'right' },
   pending: { color: theme.warning, fontSize: 11, fontWeight: '600', width: 62, textAlign: 'right' },

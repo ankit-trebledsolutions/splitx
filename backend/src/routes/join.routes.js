@@ -6,7 +6,7 @@ const env = require('../config/env');
 const groupService = require('../services/group.service');
 const appRelease = require('../services/appRelease.service');
 const branding = require('../services/branding.service');
-const { absoluteUrl, inviteLinkFor } = require('../utils/publicUrl');
+const { absoluteUrl, inviteLinkFor, publicOrigin } = require('../utils/publicUrl');
 const { INVITE_CODE_PATTERN } = require('../utils/inviteCode');
 const { renderJoinPage } = require('../views/joinPage');
 
@@ -66,7 +66,8 @@ router.get(
       invite,
       code,
       appName: brand.appName,
-      logoUrl: absoluteUrl(req, brand.logo?.url),
+      // The built-in Daizo logo when none was uploaded (routes/app.routes.js).
+      logoUrl: absoluteUrl(req, brand.logo?.url) || `${publicOrigin(req)}/api/v1/app/logo.png`,
       link: inviteLinkFor(req, invite?.code ?? code),
       downloadUrl: release.android.downloadUrl,
       appStoreUrl: env.stores.appStoreUrl,

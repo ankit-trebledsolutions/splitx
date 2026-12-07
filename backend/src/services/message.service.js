@@ -6,6 +6,7 @@ const groupService = require('./group.service');
 const storedFileService = require('./storedFile.service');
 const faceScanWorker = require('./faceScan.worker');
 const pushService = require('./push.service');
+const chatActionToken = require('../utils/chatActionToken');
 // Called as realtime.emitToGroup(...), never destructured, so tests can swap the function.
 const realtime = require('../realtime/socket');
 
@@ -103,18 +104,54 @@ const publishUpdate = (message) => {
 
 // What a notification says for a message without words.
 const SNIPPETS = { image: '\u{1F4F7} Photo', audio: '\u{1F3A4} Voice message', file: '\u{1F4CE} File' };
+const EMOJI = { image: '\u{1F4F7}', video: '\u{1F3A5}', audio: '\u{1F3A4}', file: '\u{1F4CE}' };
+
+// What kind of message it is, for a phone that stacks a chat's notifications:
+// it folds photos (or videos) sent one after another into "3 photos".
+const kindOf = (message) => {
+  if (message.type === 'file' && /^video\//.test(message.attachment?.mimeType ?? '')) return 'video';
+  return ['image', 'audio', 'file'].includes(message.type) ? message.type : 'text';
+};
+
 const snippetOf = (message) => {
   const text = (message.text ?? '').trim();
   if (text) return text.length > 160 ? `${text.slice(0, 157)}...` : text;
-  if (message.type === 'file' && /^video\//.test(message.attachment?.mimeType ?? '')) return '\u{1F3A5} Video';
+  if (kindOf(message) === 'video') return '\u{1F3A5} Video';
   return SNIPPETS[message.type] ?? 'New message';
 };
 
+// One line of a stacked notification: the words, with the file's emoji in
+// front when the message carries a file and a caption.
+const lineOf = (message) => {
+  const snippet = snippetOf(message);
+  const kind = kindOf(message);
+  const hasWords = Boolean((message.text ?? '').trim());
+  return kind !== 'text' && hasWords ? `${EMOJI[kind]} ${snippet}` : snippet;
+};
+
+/**
+ * What every chat push carries besides its title and body, so an Android phone
+ * can stack a chat's messages into one notification (sender, line, kind, time)
+ * and act on its buttons while the app is closed (actionToken, added per
+ * person: a key for this one chat; see utils/chatActionToken.js). Those phones
+ * are sent it data-only (push.service sendToEachUser, `stackable`); iPhones
+ * and older Android builds get the usual titled push and ignore these fields.
+ */
+const stackFields = (kind, target, message) => ({
+  chatKey: chatActionToken.chatKey(kind, target),
+  messageId: String(message._id),
+  senderId: String(message.sender?._id ?? message.sender ?? ''),
+  senderName: message.sender?.name ?? 'Someone',
+  kind: kindOf(message),
+  line: lineOf(message),
+  sentAt: new Date(message.createdAt ?? Date.now()).toISOString(),
+});
+
 /**
  * Tells the group's other members about a new chat message, as a push with
- * "Reply" and "Mark as read" on it. Not those who muted the group, and not
- * anyone with this chat on screen right now. Not awaited by the sender, and
- * never throws: a push that fails must not fail the message.
+ * "Reply", "Mark as read" and "Mute" on it. Not those who muted the group, and
+ * not anyone with this chat on screen right now. Not awaited by the sender,
+ * and never throws: a push that fails must not fail the message.
  */
 const notifyChat = (group, message) => {
   try {
@@ -124,17 +161,14 @@ const notifyChat = (group, message) => {
       .map((member) => String(member._id ?? member))
       .filter((id) => id !== senderId && !muted.has(id) && !realtime.isViewingGroup(id, group._id));
     if (!to.length) return;
-    pushService.sendToUsers(to, {
+    const groupId = String(group._id);
+    const data = { type: 'chat', groupId, groupName: group.name, ...stackFields('chat', groupId, message) };
+    pushService.sendToEachUser(to, (userId) => ({
       title: group.name,
       body: `${message.sender?.name ?? 'Someone'}: ${snippetOf(message)}`,
-      data: {
-        type: 'chat',
-        groupId: String(group._id),
-        groupName: group.name,
-        messageId: String(message._id),
-      },
+      data: { ...data, actionToken: chatActionToken.sign(userId, 'chat', groupId) },
       categoryId: 'chat-message',
-    });
+    }), { stackable: true });
   } catch (err) {
     console.error('[chat] notification not sent:', err.message);
   }
@@ -369,6 +403,7 @@ module.exports = {
   listMessages,
   markRead,
   notifyChat,
+  stackFields,
   sendMessage,
   sendAttachment,
   deleteMessage,

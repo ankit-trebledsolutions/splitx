@@ -14,13 +14,14 @@ import { radius, spacing, useStyles, useTheme } from '../theme';
 import AppAlert from '../components/AppAlert';
 import { phoneError } from '../utils/profileValidation';
 
-const RegisterScreen = ({ navigation }) => {
+const RegisterScreen = ({ navigation, route }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const { register, loginWithGoogle } = useAuth();
   const { appName } = useBranding();
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  // Filled in when Log in found no account for the email typed there.
+  const [email, setEmail] = useState(route?.params?.email ?? '');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPass, setConfirmPass] = useState('');
@@ -78,7 +79,7 @@ const RegisterScreen = ({ navigation }) => {
     }
     setGoogleLoading(true);
     try {
-      await loginWithGoogle();
+      await loginWithGoogle({ intent: 'signup' });
     } catch (err) {
       if (!err.cancelled) AppAlert.alert('Google sign-up failed', err.message);
     } finally {

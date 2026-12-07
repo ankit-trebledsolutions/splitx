@@ -106,7 +106,7 @@ export default function BrandingPage() {
   const [uploadLogo, { isLoading: isUploading }] = useUploadLogoMutation();
   const [removeLogo, { isLoading: isRemoving }] = useRemoveLogoMutation();
 
-  const form = useForm({ defaultValues: { appName: 'Splix' }, mode: 'onChange' });
+  const form = useForm({ defaultValues: { appName: 'Daizo' }, mode: 'onChange' });
   const { isDirty } = form.formState;
   const typedName = form.watch('appName');
 
@@ -162,7 +162,7 @@ export default function BrandingPage() {
     try {
       await removeLogo().unwrap();
       setConfirmRemove(false);
-      toast.success('Back to the Splix logo.');
+      toast.success('Back to the Daizo logo.');
     } catch (err) {
       toast.error(errorMessage(err, 'The logo could not be removed'));
     }
@@ -175,7 +175,7 @@ export default function BrandingPage() {
   return (
     <>
       <Helmet>
-        <title>Branding - {settings?.appName ?? 'Splix'} Admin</title>
+        <title>Branding - {settings?.appName ?? 'Daizo'} Admin</title>
       </Helmet>
 
       <Card>
@@ -185,7 +185,7 @@ export default function BrandingPage() {
             <CardDescription>
               {settings?.updatedAt
                 ? `Last changed ${formatWhen(settings.updatedAt)}.`
-                : 'Never changed: the app is Splix with the Splix logo.'}{' '}
+                : 'Never changed: the app is Daizo with the Daizo logo.'}{' '}
               The name and logo the app and this panel show.
             </CardDescription>
           </CardHeading>
@@ -228,7 +228,7 @@ export default function BrandingPage() {
                           <FormLabel>App name</FormLabel>
                           <FormControl>
                             <Input
-                              placeholder="Splix"
+                              placeholder="Daizo"
                               maxLength={NAME_MAX}
                               autoComplete="off"
                               {...field}
@@ -290,7 +290,7 @@ export default function BrandingPage() {
                   </Badge>
                 ) : (
                   <Badge variant="secondary" appearance="light" size="sm">
-                    Built-in Splix logo
+                    Built-in Daizo logo
                   </Badge>
                 )}
               </div>
@@ -379,7 +379,7 @@ export default function BrandingPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Remove the uploaded logo?</AlertDialogTitle>
             <AlertDialogDescription>
-              The app and this panel go back to the built-in Splix logo. The uploaded file is
+              The app and this panel go back to the built-in Daizo logo. The uploaded file is
               deleted; you can upload it again any time.
             </AlertDialogDescription>
           </AlertDialogHeader>

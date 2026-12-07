@@ -69,7 +69,7 @@ const EmailPage = () => {
   return (
     <>
       <Helmet>
-        <title>{`${template.name} - Splix Admin`}</title>
+        <title>{`${template.name} - Daizo Admin`}</title>
       </Helmet>
 
       <div className="container">

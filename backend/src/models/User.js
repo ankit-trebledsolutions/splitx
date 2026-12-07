@@ -77,6 +77,10 @@ const userSchema = new mongoose.Schema(
     lastSeenAt: { type: Date, default: null },
     // Expo push tokens, one per device this user is logged in on.
     pushTokens: { type: [String], default: [], select: false },
+    // Those of pushTokens whose phone stacks chat messages itself (an Android
+    // build with ChatNotifications): chat pushes reach them data-only, since a
+    // push with a title is shown by Android without the app ever seeing it.
+    chatStackTokens: { type: [String], default: [], select: false },
     // iPhones that ring for group calls with the iPhone call screen: one
     // PushKit (VoIP) token per phone, sent straight to Apple
     // (services/voipPush.service.js). `pushToken` is the same phone's Expo

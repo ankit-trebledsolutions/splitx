@@ -36,7 +36,7 @@ const ThirdPartyApis = () => {
   return (
     <>
       <Helmet>
-        <title>Third-Party APIs - Splix Admin</title>
+        <title>Third-Party APIs - Daizo Admin</title>
       </Helmet>
 
       <div className="space-y-6">

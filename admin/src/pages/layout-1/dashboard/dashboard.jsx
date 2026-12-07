@@ -118,13 +118,13 @@ const Dashboard = () => {
   return (
     <div className="container">
       <Helmet>
-        <title>Dashboard - Splix Admin</title>
+        <title>Dashboard - Daizo Admin</title>
       </Helmet>
 
       <Toolbar>
         <ToolbarHeading>
           <ToolbarPageTitle>Dashboard</ToolbarPageTitle>
-          <ToolbarDescription>How Splix is being used</ToolbarDescription>
+          <ToolbarDescription>How Daizo is being used</ToolbarDescription>
         </ToolbarHeading>
         <ToolbarActions>
           <ToggleGroup

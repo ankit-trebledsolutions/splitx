@@ -4,6 +4,7 @@ const Group = require('../models/Group');
 const User = require('../models/User');
 const ApiError = require('../utils/ApiError');
 const pushService = require('./push.service');
+const chatActionToken = require('../utils/chatActionToken');
 const { emitToUser, isViewingConversation } = require('../realtime/socket');
 
 const PERSON_FIELDS = 'name email lastSeenAt';
@@ -104,13 +105,27 @@ const sendMessage = async (userId, conversationId, text) => {
     emitToUser(recipient._id, 'dm:new', payload);
     // No push while they are looking at this very chat.
     if (!isViewingConversation(recipient._id, conversationId)) {
-      pushService.sendToUsers([recipient._id], {
+      const target = String(conversationId);
+      pushService.sendToEachUser([String(recipient._id)], (to) => ({
         title: message.sender.name,
         body: message.text,
-        data: { type: 'dm', conversationId: String(conversationId), messageId: String(message._id) },
+        data: {
+          type: 'dm',
+          conversationId: target,
+          // The same fields a group message carries, so an Android phone
+          // stacks a direct chat's messages too (message.service notifyChat).
+          chatKey: chatActionToken.chatKey('dm', target),
+          messageId: String(message._id),
+          senderId: String(userId),
+          senderName: message.sender.name,
+          kind: 'text',
+          line: message.text.length > 160 ? `${message.text.slice(0, 157)}...` : message.text,
+          sentAt: new Date(message.createdAt ?? Date.now()).toISOString(),
+          actionToken: chatActionToken.sign(to, 'dm', target),
+        },
         // "Reply" and "Mark as read" on the notification itself.
         categoryId: 'chat-message',
-      });
+      }), { stackable: true });
     }
   }
 

@@ -153,11 +153,23 @@ export const AuthProvider = ({ children }) => {
   // Google covers both sign-up and log-in: the backend finds the account by
   // Google id / email (or creates it) and issues the same JWT as email login,
   // so from here on the app can't tell the two apart.
-  const loginWithGoogle = useCallback(async () => {
+  //
+  // intent 'login' (the Log in screen) makes no account for somebody new: the
+  // error comes back with code NO_ACCOUNT and a createAccount() that finishes
+  // with the same Google answer, so saying yes needs no second account picker.
+  const loginWithGoogle = useCallback(async ({ intent } = {}) => {
     const idToken = await signInWithGoogle();
-    const { user: googleUser, token } = await googleLoginRequest(idToken);
-    await saveSession(token, googleUser);
-    setUser(googleUser);
+    const finish = async (asked) => {
+      const { user: googleUser, token } = await googleLoginRequest(idToken, asked);
+      await saveSession(token, googleUser);
+      setUser(googleUser);
+    };
+    try {
+      await finish(intent);
+    } catch (err) {
+      if (err.code === 'NO_ACCOUNT') err.createAccount = () => finish('signup');
+      throw err;
+    }
   }, []);
 
   // Saves to the server first and only then shows the change, so a refused

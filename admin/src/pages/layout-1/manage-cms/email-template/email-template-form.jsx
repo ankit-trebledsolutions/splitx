@@ -313,7 +313,7 @@ const EmailTemplateForm = () => {
   return (
     <>
       <Helmet>
-        <title>{`Edit ${template.name} - Splix Admin`}</title>
+        <title>{`Edit ${template.name} - Daizo Admin`}</title>
       </Helmet>
 
       <ResetTemplateDialog

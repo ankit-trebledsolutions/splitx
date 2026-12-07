@@ -7,14 +7,14 @@ import { useGetPublicBrandingQuery } from '@/features/branding/brandingApi';
 // /media (and /api, /uploads) is passed to the API, by the Vite dev server
 // and by the Nginx in front of the deployed panel alike, so a panel asset
 // there is never served. That was why the sidebar logo never showed.
-export const DEFAULT_APP_NAME = 'Splix';
-export const DEFAULT_LOGO = '/brand/splix-logo.svg';
+export const DEFAULT_APP_NAME = 'Daizo';
+export const DEFAULT_LOGO = '/brand/daizo-logo.png';
 
 /**
  * The app's name and logo for the panel's own chrome: the sidebar, the
  * header, the loader and the sign-in page. Public endpoint, so it works
  * before anyone is signed in. Until it answers, and if it never does, the
- * panel is Splix with the Splix mark, as it always was.
+ * panel is Daizo with the Daizo logo.
  */
 export function useBranding() {
   const { data } = useGetPublicBrandingQuery();

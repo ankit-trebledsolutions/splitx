@@ -82,7 +82,7 @@ const setActive = asyncHandler(async (req, res) => {
 });
 
 const deleteUser = asyncHandler(async (req, res) => {
-  await adminService.deleteUser(req.params.id, req.user);
+  await adminService.deleteUser(req.params.id, req.user, { force: req.query.force === 'true' });
   res.json({ success: true, data: { message: 'Account deleted' } });
 });
 

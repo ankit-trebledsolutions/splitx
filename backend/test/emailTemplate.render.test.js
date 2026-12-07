@@ -40,8 +40,8 @@ test('a built-in email is filled in everywhere, with nothing left in braces', ()
   }
 
   const mail = templates.verifyEmail(PERSON);
-  assert.equal(mail.subject, '482913 is your Splix verification code');
-  assert.match(mail.html, /Hi Alex, welcome to Splix!/);
+  assert.equal(mail.subject, '482913 is your Daizo verification code');
+  assert.match(mail.html, /Hi Alex, welcome to Daizo!/);
   assert.match(mail.html, />482913<\/div>/);
   assert.match(mail.text, /Your verification code is: 482913/);
   assert.match(mail.text, /expires in 10 minutes/);

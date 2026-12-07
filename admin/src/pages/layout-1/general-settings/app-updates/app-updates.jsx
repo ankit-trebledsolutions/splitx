@@ -63,7 +63,7 @@ const PLATFORMS = [
   {
     key: 'ios',
     title: 'iOS',
-    hint: 'Splix is not on iPhone yet. Left at 0, nothing is forced there.',
+    hint: 'Daizo is not on iPhone yet. Left at 0, nothing is forced there.',
   },
 ];
 
@@ -96,7 +96,7 @@ const FIELDS = [
     label: 'Download link',
     kind: 'url',
     placeholder: 'https://',
-    help: 'Where "Update now" takes people: the APK\'s link for now, the Play Store page once Splix is listed. Needed before a build can be required.',
+    help: 'Where "Update now" takes people: the APK\'s link for now, the Play Store page once Daizo is listed. Needed before a build can be required.',
   },
   {
     name: 'notes',
@@ -298,7 +298,7 @@ export default function AppUpdates() {
   return (
     <>
       <Helmet>
-        <title>App Updates - Splix Admin</title>
+        <title>App Updates - Daizo Admin</title>
       </Helmet>
 
       <Card>

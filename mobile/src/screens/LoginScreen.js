@@ -54,6 +54,16 @@ const LoginScreen = ({ navigation }) => {
       // The interceptor has already raised this one and sent us here with a
       // notice, so a second "Login failed" alert on top would just be noise.
       if (err.code === ACCOUNT_SUSPENDED) return;
+      // Never signed up, or the account was deleted: offer sign-up with the
+      // email already filled in.
+      if (err.code === 'NO_ACCOUNT') {
+        const typed = err.details?.email || email.trim();
+        AppAlert.alert('No account found', `There's no Daizo account for ${typed}. Would you like to create one?`, [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Sign up', onPress: () => navigation.navigate('Register', { email: typed }) },
+        ]);
+        return;
+      }
       AppAlert.alert('Login failed', err.message);
     } finally {
       setLoading(false);
@@ -67,14 +77,45 @@ const LoginScreen = ({ navigation }) => {
     }
     setGoogleLoading(true);
     try {
-      await loginWithGoogle();
+      await loginWithGoogle({ intent: 'login' });
     } catch (err) {
       // Closing the account picker isn't an error worth an alert.
       if (err.code === ACCOUNT_SUSPENDED) return; // Announced by the notice above.
+      // This Google account has no Daizo account (never made, or deleted by
+      // an administrator): nothing is created until they say so.
+      if (err.code === 'NO_ACCOUNT' && err.createAccount) {
+        askToCreateWithGoogle(err);
+        return;
+      }
       if (!err.cancelled) AppAlert.alert('Google sign-in failed', err.message);
     } finally {
       setGoogleLoading(false);
     }
+  };
+
+  const askToCreateWithGoogle = (err) => {
+    const who = err.details?.email || 'this Google account';
+    AppAlert.alert(
+      'No account found',
+      `There's no Daizo account for ${who}. Create one with this Google account? ` +
+        'By continuing you agree to the Terms of Service and Privacy Policy.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Create account',
+          onPress: async () => {
+            setGoogleLoading(true);
+            try {
+              await err.createAccount();
+            } catch (failed) {
+              if (failed.code !== ACCOUNT_SUSPENDED) AppAlert.alert('Google sign-up failed', failed.message);
+            } finally {
+              setGoogleLoading(false);
+            }
+          },
+        },
+      ]
+    );
   };
 
   const socialComingSoon = () => AppAlert.alert(COMING_SOON_TITLE, APPLE_COMING_SOON);

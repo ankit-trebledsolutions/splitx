@@ -23,8 +23,10 @@ export const loginRequest = async (payload) => {
 };
 
 // Exchanges a Google ID token for our own { user, token } — signs up or logs in.
-export const googleLoginRequest = async (idToken) => {
-  const { data } = await client.post('/auth/google', { idToken });
+// intent 'login' (the Log in screen): somebody new gets NO_ACCOUNT instead of
+// a new account, so the screen can ask first. 'signup' makes one.
+export const googleLoginRequest = async (idToken, intent) => {
+  const { data } = await client.post('/auth/google', { idToken, ...(intent ? { intent } : {}) });
   return data.data;
 };
 

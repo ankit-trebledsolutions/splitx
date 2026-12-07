@@ -6,7 +6,7 @@ export function Layout1() {
   return (
     <>
       <Helmet>
-        <title>Splix Admin</title>
+        <title>Daizo Admin</title>
       </Helmet>
 
       <LayoutProvider>

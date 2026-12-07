@@ -31,10 +31,57 @@ const WIPED = [
   'Their private chats and messages',
 ];
 
-export default function DeleteUserDialog({ user, open, onOpenChange, onConfirm, isDeleting }) {
+/**
+ * The second question, shown when the server refused the first delete because
+ * the person still owes money, or is owed some, in groups shared with others.
+ * Confirming deletes anyway (userDeletion.service.js, `force`).
+ */
+function StillDeleteContent({ user, blocked }) {
+  return (
+    <AlertDialogHeader>
+      <AlertDialogTitle className="flex items-center gap-2">
+        <AlertTriangle className="size-5 text-destructive" />
+        Still delete {user?.name || 'this account'}?
+      </AlertDialogTitle>
+      <AlertDialogDescription asChild>
+        <div className="space-y-3">
+          <p>
+            <span className="font-semibold text-foreground">
+              This person has expenses still pending with other members:
+            </span>
+          </p>
+          <ul className="list-disc space-y-1 ps-5 text-sm">
+            {blocked.map((group) => (
+              <li key={group.id}>
+                <span className="font-medium text-foreground">{group.name}</span>
+                {' — '}
+                {group.expenses} pending {group.expenses === 1 ? 'expense' : 'expenses'}
+              </li>
+            ))}
+          </ul>
+          <p className="text-sm">If you delete anyway:</p>
+          <ul className="list-disc space-y-1 ps-5 text-sm">
+            <li>Expenses they paid for are removed, so nobody owes them for those any more.</li>
+            <li>Their share of expenses others paid is taken out, so nobody is owed it any more.</li>
+            <li>Payments recorded to or from them are removed.</li>
+          </ul>
+          <p className="text-sm font-semibold text-foreground">
+            The other members&apos; balances in these groups will change. This cannot be undone.
+          </p>
+        </div>
+      </AlertDialogDescription>
+    </AlertDialogHeader>
+  );
+}
+
+export default function DeleteUserDialog({ user, blocked, open, onOpenChange, onConfirm, isDeleting }) {
+  const secondStep = Array.isArray(blocked);
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent>
+        {secondStep ? (
+          <StillDeleteContent user={user} blocked={blocked} />
+        ) : (
         <AlertDialogHeader>
           <AlertDialogTitle className="flex items-center gap-2">
             <AlertTriangle className="size-5 text-destructive" />
@@ -56,7 +103,8 @@ export default function DeleteUserDialog({ user, open, onOpenChange, onConfirm, 
               <p className="text-sm">
                 Groups shared with other people are kept — the person is simply removed
                 from them. If they still owe money, or are owed any, the deletion will be
-                refused and you will be told where.
+                refused first and you will be told where, then asked whether to delete
+                anyway.
               </p>
               <p className="text-sm">
                 To block someone without erasing anything, close this and use{' '}
@@ -66,6 +114,7 @@ export default function DeleteUserDialog({ user, open, onOpenChange, onConfirm, 
             </div>
           </AlertDialogDescription>
         </AlertDialogHeader>
+        )}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={isDeleting}>Cancel</AlertDialogCancel>
           <AlertDialogAction
@@ -78,7 +127,7 @@ export default function DeleteUserDialog({ user, open, onOpenChange, onConfirm, 
             }}
             disabled={isDeleting}
           >
-            {isDeleting ? 'Deleting…' : 'Delete permanently'}
+            {isDeleting ? 'Deleting…' : secondStep ? 'Confirm delete' : 'Delete permanently'}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

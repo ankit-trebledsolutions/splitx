@@ -124,7 +124,7 @@ export default function EmailEditor({
       setup: (editor) => {
         editor.ui.registry.addMenuButton('emailblocks', {
           text: 'Insert block',
-          tooltip: 'Ready-made pieces in the Splix design',
+          tooltip: 'Ready-made pieces in the Daizo design',
           fetch: (callback) =>
             callback(
               blocks.map((block) => ({

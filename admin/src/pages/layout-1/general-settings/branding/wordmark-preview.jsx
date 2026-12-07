@@ -47,7 +47,7 @@ const ChevronX = ({ fontSize, color }) => {
 };
 
 export default function WordmarkPreview({ name, height = 44, color = '#FFFFFF' }) {
-  const trimmed = (name || '').trim() || 'Splix';
+  const trimmed = (name || '').trim() || 'Daizo';
   if (trimmed.toLowerCase() === 'splix') {
     return (
       <img

@@ -107,6 +107,9 @@ const UserTable = ({ users, loading, totalItems }) => {
   const [rowSelection, setRowSelection] = useState({});
   // The row waiting on the delete confirmation, or null when none is.
   const [pendingDelete, setPendingDelete] = useState(null);
+  // Set when the server refused because of open expenses: the dialog then asks
+  // a second time, listing these groups, and a yes deletes anyway.
+  const [blockedBy, setBlockedBy] = useState(null);
   const [setUserActive] = useSetUserActiveMutation();
   const [deleteUser, { isLoading: isDeleting }] = useDeleteUserMutation();
   
@@ -136,15 +139,20 @@ const UserTable = ({ users, loading, totalItems }) => {
 
   // Deleting cascades and cannot be undone, so the menu item only opens the
   // confirmation; nothing is sent until it is confirmed.
-  const handleDelete = useCallback((user) => setPendingDelete(user), []);
+  const handleDelete = useCallback((user) => {
+    setBlockedBy(null);
+    setPendingDelete(user);
+  }, []);
 
   const confirmDelete = useCallback(async () => {
     const user = pendingDelete;
     if (!user) return;
+    const force = Boolean(blockedBy);
     try {
-      await deleteUser(user.id).unwrap();
+      await deleteUser({ id: user.id, force }).unwrap();
       toast.success(`${user.name || 'User'} deleted permanently`);
       setPendingDelete(null);
+      setBlockedBy(null);
 
       // Refetch co-admins if admin is deleted
       if (user.role === 'admin') {
@@ -152,11 +160,15 @@ const UserTable = ({ users, loading, totalItems }) => {
       }
     } catch (error) {
       // The server refuses when the person still owes money or is owed any, and
-      // says which groups. That message is the useful part, so it is shown for
-      // longer than a normal toast and the dialog stays open behind it.
+      // says which groups. The dialog turns into the second question ("Still
+      // delete?") with those groups listed, instead of a dead end.
+      if (!force && error?.data?.code === 'USER_HAS_SHARED_EXPENSES') {
+        setBlockedBy(error.data.blocked || []);
+        return;
+      }
       toast.error(getErrorMessage(error, 'Failed to delete user'), { duration: 10000 });
     }
-  }, [pendingDelete, deleteUser, refetchCoAdmins]);
+  }, [pendingDelete, blockedBy, deleteUser, refetchCoAdmins]);
 
   const columns = useMemo(
     () => [
@@ -311,11 +323,15 @@ const UserTable = ({ users, loading, totalItems }) => {
     <>
     <DeleteUserDialog
       user={pendingDelete}
+      blocked={blockedBy}
       open={Boolean(pendingDelete)}
       onOpenChange={(next) => {
         // Not dismissible mid-request, or the row could vanish under a delete
         // that is still in flight.
-        if (!next && !isDeleting) setPendingDelete(null);
+        if (!next && !isDeleting) {
+          setPendingDelete(null);
+          setBlockedBy(null);
+        }
       }}
       onConfirm={confirmDelete}
       isDeleting={isDeleting}

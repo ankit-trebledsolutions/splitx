@@ -1,5 +1,7 @@
+const env = require('../config/env');
+
 /**
- * The one frame every Splix email is sent in, matching the app's dark theme.
+ * The one frame every Daizo email is sent in, matching the app's dark theme.
  *
  * Email clients are not browsers: no flexbox, no external CSS, patchy support
  * for gradients and rounded corners. So this is tables with inline styles, and
@@ -23,8 +25,34 @@ const theme = {
 
 const FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
 
-const APP_URL = 'https://splix.app';
-const SUPPORT_EMAIL = 'support@splix.app';
+const APP_URL = 'https://daizo.app';
+const SUPPORT_EMAIL = 'support@daizo.app';
+const APP_NAME = 'Daizo';
+
+// The logo as an image on this server (routes/app.routes.js: the uploaded one
+// or the built-in Daizo logo). Emails have no request to take an address
+// from, so it comes from PUBLIC_URL, or else from where media is served
+// (MEDIA_BASE_URL, which is on the same server). With neither, the email shows
+// a lettered tile instead of a broken image.
+const logoUrl = () => {
+  let origin = env.publicUrl;
+  if (!origin && env.mediaBaseUrl) {
+    try {
+      origin = new URL(env.mediaBaseUrl).origin;
+    } catch {
+      origin = '';
+    }
+  }
+  return origin ? `${origin}/api/v1/app/logo.png` : null;
+};
+
+const logoCell = () => {
+  const url = logoUrl();
+  if (url) {
+    return `<td width="40" height="40" valign="middle"><img src="${url}" width="40" height="40" alt="${APP_NAME}" style="display:block;width:40px;height:40px;border:0;border-radius:10px;"></td>`;
+  }
+  return `<td width="40" height="40" align="center" valign="middle" bgcolor="${theme.accent}" style="background:${theme.gradient};border-radius:12px;font-family:${FONT};font-size:20px;line-height:40px;font-weight:900;color:${theme.onAccent};">${APP_NAME[0]}</td>`;
+};
 
 // Names and group titles come from users; never let them inject markup.
 const escapeHtml = (value = '') =>
@@ -92,7 +120,7 @@ const layout = ({ preheader, body, reason }) => `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <meta name="supported-color-schemes" content="dark">
-<title>Splix</title>
+<title>${APP_NAME}</title>
 </head>
 <body style="margin:0;padding:0;background-color:${theme.page};">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:${theme.page};font-size:1px;line-height:1px;">${escapeHtml(preheader)}</div>
@@ -105,8 +133,8 @@ const layout = ({ preheader, body, reason }) => `<!DOCTYPE html>
         <tr>
           <td style="padding:0 4px 20px;">
             <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-              <td width="40" height="40" align="center" valign="middle" bgcolor="${theme.accent}" style="background:${theme.gradient};border-radius:12px;font-family:${FONT};font-size:20px;line-height:40px;font-weight:900;color:${theme.onAccent};">S</td>
-              <td style="padding-left:12px;font-family:${FONT};font-size:22px;font-weight:800;letter-spacing:-0.3px;color:${theme.text};">Splix</td>
+              ${logoCell()}
+              <td style="padding-left:12px;font-family:${FONT};font-size:22px;font-weight:800;letter-spacing:-0.3px;color:${theme.text};">${APP_NAME}</td>
             </tr></table>
           </td>
         </tr>
@@ -126,7 +154,7 @@ const layout = ({ preheader, body, reason }) => `<!DOCTYPE html>
           <td align="center" style="padding:24px 12px 0;font-family:${FONT};font-size:12px;line-height:19px;color:${theme.muted};">
             ${escapeHtml(reason)}<br>
             Need help? <a href="mailto:${SUPPORT_EMAIL}" style="color:${theme.accent};text-decoration:none;">${SUPPORT_EMAIL}</a><br><br>
-            &copy; ${new Date().getFullYear()} Splix &middot; Split expenses, plan trips, stay in sync.
+            &copy; ${new Date().getFullYear()} ${APP_NAME} &middot; Split expenses, plan trips, stay in sync.
           </td>
         </tr>
 

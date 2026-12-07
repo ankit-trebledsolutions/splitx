@@ -329,11 +329,16 @@ router.patch(
   controller.setActive
 );
 
+// ?force=true deletes even when the person still owes, or is owed, money in a
+// shared group (the panel asks a second time before sending it).
 router.delete(
   '/users/:id',
   adminWriteLimiter,
   canWriteUsers,
-  validate({ params: z.object({ id: objectId }) }),
+  validate({
+    params: z.object({ id: objectId }),
+    query: z.object({ force: z.enum(['true', 'false']).optional() }),
+  }),
   controller.deleteUser
 );
 

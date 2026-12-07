@@ -122,19 +122,36 @@ const planDeletion = async (userId) => {
   };
 };
 
-const deleteUser = async (userId) => {
+/**
+ * `force`: the administrator saw the refusal below, was asked a second time,
+ * and confirmed. The account goes anyway, and the money still open with other
+ * members goes with it, the same way settled history does further down: what
+ * they paid for is removed (nobody owes them for it any more), their share of
+ * what others paid is taken out of those expenses (nobody is owed it any more),
+ * and payments to or from them are dropped. The other members' balances change
+ * accordingly; that is what the second question warns about.
+ */
+const deleteUser = async (userId, { force = false } = {}) => {
   const plan = await planDeletion(userId);
 
-  if (!plan.canDelete) {
+  if (!plan.canDelete && !force) {
     const names = plan.blocked.map((g) => `"${g.name}"`).join(', ');
     throw new ApiError(
       409,
       `This account has expenses in ${names}, shared with other people. ` +
         'Deleting it would change what those members owe each other. ' +
         'Settle or remove those expenses first, or suspend the account instead.',
-      { code: 'USER_HAS_SHARED_EXPENSES', data: { blocked: plan.blocked } }
+      { code: 'USER_HAS_SHARED_EXPENSES', data: { blocked: plan.blocked, canForce: true } }
     );
   }
+  if (!plan.canDelete) {
+    const where = plan.blocked.map((g) => `${g.name} (${g.expenses})`).join(', ');
+    console.warn(`[admin] account ${userId} deleted with open expenses in: ${where}`);
+  }
+
+  // Groups with open money that the person is now removed from: they are
+  // left like any other shared group below.
+  plan.forced = !plan.canDelete;
 
   // Groups nobody else is in go through the existing group cascade, which also
   // clears their stored files — those would otherwise sit in storage forever.
@@ -157,8 +174,9 @@ const deleteUser = async (userId) => {
     await group.save({ validateBeforeSave: false });
   }
 
-  // Settled expenses in groups that still exist. Reaching here means nothing is
-  // outstanding, so none of this moves anybody's balance.
+  // Expenses in groups that still exist. Without `force`, reaching here means
+  // nothing is outstanding, so none of this moves anybody's balance; with it,
+  // the open amounts involving this person are dropped along with the rest.
   //
   // Two cases, because `paidBy`, `createdBy` and `splits[].user` are all
   // required fields — none can simply be blanked:

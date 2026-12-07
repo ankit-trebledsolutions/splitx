@@ -2,6 +2,7 @@ const asyncHandler = require('../utils/asyncHandler');
 const notificationService = require('../services/notification.service');
 const pushService = require('../services/push.service');
 const voipPush = require('../services/voipPush.service');
+const chatAction = require('../services/chatAction.service');
 
 const listNotifications = asyncHandler(async (req, res) => {
   const notifications = await notificationService.listForUser(req.user._id);
@@ -29,7 +30,7 @@ const clearAll = asyncHandler(async (req, res) => {
 });
 
 const registerPushToken = asyncHandler(async (req, res) => {
-  await pushService.registerToken(req.user._id, req.body.token);
+  await pushService.registerToken(req.user._id, req.body.token, { stacksChats: req.body.stacksChats === true });
   res.json({ success: true, message: 'Push token registered' });
 });
 
@@ -49,7 +50,20 @@ const removeVoipToken = asyncHandler(async (req, res) => {
   res.json({ success: true, message: 'VoIP token removed' });
 });
 
+/**
+ * Reply, Mark as read or Mute, pressed on a chat message's notification. The
+ * Bearer token is the notification's own key (utils/chatActionToken.js), not a
+ * session, so this one route sits ahead of `protect`.
+ */
+const chatActionPressed = asyncHandler(async (req, res) => {
+  const header = req.headers.authorization || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+  const data = await chatAction.perform(token, req.body);
+  res.json({ success: true, data });
+});
+
 module.exports = {
+  chatActionPressed,
   registerPushToken,
   removePushToken,
   registerVoipToken,

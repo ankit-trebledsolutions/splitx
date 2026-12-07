@@ -81,7 +81,12 @@ export const usersApi = createApi({
       invalidatesTags: ['User', 'CoAdmin'],
     }),
     deleteUser: builder.mutation({
-      query: (id) => ({ url: `/users/${id}`, method: 'DELETE' }),
+      // `force` only after the second question: deletes even with expenses
+      // still open with other members.
+      query: (arg) => {
+        const { id, force } = typeof arg === 'object' ? arg : { id: arg };
+        return { url: `/users/${id}${force ? '?force=true' : ''}`, method: 'DELETE' };
+      },
       invalidatesTags: ['User', 'CoAdmin'],
     }),
   }),

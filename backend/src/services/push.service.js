@@ -54,16 +54,17 @@ const forgetArmed = async (userIds) => {
 /**
  * A device belongs to whoever logged in on it last: the token is moved off any
  * other account so a shared phone never shows someone else's notifications.
+ * stacksChats: the phone says it stacks chat messages itself (chatStackTokens).
  */
-const registerToken = async (userId, token) => {
+const registerToken = async (userId, token, { stacksChats = false } = {}) => {
   // A token this account has not had before means a new phone or a reinstall.
   const known = await User.exists({ _id: userId, pushTokens: token });
   const previousOwners = await User.find({ _id: { $ne: userId }, pushTokens: token }).distinct('_id');
 
   // With it goes that phone's VoIP token, if the other account had one (an iPhone).
   await User.updateMany(
-    { _id: { $ne: userId }, pushTokens: token },
-    { $pull: { pushTokens: token, voipTokens: { pushToken: token } } }
+    { _id: { $ne: userId }, $or: [{ pushTokens: token }, { chatStackTokens: token }] },
+    { $pull: { pushTokens: token, chatStackTokens: token, voipTokens: { pushToken: token } } }
   );
   // Pull then push (Mongo can't do both on one field at once) so the token lands
   // at the end, and keep only the newest few devices.
@@ -72,6 +73,12 @@ const registerToken = async (userId, token) => {
     { _id: userId },
     { $push: { pushTokens: { $each: [token], $slice: -MAX_TOKENS_PER_USER } } }
   );
+  // Said again at every start, so an app updated to a build that stacks (or
+  // back) is sent the right kind of chat push from then on.
+  await User.updateOne(
+    { _id: userId },
+    stacksChats ? { $addToSet: { chatStackTokens: token } } : { $pull: { chatStackTokens: token } }
+  );
 
   await forgetArmed(known ? previousOwners : [...previousOwners, userId]);
 };
@@ -79,14 +86,20 @@ const registerToken = async (userId, token) => {
 const removeToken = async (userId, token) => {
   // The same phone's VoIP token goes too (voipPush.service): signed out, an
   // iPhone must not ring for this account's calls.
-  await User.updateOne({ _id: userId }, { $pull: { pushTokens: token, voipTokens: { pushToken: token } } });
+  await User.updateOne(
+    { _id: userId },
+    { $pull: { pushTokens: token, chatStackTokens: token, voipTokens: { pushToken: token } } }
+  );
   await forgetArmed([userId]);
 };
 
 const forgetTokens = async (tokens) => {
   if (!tokens.length) return;
   const owners = await User.find({ pushTokens: { $in: tokens } }).distinct('_id');
-  await User.updateMany({ pushTokens: { $in: tokens } }, { $pull: { pushTokens: { $in: tokens } } });
+  await User.updateMany(
+    { pushTokens: { $in: tokens } },
+    { $pull: { pushTokens: { $in: tokens }, chatStackTokens: { $in: tokens } } }
+  );
   await forgetArmed(owners);
 };
 
@@ -128,19 +141,18 @@ const silentMessage = ({ data }) => ({
   _contentAvailable: true,
 });
 
-// Sends one message to these Expo tokens, then drops the dead ones.
-const deliver = async (tokens, message) => {
+// Sends these messages, each already addressed ({ to, ...message }), then
+// drops the tokens of phones that no longer have the app.
+const deliverAll = async (entries) => {
   const dead = [];
   const tokenByTicket = new Map();
 
-  for (const batch of chunk(tokens, CHUNK_SIZE)) {
-    const tickets = await post(
-      EXPO_SEND_URL,
-      batch.map((to) => ({ to, ...message }))
-    );
+  for (const batch of chunk(entries, CHUNK_SIZE)) {
+    const tickets = await post(EXPO_SEND_URL, batch);
     tickets.forEach((ticket, i) => {
-      if (ticket.status === 'ok') tokenByTicket.set(ticket.id, batch[i]);
-      else if (ticket.details?.error === 'DeviceNotRegistered') dead.push(batch[i]);
+      const { to } = batch[i];
+      if (ticket.status === 'ok') tokenByTicket.set(ticket.id, to);
+      else if (ticket.details?.error === 'DeviceNotRegistered') dead.push(to);
       else console.error('Push ticket error:', ticket.details?.error ?? ticket.message);
     });
   }
@@ -155,6 +167,9 @@ const deliver = async (tokens, message) => {
     }, RECEIPT_DELAY_MS).unref();
   }
 };
+
+// Sends one message to these Expo tokens.
+const deliver = (tokens, message) => deliverAll(tokens.map((to) => ({ to, ...message })));
 
 const messageOf = ({ title, body, data = {}, categoryId }, { silent = false, ttl } = {}) => {
   const message = silent ? silentMessage({ data }) : visibleMessage({ title, body, data, categoryId });
@@ -193,6 +208,43 @@ const sendToUsers = async (userIds, content, { silent = false, ttl, skipTokens }
 };
 
 /**
+ * Like sendToUsers, but each person gets their own content: contentFor(userId)
+ * returns it, or null to leave that person out. For pushes that carry
+ * something only that person may hold (a chat message's reply token; see
+ * utils/chatActionToken.js). Never throws.
+ *
+ * stackable: a chat message. Phones that stack chat messages themselves
+ * (chatStackTokens) get it data-only, so it reaches the app even while it is
+ * in the background; every other phone gets the usual titled push.
+ */
+const sendToEachUser = async (userIds, contentFor, options = {}) => {
+  try {
+    if (!userIds.length) return;
+    const { stackable = false, ...sendOptions } = options;
+    const users = await User.find({ _id: { $in: userIds }, 'pushTokens.0': { $exists: true } })
+      .select('pushTokens chatStackTokens')
+      .lean();
+    const seen = new Set();
+    const entries = [];
+    for (const user of users) {
+      const content = contentFor(String(user._id));
+      if (!content) continue;
+      const message = messageOf(content, sendOptions);
+      const stacks = new Set(stackable ? user.chatStackTokens ?? [] : []);
+      const quiet = stacks.size ? messageOf(content, { ...sendOptions, silent: true }) : null;
+      for (const to of user.pushTokens) {
+        if (!isExpoToken(to) || seen.has(to)) continue;
+        seen.add(to);
+        entries.push({ to, ...(stacks.has(to) ? quiet : message) });
+      }
+    }
+    if (entries.length) await deliverAll(entries);
+  } catch (err) {
+    console.error('Push send failed:', err.message);
+  }
+};
+
+/**
  * The same, to these Expo tokens only (each still belonging to an account:
  * one that has been signed out of is not sent to). Never throws.
  */
@@ -210,4 +262,4 @@ const sendToTokens = async (tokens, content, options = {}) => {
   }
 };
 
-module.exports = { isExpoToken, registerToken, removeToken, sendToUsers, sendToTokens };
+module.exports = { isExpoToken, registerToken, removeToken, sendToUsers, sendToEachUser, sendToTokens };

@@ -11,5 +11,7 @@ router.get('/release', controller.getRelease);
 // The app's name and logo, and where invite links point. No auth: the app
 // shows them on the splash and sign-in screens, before anyone is signed in.
 router.get('/branding', branding.getPublic);
+// The logo itself (uploaded, or the built-in one), for emails and web pages.
+router.get('/logo.png', branding.logoImage);
 
 module.exports = router;

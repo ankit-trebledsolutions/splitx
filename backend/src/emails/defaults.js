@@ -12,7 +12,7 @@ const {
 } = require('./layout');
 
 /**
- * The built-in design of every email Splix sends, and the list of emails that
+ * The built-in design of every email Daizo sends, and the list of emails that
  * exist at all.
  *
  * These are what goes out until an admin edits a template in the panel (Manage
@@ -56,25 +56,25 @@ const DEFINITIONS = [
     required: true,
     variables: [...PERSON, ...CODE, ...LINKS],
     content: {
-      subject: '{{code}} is your Splix verification code',
+      subject: '{{code}} is your Daizo verification code',
       preheader: 'Your code is {{code}}. It expires in {{minutes}} minutes.',
-      reason: 'You are receiving this because someone signed up for Splix with this email address.',
+      reason: 'You are receiving this because someone signed up for Daizo with this email address.',
       body: [
         heading('Verify your email'),
         paragraph(
-          "Hi {{first_name}}, welcome to Splix! Enter this code in the app to confirm it's really you and finish setting up your account."
+          "Hi {{first_name}}, welcome to Daizo! Enter this code in the app to confirm it's really you and finish setting up your account."
         ),
         codeBox('{{code}}'),
         CODE_EXPIRY,
-        note("Didn't sign up for Splix? You can safely ignore this email. No account is active until the code is entered."),
+        note("Didn't sign up for Daizo? You can safely ignore this email. No account is active until the code is entered."),
       ].join(''),
       text: [
-        'Hi {{first_name}}, welcome to Splix!',
+        'Hi {{first_name}}, welcome to Daizo!',
         '',
         'Your verification code is: {{code}}',
         'It expires in {{minutes}} minutes and can only be used once.',
         '',
-        "Didn't sign up for Splix? You can safely ignore this email.",
+        "Didn't sign up for Daizo? You can safely ignore this email.",
       ].join('\n'),
     },
   },
@@ -85,25 +85,25 @@ const DEFINITIONS = [
     required: true,
     variables: [...PERSON, ...CODE, ...LINKS],
     content: {
-      subject: '{{code}} is your Splix password reset code',
+      subject: '{{code}} is your Daizo password reset code',
       preheader: 'Your reset code is {{code}}. It expires in {{minutes}} minutes.',
-      reason: 'You are receiving this because a password reset was requested for your Splix account.',
+      reason: 'You are receiving this because a password reset was requested for your Daizo account.',
       body: [
         heading('Reset your password'),
         paragraph(
-          'Hi {{first_name}}, we got a request to reset your Splix password. Enter this code in the app to choose a new one.'
+          'Hi {{first_name}}, we got a request to reset your Daizo password. Enter this code in the app to choose a new one.'
         ),
         codeBox('{{code}}'),
         CODE_EXPIRY,
         note(
-          "Didn't ask for this? Your password has not been changed and you can ignore this email. Never share this code with anyone. Splix will never ask you for it.",
+          "Didn't ask for this? Your password has not been changed and you can ignore this email. Never share this code with anyone. Daizo will never ask you for it.",
           { tone: 'danger' }
         ),
       ].join(''),
       text: [
         'Hi {{first_name}},',
         '',
-        'Your Splix password reset code is: {{code}}',
+        'Your Daizo password reset code is: {{code}}',
         'It expires in {{minutes}} minutes and can only be used once.',
         '',
         "Didn't ask for this? Your password has not been changed and you can ignore this email.",
@@ -118,20 +118,20 @@ const DEFINITIONS = [
     required: false,
     variables: [...PERSON, ...LINKS],
     content: {
-      subject: 'Welcome to Splix 🎉',
-      preheader: "Your account is ready. Here's how to get the most out of Splix.",
-      reason: 'You are receiving this because you just created a Splix account.',
+      subject: 'Welcome to Daizo 🎉',
+      preheader: "Your account is ready. Here's how to get the most out of Daizo.",
+      reason: 'You are receiving this because you just created a Daizo account.',
       body: [
         heading("You're in, {{first_name}}! 🎉"),
         paragraph(
-          'Your email is verified and your Splix account is ready. No more awkward "who owes what" chats. Here is what you can do now:'
+          'Your email is verified and your Daizo account is ready. No more awkward "who owes what" chats. Here is what you can do now:'
         ),
         spacer(8),
-        featureRow('💸', 'Split expenses fairly', 'Add a bill, pick who was in, and Splix works out who owes whom.'),
+        featureRow('💸', 'Split expenses fairly', 'Add a bill, pick who was in, and Daizo works out who owes whom.'),
         featureRow('✈️', 'Plan trips together', 'Itinerary, stays, tasks and reminders for the whole group in one place.'),
         featureRow('💬', 'Stay in sync', 'Group chat, calls and a shared photo gallery, so nothing gets lost.'),
         spacer(12),
-        button('Open Splix', APP_URL),
+        button('Open Daizo', APP_URL),
         paragraph(
           'Tip: start by creating a group and inviting your friends. Everything else builds from there.',
           { muted: true, small: true }
@@ -140,9 +140,9 @@ const DEFINITIONS = [
       text: [
         "You're in, {{first_name}}!",
         '',
-        'Your email is verified and your Splix account is ready. Here is what you can do now:',
+        'Your email is verified and your Daizo account is ready. Here is what you can do now:',
         '',
-        '- Split expenses fairly: add a bill, pick who was in, and Splix works out who owes whom.',
+        '- Split expenses fairly: add a bill, pick who was in, and Daizo works out who owes whom.',
         '- Plan trips together: itinerary, stays, tasks and reminders for the whole group.',
         '- Stay in sync: group chat, calls and a shared photo gallery.',
         '',
@@ -158,13 +158,13 @@ const DEFINITIONS = [
     required: false,
     variables: [...PERSON, ...LINKS],
     content: {
-      subject: 'Your Splix password was changed',
-      preheader: 'This is a confirmation that your Splix password was just changed.',
-      reason: 'You are receiving this because the password on your Splix account was changed.',
+      subject: 'Your Daizo password was changed',
+      preheader: 'This is a confirmation that your Daizo password was just changed.',
+      reason: 'You are receiving this because the password on your Daizo account was changed.',
       body: [
         heading('Password changed'),
         paragraph(
-          'Hi {{first_name}}, this confirms that the password for your Splix account was just changed. You can now log in with your new password.'
+          'Hi {{first_name}}, this confirms that the password for your Daizo account was just changed. You can now log in with your new password.'
         ),
         note(
           "Wasn't you? Reset your password straight away from the login screen (Forgot Password), then reply to this email so we can help secure your account.",
@@ -174,7 +174,7 @@ const DEFINITIONS = [
       text: [
         'Hi {{first_name}},',
         '',
-        'This confirms that the password for your Splix account was just changed.',
+        'This confirms that the password for your Daizo account was just changed.',
         '',
         "Wasn't you? Reset your password straight away from the login screen (Forgot Password), then contact support.",
       ].join('\n'),
@@ -208,7 +208,7 @@ const blocksFor = (definition) => {
       label: 'Small grey text',
       html: paragraph('A quieter line, for details.', { muted: true, small: true }),
     },
-    { key: 'button', label: 'Button', html: button('Open Splix', APP_URL) },
+    { key: 'button', label: 'Button', html: button('Open Daizo', APP_URL) },
     ...(hasCode ? [{ key: 'code', label: 'Code box', html: codeBox('{{code}}') }] : []),
     { key: 'note', label: 'Note', html: note('Something worth pointing out.') },
     {

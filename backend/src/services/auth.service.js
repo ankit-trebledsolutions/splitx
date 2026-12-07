@@ -225,17 +225,30 @@ const resendCode = async (email, purpose) => {
   return issueOtp(user, purpose);
 };
 
+// Someone tried to sign in to an account that does not exist: never made, or
+// deleted by an administrator. The app answers with an offer to sign up (the
+// email filled in) rather than a dead end. Saying so does reveal that the
+// address has no account, but sign-up already tells anyone that ("An account
+// with this email already exists"), and password guesses on it still count
+// towards the per-account limit (middleware/guessLimiter.js).
+const noAccount = (email, extra = {}) =>
+  new ApiError(404, "There's no Daizo account for this email. Sign up to create one.", {
+    code: 'NO_ACCOUNT',
+    data: { email, ...extra },
+  });
+
 const login = async ({ email, password }) => {
   const user = await User.findOne({ email: email.toLowerCase() }).select('+password +otp');
+  if (!user) throw noAccount(email.toLowerCase().trim());
   // An account created with Google has no password to check.
-  if (user && !user.password) {
+  if (!user.password) {
     throw ApiError.unauthorized(
       user.appleId && !user.googleId
         ? 'This account uses Sign in with Apple. Please continue with Apple.'
         : 'This account uses Google sign-in. Please continue with Google.'
     );
   }
-  if (!user || !(await user.comparePassword(password))) {
+  if (!(await user.comparePassword(password))) {
     throw ApiError.unauthorized('Invalid email or password');
   }
 
@@ -266,7 +279,7 @@ const login = async ({ email, password }) => {
  * token Google gave it, we verify it's genuine and meant for this app, then
  * find the matching account (or create one) and issue our normal JWT.
  */
-const loginWithGoogle = async (idToken) => {
+const loginWithGoogle = async (idToken, { intent } = {}) => {
   // Asked for each time: IDs can be added in the admin panel while the server runs.
   const clientIds = integrations.googleClientIds();
   if (clientIds.length === 0) {
@@ -321,7 +334,14 @@ const loginWithGoogle = async (idToken) => {
     }
   }
 
-  // 3. Brand-new person — this is the "sign up with Google" path.
+  // 3. Brand-new person — this is the "sign up with Google" path. Pressed on
+  //    the Log in screen (intent 'login') nothing is made: the app asks first,
+  //    and calls again with intent 'signup' on a yes. So an account an admin
+  //    deleted stays gone until its owner chooses to sign up again. Builds from
+  //    before this send no intent and keep creating, as they always did.
+  if (!user && intent === 'login') {
+    throw noAccount(email.toLowerCase(), { name: name || null });
+  }
   if (!user) {
     user = await User.create({
       name: name || email.split('@')[0],
@@ -345,7 +365,7 @@ const loginWithGoogle = async (idToken) => {
  * Apple's private relay addresses ("...@privaterelay.appleid.com"), which
  * works as an address but is not one the person will recognise.
  */
-const loginWithApple = async ({ identityToken, name }) => {
+const loginWithApple = async ({ identityToken, name, intent }) => {
   let apple;
   try {
     apple = await appleSignIn.verifyIdentityToken(identityToken);
@@ -377,7 +397,10 @@ const loginWithApple = async ({ identityToken, name }) => {
     }
   }
 
-  // 3. Somebody new.
+  // 3. Somebody new. From the Log in screen, asked first (as with Google).
+  if (!user && intent === 'login') {
+    throw noAccount(apple.email || null);
+  }
   if (!user) {
     if (!apple.email || !apple.emailVerified) {
       throw ApiError.unauthorized('Apple did not share an email address. Please try again.');

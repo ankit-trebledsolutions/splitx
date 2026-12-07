@@ -46,7 +46,7 @@ const Support = () => {
   return (
     <>
       <Helmet>
-        <title>Support - Splix Admin</title>
+        <title>Support - Daizo Admin</title>
       </Helmet>
 
       <div className="container">
