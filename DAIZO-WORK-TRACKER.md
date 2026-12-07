@@ -1,0 +1,197 @@
+# Daizo work tracker (started 7 Dec 2026)
+
+Everything Rishi asked for on 7 Dec, in the order we will do it.
+We do one step at a time. A step is ticked only when it is really finished.
+
+- [ ] = not done   - [x] = done   - [~] = started / waiting
+- **Me** = Claude, **You** = Rajeev, **Rishi** = Rishi's side
+
+Rishi's folder: `Downloads\Daizo for Rajeev - 7 Dec 2026 (v2, merged)`
+
+---
+
+## The steps, in order
+
+### Step 1. Send Rishi our questions (before building anything)
+Rishi asked: "If something won't work as written, tell me before building."
+- [x] You: answer the questions only you know (done 7 Dec: Home cards back, not on Play Store yet, ask Rishi about payments, Rishi upgrades Firebase)
+- [x] Me: write the message: `MESSAGE-TO-RISHI-1.md`
+- [ ] You: send it to Rishi
+- [ ] You: paste his answers here when they come
+
+### Step 2. Put Rishi's copy of the app into our code
+His copy is our 5 Dec app plus his new work (mic button, Apple Watch app, iPhone alarm fix, new logo).
+It is missing our changes from this morning (grouped chat notifications, "No account? Sign up", photo swiping, 4 Home buttons).
+- [x] Me: take his copy, add this morning's changes back on top (done 7 Dec, no clashes)
+- [x] Me: bring back the 3 Home cards (old "My Day" card, "Today" card, "Next reminder") (your answer, 7 Dec)
+- [x] Me: switch on Google login on iPhone (`GOOGLE_SIGNIN_READY_IOS` is still false in `src/config/google.js`)
+- [x] Me: check the app still builds (Android and iPhone code both build; settings load with the watch plugin)
+- [x] Apple Watch folders copied exactly as Rishi sent them (`targets/watch`, `modules/daizo-watch`)
+- [x] Saved: commit 3f8b67b on development (7 Dec, not pushed yet)
+- Not checked: how the 3 Home cards look on a phone (Step 12)
+
+### Step 3. Small fix: last "$" in the app
+- [x] Me: Notifications screen now shows "+₹1,250.00" instead of "+$12.00" (7 Dec)
+- [x] Me: checked the whole app, server and admin panel: no other $ amounts
+- [x] Me: 3 server texts said "₹2400.00"; now "₹2,400" like the rest of the app (expense added, expense reopened, "X paid Y"). Live after Step 4.
+- [x] Checked: server tests 665/665 pass, Android app code builds
+- [x] Saved: commit 1c4c8bd on development (7 Dec, not pushed yet)
+
+### Step 4. Update the live server with what is already built (done 7 Dec)
+This morning's server changes are not on the server yet.
+- [x] Me: pushed the saved changes to GitHub (development, 1c4c8bd, 7 Dec). No new server settings needed.
+- [x] You: on the server ran `cd /opt/splitx`, `git pull`, `docker compose up -d --build` (7 Dec)
+- [x] Me: checked 7 Dec: health ok, Daizo logo address answers (was missing), login with an unknown email says "No account, sign up", admin panel has the Daizo icon. The ₹2,400 texts came with the same update (not seen directly: it would need a real expense).
+
+### Step 5. Firebase settings for phone login (Part 1)
+Done on the Firebase website, project splix-e3191. I guide you click by click.
+- [ ] 5a. Rishi upgrades to the paid plan (Blaze) with the company card (your answer, 7 Dec). If he can't open the project, you add his company email as Owner. Set a spending alert.
+  - 7 Dec: Rishi can't open splix-508709 ("no permission"). He asked for:
+    - [x] Owner on splix-508709 (Google Cloud project named "splix"): already there, Rishi's email subscriptions@trebledsolutions.com is Owner (checked 7 Dec, Google said "principal already exists"). His "no permission" is most likely a different Google account signed in on his browser; asked him.
+    - [x] Owner on splix-e3191 (Firebase): added 7 Dec, Rishi has access.
+    - [x] Billing: checked 7 Dec, splix-e3191 has no billing account, so he doesn't need "Billing Account Administrator". As Owner he upgrades to Blaze himself and makes a new billing account with the company card (he becomes its admin). Message sent to him with a budget alert ask.
+- [ ] 5b. Turn on Phone sign-in. Allow only India and the US.
+- [x] 5c. Add an iPhone app, bundle ID com.daizo.app (done 7 Dec; file checked: bundle com.daizo.app, project splix-e3191, Google sign-in on; saved in Downloads\GoogleService-Info.plist)
+- [x] 5d. (done 7 Dec, same key in both the production and development rows) Upload the Apple push key (.p8) under Cloud Messaging (we have AuthKey_5QJMAWT5T2.p8 in `C:\Users\anand\daizo-keys`; use it unless Rishi says his is different)
+- [x] 5e. Android app com.splity.app: add the release key's SHA-1 and SHA-256 (we have them), turn on Play Integrity. Not on Play Store yet (your answer, 7 Dec), so the Play signing key comes later.
+  - Done 7 Dec. New google-services.json checked (has the release SHA-1) and copied into `mobile/` (only the sign-in client lists changed; not committed yet). Play Integrity turned on.
+- [ ] 5f. Add 2 test phone numbers with fixed codes
+- [ ] 5g. Send Rishi the iPhone file (GoogleService-Info.plist) and the 2 test numbers (he wants these as soon as possible)
+
+### Step 6. Firebase secret key on the server
+- [ ] You (I guide): put Firebase's secret server key on the server, privately (never in the code or the zip)
+
+### Step 7. Phone login on the server (Part 2)
+Waits for: Step 1 answers (questions 4 to 10), Step 5, Step 6.
+- [ ] Me: new login `POST /auth/phone` (checks Firebase's proof, takes the number from it, finds or creates the account)
+- [ ] Me: limit of tries per hour, blocked accounts get "account suspended"
+- [ ] Me: phone numbers saved as +91... everywhere (old ones too)
+- [ ] Me: accounts with no email work everywhere (profile, forgot password, admin panel, emails, invites)
+- [ ] Me: `POST /auth/phone/link`: a logged-in user confirms their number and it is added to their account (409 PHONE_IN_USE if another account has it)
+- [ ] Me: accept the new Google ID from GoogleService-Info.plist on the server too: `65833212507-hvi3joo3qg1r0kikd4f5ms69cmdnrtdu.apps.googleusercontent.com`
+- [ ] Put it on the server, tell Rishi to switch on his phone screens
+- [ ] Test with Rishi (his 5 tests):
+  - [ ] New number gets the SMS, account is made, Complete Profile shows
+  - [ ] Same number again opens the same account
+  - [ ] Android reads the code by itself (needs a real number, not a test number)
+  - [ ] Wrong code gives an error and makes no account
+  - [ ] Expired or fake proof gets "not allowed" (401)
+
+### Step 8. Apple push key (for iPhone notifications and calls)
+Waits for: Rishi sending the .p8 key, Key ID and Team ID.
+- [ ] You: check if his key is the same as the one already in Expo (Key ID 5QJMAWT5T2). If not, upload his to Expo.
+- [ ] You: admin panel, Third-Party APIs, "Apple push (iPhone calls)": fill it in, Environment = production, press Test
+
+### Step 9. Tell Daizo (voice commands) on the server
+Waits for: Sarvam AI key, Anthropic (Claude) key, Step 1 answers (questions 1 to 3).
+- [ ] Me: Sarvam and Anthropic keys go in the admin panel (Third-Party APIs), not in chat
+- [ ] Me: `POST /assistant/text` first (Rishi wants to test this straight away)
+- [ ] Put it on the server, tell Rishi
+- [ ] Me: `POST /assistant/voice` (Sarvam turns speech into text)
+- [ ] Me: `POST /assistant/commit` (saves the draft only when the user taps "Set it")
+- [ ] Me: 50 free commands a day, then "need credits"
+- [ ] Me: log the real cost of each command for the first 100 tests
+- [ ] Put it on the server, tell Rishi
+- [ ] Tell Daizo checklist (from his spec), each one tested:
+  - [ ] Each example sentence gives the right draft (send him the answers)
+  - [ ] Real voice from an iPhone and an Android phone, Hinglish, noisy room
+  - [ ] "Aman ko..." in a group with two Amans asks which one
+  - [ ] Reminder for another member rings on THEIR phone, with "Set by...", and a chat card appears
+  - [ ] Reminder for me with no group rings only for me
+  - [ ] Grocery items show in the Groceries list on everyone's phone
+  - [ ] An expense updates balances like a normal expense
+  - [ ] Nothing is saved without "Set it"
+  - [ ] The 51st command of the day says "need credits"
+  - [ ] No audio files left on the server
+
+### Step 10. Buying credits (Apple and Google payments through RevenueCat)
+Waits for: RevenueCat account, credit packs and prices in the Apple and Google stores, Step 1 answers (questions 11 and 12).
+- [ ] Me: server adds credits to the wallet only when RevenueCat reports a purchase (never from the app)
+- [ ] Put it on the server, tell Rishi
+- [ ] Test a real test purchase on Android and iPhone
+
+### Step 11. Just me: finish and test
+The server part is already built and live.
+- [x] Home cards: decided to bring them back (done in Step 2)
+- [ ] Test on a real phone and tick his Just me checklist:
+  - [ ] New account with no group: can add a personal expense, task and reminder; nothing asks to make a group first
+  - [ ] Personal expense: add, edit, delete, receipt photo, change the date to yesterday
+  - [ ] Repeat monthly: a copy appears on the day; stopping it stops future copies
+  - [ ] My spending total = my expenses + my share of group bills (₹2,400 bill, 4 people, paid by someone else = ₹600 for me); paying people back not counted
+  - [ ] Change the category of a group share just for me: only my spending changes
+  - [ ] Month switcher, category list, Just me / Groups filter, trends
+  - [ ] Budget: Food ₹1,000, ring at 80%: ₹850 rings once, over ₹1,000 rings once more, then nothing that month
+  - [ ] Personal task with a reminder rings as an alarm with the phone locked (iPhone and Android); ticking it stops the reminder; deleting it deletes the reminder
+  - [ ] Daily repeating task: tick it, tomorrow's appears with its reminder
+  - [ ] My Day shows personal and group tasks together, filter works
+  - [ ] Reminders filter; a daily and a monthly reminder ring on both phones
+  - [ ] A second member of the same group can't see the first user's personal items anywhere
+  - [ ] Budget and monthly summary notifications open the right screen
+  - [ ] Old groups, tasks, reminders and expenses unchanged
+
+### Step 12. Android app tested on a real phone
+- [ ] Me: build the Android app (APK) with everything above
+- [ ] You: install on your phone and test, including reminders ringing as alarms
+
+### Step 13. Send everything back to Rishi
+- [ ] 1. Full code (zip without junk folders like `%ProgramData%`, `node_modules`, `android`, and without secret key files)
+- [ ] 2. List of everything we changed
+- [ ] 3. New server addresses with real example answers
+- [ ] 4. Cost of each voice command (first 100 tests)
+- [ ] 5. The tested Android app
+- [ ] 6. Both checklists ticked (Just me, Tell Daizo), unfinished items marked
+
+---
+
+## Questions for Rishi (Step 1)
+
+"Decided" = we chose the best way and told Rishi in the message (he can still say no).
+
+| # | Topic | Question | Answer |
+|---|-------|----------|--------|
+| 1 | Voice | Tasks already use "source" for something else | Decided: voice items use `via: "phone" / "watch"` |
+| 2 | Voice | His app shows "almost ready" on any "not found" | Decided: expired draft = 410 DRAFT_EXPIRED, not your group = 403 |
+| 3 | Voice | What counts toward 50 free a day | Decided: every /voice and /text call counts, "Set it" is free |
+| 4 | Phone login | Google sign-in in Firebase makes a new iPhone Google ID | Decided: do it as he said; the app passes its own ID, so nothing breaks; server also accepts the new one |
+| 5 | Phone login | Old unchecked profile numbers | Decided: never matched; add `POST /auth/phone/link` so existing users confirm their number (needs a button on his side) |
+| 6 | Phone login | Old 10-digit numbers | Decided: starting 6 to 9 become +91, others kept as they are |
+| 7 | Phone login | What "receipts" need an email | Asked Rishi |
+| 8 | Phone login | 10 tries per internet address blocks shared addresses | Decided: 10 per phone number + 60 per address, per hour |
+| 9 | Phone login | Deleted account's number logs in again | Decided: new empty account (his rule); suspended stay blocked |
+| 10 | Phone login | Firebase push part would clash on Android | Told Rishi: add only the login packages |
+| 11 | Payments | Who builds the app side | Asked Rishi (your answer, 7 Dec) |
+| 12 | Payments | Is the app on the Play Store yet | No, not yet (your answer, 7 Dec) |
+| 13 | Home | My Day card removed, Today / Next reminder left out | Bring them back (your answer, 7 Dec), Step 2 |
+
+## Things we need from Rishi
+
+| # | What | For which step | Received? |
+|---|------|----------------|-----------|
+| 1 | Sarvam AI key | Step 9 (voice) | No |
+| 2 | Anthropic (Claude) key | Step 9 (voice) | No |
+| 3 | Apple .p8 key, Key ID, Team ID | Steps 5d and 8 | We have one (5QJMAWT5T2, team QRLU236DNK); asked Rishi if it is the same |
+| 4 | Firebase paid plan (Blaze) upgrade with the company card | Step 5a | No, Rishi does it |
+| 5 | RevenueCat access + credit packs and prices in both stores | Step 10 | No |
+| 6 | His newest app code (with the phone login screens) | Steps 7 and 12 | No |
+| 7 | What "receipts" means; who builds the payment screens | Steps 7 and 10 | No |
+
+## Already done (tell Rishi in Step 1)
+
+- [x] Just me: built and live on the server
+- [x] Sign in with Apple: built on 3 Dec, live (never tried with a real Apple account)
+- [x] Google login on iPhone: fixed on 4 Dec. ID: `767903745715-drmqg33t25j26vt5prfjtrkjeiqi75k9.apps.googleusercontent.com`
+- [x] 4 Dec task checks: all done (reminder link saved, reminder off when done, deleted with the task, names on claimed/completed, timer filled in, task:changed, 409 CLAIM_TAKEN)
+- [x] ₹ in server notification texts (one $ left in the app, Step 3)
+- [~] Apple key in Expo: one uploaded on 4 Dec (Key ID 5QJMAWT5T2). Check if it is the same as Rishi's.
+
+## Cancelled / changed by Rishi
+
+- MSG91, Twilio, DLT registration and the Android "app hash": not needed any more. Firebase does the SMS (Rishi, 7 Dec).
+- Phone-only accounts need no email (Rishi, 7 Dec).
+
+## Rules
+
+- Don't change the Apple Watch folders.
+- Don't remove or hide any screen or button without asking Rishi.
+- Tell Rishi before building if something won't work as written.
+- Keep: name Daizo, iPhone com.daizo.app, Android com.splity.app, the plugins folder, the alarm module and tone.
