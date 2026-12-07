@@ -171,6 +171,9 @@ const apns = () => valuesOf('apns');
 // (services/firebaseAuth.service.js), as the JSON text it was pasted as.
 const firebase = () => valuesOf('firebase');
 
+// Phone sign-in SMS codes (services/msg91.service.js).
+const msg91 = () => valuesOf('msg91');
+
 // The Sign in with Apple key that revokes a person's Apple sign-in when they
 // delete their account (services/appleRevoke.service.js).
 const appleSignIn = () => valuesOf('appleSignIn');
@@ -211,6 +214,7 @@ module.exports = {
   stream,
   apns,
   firebase,
+  msg91,
   appleSignIn,
   sarvam,
   anthropic,

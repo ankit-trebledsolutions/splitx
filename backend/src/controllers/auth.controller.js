@@ -47,9 +47,15 @@ const phoneLogin = asyncHandler(async (req, res) => {
   res.json({ success: true, data: { user, token } });
 });
 
+// MSG91 texts a sign-in code: { phone, length, expiresIn, retryAfter }.
+const sendPhoneCode = asyncHandler(async (req, res) => {
+  const sent = await authService.sendPhoneCode(req.body.phone);
+  res.json({ success: true, data: sent });
+});
+
 // A signed-in person confirms a number by SMS and adds it to their account.
 const linkPhone = asyncHandler(async (req, res) => {
-  const user = await authService.linkPhone(req.user._id, req.body.idToken);
+  const user = await authService.linkPhone(req.user._id, req.body);
   res.json({ success: true, data: { user } });
 });
 
@@ -91,6 +97,7 @@ module.exports = {
   appleLogin,
   deleteMe,
   phoneLogin,
+  sendPhoneCode,
   linkPhone,
   me,
   updateMe,

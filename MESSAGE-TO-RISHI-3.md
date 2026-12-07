@@ -1,4 +1,4 @@
-Hi Rishi, Tell Daizo and buying credits are built on the server. Full details with examples are in API.md ("Tell Daizo (voice commands, Dec 2026)" and "Wallet" → "Buying credits").
+Hi Rishi, Tell Daizo and buying credits are built on the server, and phone login now uses MSG91 (section 5). Full details with examples are in API.md ("Tell Daizo (voice commands, Dec 2026)" and "Wallet" → "Buying credits").
 
 **1. Tell Daizo: 3 endpoints** (all need the normal login token)
 - `POST /api/v1/assistant/text`: `{ text, groupId, tz, source }`. `groupId` empty = Home / Just me. `source` is `phone` or `watch`.
@@ -31,5 +31,14 @@ Hi Rishi, Tell Daizo and buying credits are built on the server. Full details wi
 - After buying, the new balance arrives with the `wallet:updated` event (or call `GET /wallet` again after a few seconds).
 - New history types in `GET /wallet/transactions`: `purchase` and `store_refund`. `GET /wallet` prices now also have `tellDaizo`.
 - **I need from you:** the product IDs of the credit packs and how many credits each gives (for example `daizo_credits_100 = 100`), and access to the RevenueCat project (or you add the webhook there; I'll send the URL and header value privately).
+
+**5. Phone login now uses MSG91, not Firebase**
+- No Firebase or MSG91 SDK needed in the app. Two calls:
+  1. `POST /api/v1/auth/phone/send-code` `{ "phone": "+919876543210" }` → MSG91 texts the code. Answer: `{ phone, length, expiresIn, retryAfter }` (seconds). "Resend code" = the same call again, allowed after `retryAfter`.
+  2. `POST /api/v1/auth/phone` `{ "phone", "code", "name" (optional) }` → `{ user, token }`, same as Google sign-in. A new account has `needsName: true` when no name was sent.
+- Linking a number to an email / Google / Apple account: `send-code`, then `POST /api/v1/auth/phone/link` `{ phone, code }` (logged in).
+- Errors to show: `OTP_WRONG`, `OTP_EXPIRED`, `OTP_USED` (400), `OTP_COOLDOWN`, `OTP_TOO_MANY`, `PHONE_RATE_LIMITED` (429, with `retryAfter`), `PHONE_INVALID`, `PHONE_COUNTRY_NOT_ALLOWED` (400), `SMS_NOT_SENT` / `SMS_UNAVAILABLE` (502), `PHONE_LOGIN_NOT_CONFIGURED` (503).
+- India only for now. For App Store review we'll give Apple a test number with a fixed code (no SMS).
+- The Firebase upgrade (Blaze) is no longer needed for phone login.
 
 Real example answers come next, once the Sarvam and Claude keys are in our admin panel and the server is updated. I'll send them with the cost of each command.

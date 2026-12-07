@@ -93,13 +93,19 @@ const googleSchema = {
 // number is read from it and never taken from the request. `name` is optional:
 // only used when the account is being made (auth.service loginWithPhone).
 const firebaseToken = z.string().min(1, 'Firebase ID token is required').max(4096, 'Firebase ID token is too long');
-const phoneSchema = {
-  body: z.object({
-    idToken: firebaseToken,
-    name: z.string().trim().max(60).optional(),
-  }),
-};
-const linkPhoneSchema = { body: z.object({ idToken: firebaseToken }) };
+// The number as typed ("+91 98765 43210"); msg91.service puts it in the stored form.
+const phoneNumber = z.string().trim().min(7, 'A phone number is required').max(24, 'This phone number is too long');
+const smsCode = z.string().trim().regex(/^\d{4,9}$/, 'Enter the code from the SMS');
+// Either the SMS code MSG91 sent to the number, or (older apps) Firebase's token.
+const phoneProof = (extra = {}) =>
+  z
+    .object({ idToken: firebaseToken.optional(), phone: phoneNumber.optional(), code: smsCode.optional(), ...extra })
+    .refine((body) => body.idToken || (body.phone && body.code), {
+      message: 'Send the phone number and the code from the SMS',
+    });
+const phoneSchema = { body: phoneProof({ name: z.string().trim().max(60).optional() }) };
+const linkPhoneSchema = { body: phoneProof() };
+const sendPhoneCodeSchema = { body: z.object({ phone: phoneNumber }) };
 
 const forgotPasswordSchema = {
   body: z.object({ email: z.string().email('A valid email is required') }),
@@ -132,6 +138,7 @@ router.post('/resend-code', validate(resendCodeSchema), controller.resendCode);
 router.post('/login', loginLimiter, validate(loginSchema), controller.login);
 router.post('/google', validate(googleSchema), controller.googleLogin);
 router.post('/apple', validate(appleSchema), controller.appleLogin);
+router.post('/phone/send-code', phoneLimiter, validate(sendPhoneCodeSchema), controller.sendPhoneCode);
 router.post('/phone', phoneLimiter, validate(phoneSchema), controller.phoneLogin);
 router.post('/phone/link', protect, phoneLimiter, validate(linkPhoneSchema), controller.linkPhone);
 router.get('/me', protect, controller.me);

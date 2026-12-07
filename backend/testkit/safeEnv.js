@@ -72,6 +72,10 @@ Object.assign(process.env, {
   // Phone sign-in: no Firebase key, so nothing can reach Firebase. Tests that
   // need one stub firebaseAuth.service's outside calls.
   FIREBASE_SERVICE_ACCOUNT: '',
+  // MSG91: no key, so no SMS. Tests stub msg91.service's outside.call.
+  MSG91_AUTH_KEY: '',
+  MSG91_TEMPLATE_ID: '',
+  MSG91_TEST_NUMBERS: '',
   APPLE_SIGNIN_KEY_ID: '',
   APPLE_SIGNIN_TEAM_ID: '',
   APPLE_SIGNIN_PRIVATE_KEY: '',

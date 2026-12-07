@@ -11,6 +11,7 @@ const integrations = require('../integrations/store');
 const { assertUsableEmail } = require('../utils/emailCheck');
 const { normalizePhone } = require('../utils/phone');
 const firebaseAuth = require('./firebaseAuth.service');
+const msg91 = require('./msg91.service');
 const realtime = require('../realtime/socket');
 
 // ---- One-time codes ---------------------------------------------------------
@@ -503,8 +504,22 @@ const resetPhoneAttempts = () => phoneAttempts.clear();
  * `name` is optional, for an app that asks for it on the phone screen. With
  * none, the account gets a stand-in name and the app asks on Complete Profile.
  */
-const loginWithPhone = async ({ idToken, name }) => {
-  const { phone } = await firebaseAuth.verifyPhoneToken(idToken);
+/**
+ * The number a sign-in proves, one of two ways:
+ *   { phone, code }  the code MSG91 texted to that number (POST /auth/phone/send-code first)
+ *   { idToken }      Firebase's token after its own SMS (kept for apps built on it)
+ * Never the number alone.
+ */
+const provenPhone = async ({ idToken, phone, code }) => {
+  if (idToken) return (await firebaseAuth.verifyPhoneToken(idToken)).phone;
+  return msg91.checkCode(phone, code);
+};
+
+// POST /auth/phone/send-code: MSG91 texts a sign-in code to the number.
+const sendPhoneCode = (phone) => msg91.sendCode(phone);
+
+const loginWithPhone = async ({ idToken, phone: typedPhone, code, name }) => {
+  const phone = await provenPhone({ idToken, phone: typedPhone, code });
   countPhoneAttempt(phone);
 
   let user = await User.findOne({ verifiedPhone: phone });
@@ -538,8 +553,8 @@ const loginWithPhone = async ({ idToken, name }) => {
  * number another account already signs in with is refused: 409 PHONE_IN_USE.
  * Confirming a different number replaces the one linked before.
  */
-const linkPhone = async (userId, idToken) => {
-  const { phone } = await firebaseAuth.verifyPhoneToken(idToken);
+const linkPhone = async (userId, proof) => {
+  const phone = await provenPhone(proof);
   countPhoneAttempt(phone);
 
   const user = await User.findById(userId);
@@ -689,6 +704,7 @@ module.exports = {
   loginWithGoogle,
   loginWithApple,
   loginWithPhone,
+  sendPhoneCode,
   linkPhone,
   resetPhoneAttempts,
   PHONE_STAND_IN_NAME,

@@ -291,6 +291,19 @@ const firebaseServiceAccount = (() => {
 })();
 const firebase = { serviceAccount: firebaseServiceAccount };
 
+// Phone sign-in codes by SMS through MSG91 (services/msg91.service.js). Usually
+// set in the admin panel (Third-Party APIs, "MSG91"); these are the fallback.
+const msg91 = {
+  authKey: (process.env.MSG91_AUTH_KEY || '').trim(),
+  templateId: (process.env.MSG91_TEMPLATE_ID || '').trim(),
+  otpLength: intEnv('MSG91_OTP_LENGTH', 6),
+  otpExpiry: intEnv('MSG91_OTP_EXPIRY_MINUTES', 10),
+  // Country codes phone sign-in is open to, comma separated.
+  countries: (process.env.MSG91_COUNTRIES || '91').trim(),
+  // "+919999999999=123456, ...": no SMS, fixed code (App Store review, testing).
+  testNumbers: (process.env.MSG91_TEST_NUMBERS || '').trim(),
+};
+
 // Tell Daizo (POST /assistant/*): Sarvam turns speech into text, Claude
 // understands it. Usually pasted in the admin panel (Third-Party APIs); these
 // are the fallback. Without them the assistant answers "not set up".
@@ -319,6 +332,7 @@ const revenuecat = {
 module.exports = {
   apple,
   firebase,
+  msg91,
   sarvam,
   anthropic,
   revenuecat,

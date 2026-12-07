@@ -241,21 +241,53 @@ What happens:
 
 `403` for admin accounts (they are removed from the admin panel).
 
+### Phone sign-in with an SMS code (MSG91, Dec 2026)
+
+Two calls, no SDK in the app: the server has MSG91 text the code and checks it with MSG91.
+
+1. `POST /auth/phone/send-code` with the number → MSG91 texts a code.
+2. `POST /auth/phone` with the number and the code the person typed → signed in (account made the first time).
+
+A number proves nothing on its own: it counts only once the code texted to it comes back.
+
+### `POST /auth/phone/send-code`
+
+```json
+POST /api/v1/auth/phone/send-code
+{ "phone": "+91 98765 43210" }
+```
+
+`phone` can be typed any way; a 10-digit Indian mobile gets `+91` (see "Phone number format"). Only countries set in the admin panel are open (India by default).
+
+**Response `200`:** `{ "data": { "phone": "+919876543210", "length": 6, "expiresIn": 600, "retryAfter": 30 } }`: the number as the server keeps it (show it on the code screen), digits in the code, seconds until it expires, seconds before "Resend code" may be pressed. Resending is the same call again; it sends a new code.
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `400` | `PHONE_INVALID` | Not a phone number (needs the country code unless it is an Indian mobile). |
+| `400` | `PHONE_COUNTRY_NOT_ALLOWED` | Phone sign-in is not open for that country. |
+| `429` | `OTP_COOLDOWN` | A code was sent less than 30 seconds ago; `retryAfter` says how long to wait. |
+| `429` | `PHONE_RATE_LIMITED` | 5 codes to this number in the last hour (`retryAfter`), or 60 phone requests from one network. |
+| `502` | `SMS_NOT_SENT` | MSG91 refused (our settings). Try again later. |
+| `502` | `SMS_UNAVAILABLE` | MSG91 could not be reached. Try again in a minute. |
+| `503` | `PHONE_LOGIN_NOT_CONFIGURED` | MSG91 is not set up yet (admin panel → Third-Party APIs → MSG91). |
+
 ### `POST /auth/phone`
 
-Phone number sign-up and sign-in in one call (Firebase Phone Auth). The app has Firebase send the SMS, the person types the code, and the app sends the Firebase **ID token** (`await auth().currentUser.getIdToken()`), never the number itself.
+Phone number sign-up and sign-in in one call.
 
 | Body field | Type | Rules |
 | --- | --- | --- |
-| `idToken` | string | required, the Firebase ID token |
+| `phone` | string | the number the code was sent to |
+| `code` | string | the 4–9 digits from the SMS |
 | `name` | string | optional, up to 60 chars; only used when the account is created |
+| `idToken` | string | only for an app that uses Firebase Phone Auth instead: the Firebase ID token, sent **instead of** `phone` and `code` |
 
 ```json
 POST /api/v1/auth/phone
-{ "idToken": "eyJhbGciOiJSUzI1NiIs..." }
+{ "phone": "+919876543210", "code": "482913" }
 ```
 
-The server checks the token with Firebase (signature, expiry and whether it was revoked) and reads the number **only from the token** (`phone_number`, always `+<country code><number>`, e.g. `+919876543210`). Then:
+The server asks MSG91 whether the code is the one texted to that number (with `idToken`, it checks the token with Firebase and reads the number only from the token). Then:
 
 - the account whose **SMS-confirmed** number this is signs in;
 - if there is none, a new account is made: number confirmed, no email, no password.
@@ -287,23 +319,30 @@ A new account with no `name` sent gets the stand-in name "Daizo user" and `needs
 
 | Status | `code` | When |
 | --- | --- | --- |
-| `401` | `PHONE_TOKEN_INVALID` | The token is fake, expired, revoked, from another Firebase project, or has no phone number. Nothing is created. |
+| `400` | `OTP_WRONG` | Not the code that was sent (or already used). Nothing is created. |
+| `400` | `OTP_EXPIRED` | The code is older than the expiry set in the panel (10 minutes by default): ask for a new one. |
+| `400` | `OTP_USED` | MSG91 says this code was already used: ask for a new one. |
+| `400` | (none) | `phone` and `code` missing, or the code is not 4–9 digits. |
 | `403` | `ACCOUNT_SUSPENDED` | The account was blocked in the admin panel. |
+| `429` | `OTP_TOO_MANY` | 5 wrong codes in a row: ask for a new code. |
 | `429` | `PHONE_RATE_LIMITED` | More than 10 sign-ins with one number, or 60 phone requests from one network, in an hour. `retryAfter` (seconds) is included for the per-number limit. |
-| `503` | `PHONE_LOGIN_NOT_CONFIGURED` | The server has no Firebase key yet (admin panel → Third-Party APIs → Firebase). |
-| `503` | `PHONE_LOGIN_UNAVAILABLE` | Firebase could not be reached, or refused the server's key. Try again later. |
+| `502` | `SMS_UNAVAILABLE` | MSG91 could not be reached. Try again. |
+| `503` | `PHONE_LOGIN_NOT_CONFIGURED` | Not set up yet (admin panel → Third-Party APIs → MSG91). |
+| `401` / `503` | `PHONE_TOKEN_INVALID` / `PHONE_LOGIN_UNAVAILABLE` | Only with `idToken` (Firebase): a bad token, or Firebase unreachable. |
 
 ```json
-{ "success": false, "message": "Your phone sign-in could not be verified. Please request a new code.", "code": "PHONE_TOKEN_INVALID" }
+{ "success": false, "message": "That code is not right. Please check it and try again.", "code": "OTP_WRONG" }
 ```
+
+**Test numbers (App Store review):** numbers listed on the MSG91 card in the admin panel, as `+919999999999=123456`, get no SMS and always take their code. Give Apple one of them for review.
 
 ### `POST /auth/phone/link` 🔒
 
-For someone already signed in another way (email, Google, Apple): confirm a number by SMS, then they can also sign in with it. Body: `{ "idToken" }`, same as above.
+For someone already signed in another way (email, Google, Apple): confirm a number by SMS, then they can also sign in with it. First `POST /auth/phone/send-code`, then this with `{ "phone", "code" }` (or `{ "idToken" }` with Firebase), same as above.
 
 **Response `200`:** `{ "data": { "user" } }` with `verifiedPhone` and `phone` both set to the confirmed number. Confirming a different number later replaces the old one.
 
-`409 PHONE_IN_USE` when another account already signs in with that number. `401`, `429` and `503` as for `/auth/phone`.
+`409 PHONE_IN_USE` when another account already signs in with that number. The code errors, `429` and `503` as for `/auth/phone`.
 
 ### Accounts without an email
 

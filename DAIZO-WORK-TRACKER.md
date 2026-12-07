@@ -57,6 +57,7 @@ This morning's server changes are not on the server yet.
 - [x] Me: checked 7 Dec: health ok, Daizo logo address answers (was missing), login with an unknown email says "No account, sign up", admin panel has the Daizo icon. The ₹2,400 texts came with the same update (not seen directly: it would need a real expense).
 
 ### Step 5. Firebase settings for phone login (Part 1)
+**7 Dec evening: phone login moves to MSG91 (your decision). 5a, 5b, 5f and Step 6 are no longer needed for phone login; see Step 7b.**
 Done on the Firebase website, project splix-e3191. I guide you click by click.
 - [ ] 5a. Rishi upgrades to the paid plan (Blaze) with the company card (your answer, 7 Dec). If he can't open the project, you add his company email as Owner. Set a spending alert.
   - 7 Dec: Rishi can't open splix-508709 ("no permission"). He asked for:
@@ -95,6 +96,20 @@ Built 7 Dec without waiting for Rishi's answers (we went with the answers in our
   - [ ] Android reads the code by itself (needs a real number, not a test number)
   - [ ] Wrong code gives an error and makes no account
   - [ ] Expired or fake proof gets "not allowed" (401)
+
+### Step 7b. Phone login with MSG91 instead of Firebase (decided 7 Dec evening)
+The app sends the number, our server has MSG91 text a code, the app sends the code back, our server checks it with MSG91. No SDK in the app. The Firebase way still works but is not used.
+- [x] Me: `POST /auth/phone/send-code`, and `POST /auth/phone` / `/auth/phone/link` now take `{ phone, code }` (7 Dec)
+- [x] Me: limits: a new code every 30 s at most, 5 codes an hour per number, 5 wrong tries per code
+- [x] Me: test numbers with a fixed code and no SMS (for App Store review), set in the admin panel
+- [x] Me: admin panel card "MSG91 (phone sign-in SMS)"; 10 new tests pass; API.md updated; Rishi's part added to `MESSAGE-TO-RISHI-3.md`
+- [ ] Commit and push (your OK)
+- [ ] You: put it on the server: `git pull` + `docker compose up -d --build`
+- [ ] You: in MSG91, make an OTP template with ##OTP## (DLT-approved for India, Daizo's sender ID)
+- [ ] You: admin panel, "MSG91 (phone sign-in SMS)": Auth Key, template ID, a test number (e.g. +919999999999=123456)
+- [ ] Me: check it live with your number (you get the SMS and read me nothing: you type the code into the test)
+- [ ] Rishi: build the phone screens on the two calls
+- [ ] Open: "Android reads the code by itself" needs the app's SMS hash in the template; later
 
 ### Step 8. Apple push key (for iPhone notifications and calls)
 Waits for: Rishi sending the .p8 key, Key ID and Team ID.

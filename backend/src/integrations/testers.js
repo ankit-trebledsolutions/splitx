@@ -7,6 +7,7 @@ const firebaseAuth = require('../services/firebaseAuth.service');
 const appleRevoke = require('../services/appleRevoke.service');
 const anthropicSdk = require('@anthropic-ai/sdk');
 const { packsOf: revenuecatPacks } = require('../services/revenuecat.service');
+const { testNumbersOf: msg91TestNumbers } = require('../services/msg91.service');
 
 const Anthropic = anthropicSdk.default ?? anthropicSdk;
 
@@ -408,4 +409,21 @@ const revenuecat = async ({ webhookAuth, packs }) => {
   );
 };
 
-module.exports = { outside, resend, openai, r2, stream, geoapify, apns, google, firebase, appleSignIn, sarvam, anthropic, revenuecat };
+// MSG91 has no free "is this key right" call, and sending a real SMS from the
+// panel would cost money and reach a stranger: the settings are read back,
+// and the first code sent from the app is the real check.
+const msg91 = async ({ authKey, templateId, countries, testNumbers }) => {
+  if (!authKey) return failed('Enter the Auth Key.');
+  if (!templateId) return failed('Enter the OTP template ID.');
+  const tests = msg91TestNumbers(testNumbers);
+  const open = String(countries || '91')
+    .split(',')
+    .map((code) => `+${code.trim()}`)
+    .join(', ');
+  return ok(
+    `Saved. Phone sign-in is open to ${open}${tests.size ? `, with ${tests.size} test number${tests.size === 1 ? '' : 's'}` : ''}.`,
+    'MSG91 is checked when the first code is sent: sign in with your own number in the app. If no SMS arrives, the server log says what MSG91 answered.'
+  );
+};
+
+module.exports = { outside, resend, openai, r2, stream, geoapify, apns, google, firebase, msg91, appleSignIn, sarvam, anthropic, revenuecat };
