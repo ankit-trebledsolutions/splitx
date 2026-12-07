@@ -109,8 +109,10 @@ Waits for: Sarvam AI key, Anthropic (Claude) key, Step 1 answers (questions 1 to
 - [x] Me: `POST /assistant/voice` (Sarvam Saaras v4 turns speech into text; audio kept in memory only)
 - [x] Me: `POST /assistant/commit` (saves the draft only when the user taps "Set it")
 - [x] Me: 50 free commands a day (changeable on the Claude card), then a Tell Daizo price in Wallet settings, else 402 NEED_CREDITS
-- [x] Me: log the cost of each command (no words or audio kept, 30 days); `docker compose exec backend node scripts/assistant-costs.js` prints the first 100
+- [x] Me: log the cost of each command (no words or audio kept, 30 days); `docker compose exec api node scripts/assistant-costs.js` prints the first 100
 - [x] Me: 714 server tests pass (Tell Daizo with a stand-in Claude and Sarvam; never run against the real ones yet); written up in API.md and `MESSAGE-TO-RISHI-3.md`
+- [x] Commit and push (your OK, 7 Dec, ab92f3a, with Step 10)
+- [x] You: put it on the server (7 Dec; checked live: /assistant answers 401 without login, RevenueCat webhook 503 NOT_CONFIGURED until the panel card is filled)
 - [ ] Put it on the server, tell Rishi
 - [ ] Tell Daizo checklist (from his spec), each one tested:
   - [ ] Each example sentence gives the right draft (send him the answers)

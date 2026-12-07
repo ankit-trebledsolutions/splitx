@@ -1636,7 +1636,7 @@ Fields `audio` (m4a or webm, at most 2 MB and 30 seconds), `groupId`, `tz`, `sou
 
 ### Log and costs
 
-Each command is logged without audio or words (person, time, kinds, success, time taken, audio seconds, Sarvam and Claude cost), kept 30 days. On the server, `docker compose exec backend node scripts/assistant-costs.js` prints the first 100 with their cost.
+Each command is logged without audio or words (person, time, kinds, success, time taken, audio seconds, Sarvam and Claude cost), kept 30 days. On the server, `docker compose exec api node scripts/assistant-costs.js` prints the first 100 with their cost. To try one command as a real account without the app (drafts only, nothing saved): `docker compose exec api node scripts/try-tell-daizo.js <email or username> "<command>" ["<group name>"]`.
 
 ## Quick-start example
 

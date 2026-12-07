@@ -2,7 +2,7 @@
  * What Tell Daizo commands really cost (spec 4: "log the real cost per command
  * for the first 100 test commands"). Reads the AssistantLog, oldest first.
  *
- * On the server:  docker compose exec backend node scripts/assistant-costs.js [count]
+ * On the server:  docker compose exec api node scripts/assistant-costs.js [count]
  */
 require('dotenv').config();
 const mongoose = require('mongoose');
