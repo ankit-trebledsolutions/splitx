@@ -119,11 +119,16 @@ const UserDetails = () => {
             <div className="space-y-3">
               <div className="flex items-center gap-2">
                 <Mail className="h-4 w-4 text-muted-foreground" />
-                <span className="text-sm">{selectedUser.email}</span>
+                <span className="text-sm">
+                  {selectedUser.email || 'No email (signs in with phone number)'}
+                </span>
               </div>
               <div className="flex items-center gap-2">
                 <Phone className="h-4 w-4 text-muted-foreground" />
-                <span className="text-sm">{selectedUser.phone}</span>
+                <span className="text-sm">
+                  {selectedUser.phone || 'No phone number'}
+                  {selectedUser.phoneVerified ? ' (confirmed by SMS)' : ''}
+                </span>
               </div>
               <div className="flex items-center gap-2">
                 <Calendar className="h-4 w-4 text-muted-foreground" />

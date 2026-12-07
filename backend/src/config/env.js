@@ -268,8 +268,25 @@ const apple = {
     .filter(Boolean),
 };
 
+// Phone-number sign-in (POST /auth/phone): Firebase sends the SMS and hands
+// the app a token, which this server checks with a Firebase service-account
+// key. Usually pasted in the admin panel (Third-Party APIs, "Firebase"); this
+// is the fallback, the JSON file's contents as they are or base64-encoded.
+// Optional: without it phone sign-in answers "not set up", nothing else stops.
+const firebaseServiceAccount = (() => {
+  const raw = (process.env.FIREBASE_SERVICE_ACCOUNT || '').trim();
+  if (!raw || raw.startsWith('{')) return raw;
+  try {
+    return Buffer.from(raw, 'base64').toString('utf8').trim();
+  } catch {
+    return '';
+  }
+})();
+const firebase = { serviceAccount: firebaseServiceAccount };
+
 module.exports = {
   apple,
+  firebase,
   ios,
   stores,
   r2,
@@ -307,7 +324,14 @@ module.exports = {
     process.env.GOOGLE_WEB_CLIENT_ID,
     process.env.GOOGLE_IOS_CLIENT_ID,
     process.env.GOOGLE_ANDROID_CLIENT_ID,
-  ].filter(Boolean),
+    // The iPhone client Firebase made for com.daizo.app when Google sign-in
+    // was turned on in the Firebase project (GoogleService-Info.plist,
+    // CLIENT_ID). The app passes its own iOS client today; this keeps Google
+    // sign-in working if a build ever uses the one from the plist instead.
+    // Set to "-" to accept none.
+    process.env.GOOGLE_FIREBASE_IOS_CLIENT_ID ??
+      '65833212507-hvi3joo3qg1r0kikd4f5ms69cmdnrtdu.apps.googleusercontent.com',
+  ].filter((id) => id && id !== '-'),
   // The same three by name, for the admin panel to show which is which.
   google: {
     webClientId: process.env.GOOGLE_WEB_CLIENT_ID || '',

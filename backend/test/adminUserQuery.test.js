@@ -38,9 +38,9 @@ test('no role filter means no role condition at all', () => {
   assert.equal('role' in buildListQuery({ viewerRole: ROLES.SUPER_ADMIN }), false);
 });
 
-test('a search term is matched against name and email, and cannot inject a pattern', () => {
+test('a search term is matched against name, email and both phone fields, and cannot inject a pattern', () => {
   const query = buildListQuery({ search: 'a.b(c' });
-  assert.equal(query.$or.length, 2);
+  assert.equal(query.$or.length, 4);
   // Escaped, so the parentheses are literal text rather than a capture group.
   assert.equal(query.$or[0].name.source, 'a\\.b\\(c');
   assert.equal(query.$or[0].name.flags, 'i');

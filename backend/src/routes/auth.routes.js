@@ -3,7 +3,7 @@ const { z } = require('zod');
 const validate = require('../middleware/validate');
 const { protect } = require('../middleware/auth');
 const controller = require('../controllers/auth.controller');
-const { loginLimiter } = require('../middleware/guessLimiter');
+const { loginLimiter, phoneLimiter } = require('../middleware/guessLimiter');
 
 const router = Router();
 
@@ -74,6 +74,18 @@ const googleSchema = {
   }),
 };
 
+// The token Firebase gave the app once the SMS code was typed. The phone
+// number is read from it and never taken from the request. `name` is optional:
+// only used when the account is being made (auth.service loginWithPhone).
+const firebaseToken = z.string().min(1, 'Firebase ID token is required').max(4096, 'Firebase ID token is too long');
+const phoneSchema = {
+  body: z.object({
+    idToken: firebaseToken,
+    name: z.string().trim().max(60).optional(),
+  }),
+};
+const linkPhoneSchema = { body: z.object({ idToken: firebaseToken }) };
+
 const forgotPasswordSchema = {
   body: z.object({ email: z.string().email('A valid email is required') }),
 };
@@ -105,6 +117,8 @@ router.post('/resend-code', validate(resendCodeSchema), controller.resendCode);
 router.post('/login', loginLimiter, validate(loginSchema), controller.login);
 router.post('/google', validate(googleSchema), controller.googleLogin);
 router.post('/apple', validate(appleSchema), controller.appleLogin);
+router.post('/phone', phoneLimiter, validate(phoneSchema), controller.phoneLogin);
+router.post('/phone/link', protect, phoneLimiter, validate(linkPhoneSchema), controller.linkPhone);
 router.get('/me', protect, controller.me);
 router.patch('/me', protect, validate(updateMeSchema), controller.updateMe);
 router.get('/invite-code', protect, controller.inviteCode);

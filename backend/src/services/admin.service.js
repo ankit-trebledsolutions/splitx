@@ -74,7 +74,8 @@ const buildListQuery = ({ role, search, viewerRole }) => {
   const term = (search || '').trim();
   if (term) {
     const pattern = new RegExp(escapeRegex(term), 'i');
-    query.$or = [{ name: pattern }, { email: pattern }];
+    // The phone fields too: an account made by phone number has no email.
+    query.$or = [{ name: pattern }, { email: pattern }, { verifiedPhone: pattern }, { phone: pattern }];
   }
 
   // Belt and braces for the unfiltered listing, where the branch above sets no

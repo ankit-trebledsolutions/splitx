@@ -55,9 +55,29 @@ const buildInviteLimiter = (overrides = {}) =>
     ...overrides,
   });
 
+/**
+ * Phone sign-in (POST /auth/phone and /auth/phone/link), per internet
+ * address: 60 an hour, every request counted. Higher than a per-person limit
+ * would be, because many phones in India share one address (mobile carriers),
+ * and a limit of 10 would lock out a whole neighbourhood. SMS abuse itself is
+ * stopped earlier, by Firebase; the per-number limit is in auth.service.
+ */
+const buildPhoneLimiter = (overrides = {}) =>
+  rateLimit({
+    ...base,
+    windowMs: 60 * 60 * 1000,
+    limit: 60,
+    skipSuccessfulRequests: false,
+    keyGenerator: (req) => `phone-ip:${req.ip}`,
+    handler: refuse('Too many phone sign-in attempts from this network. Try again in an hour.', 'PHONE_RATE_LIMITED'),
+    ...overrides,
+  });
+
 module.exports = {
   loginLimiter: buildLoginLimiter(),
   inviteLimiter: buildInviteLimiter(),
+  phoneLimiter: buildPhoneLimiter(),
   buildLoginLimiter,
   buildInviteLimiter,
+  buildPhoneLimiter,
 };

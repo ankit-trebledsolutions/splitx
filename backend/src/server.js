@@ -8,6 +8,7 @@ const spendingSweep = require('./services/spendingSweep.service');
 const walletSweep = require('./services/walletSweep.service');
 const faceScanWorker = require('./services/faceScan.worker');
 const integrations = require('./integrations/store');
+const phoneLoginMigration = require('./migrations/phoneLogin');
 
 // How long a shutdown waits for AI jobs to be closed before carrying on regardless.
 const AI_ABORT_WAIT_MS = 3000;
@@ -21,6 +22,9 @@ const start = async () => {
     // email or upload goes out on a key that has since been replaced. Never
     // stops the server: if they cannot be read, it runs on config/env.
     await integrations.start();
+    // Phone-number sign-in: the email index and old profile numbers (see the
+    // file). Never stops the server.
+    await phoneLoginMigration.run();
     // AI jobs the previous process was running died with it. Close them now
     // (putting back any itinerary caught mid-replace) rather than leaving their
     // groups locked until somebody opens one.

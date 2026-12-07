@@ -60,16 +60,22 @@ Done on the Firebase website, project splix-e3191. I guide you click by click.
 
 ### Step 6. Firebase secret key on the server
 - [ ] You (I guide): put Firebase's secret server key on the server, privately (never in the code or the zip)
+  - Now done in the admin panel, no server terminal: Third-Party APIs → "Firebase (phone sign-in)" → paste the key file → Save → it tests itself. Do it after Step 7 is on the server.
 
 ### Step 7. Phone login on the server (Part 2)
 Waits for: Step 1 answers (questions 4 to 10), Step 5, Step 6.
-- [ ] Me: new login `POST /auth/phone` (checks Firebase's proof, takes the number from it, finds or creates the account)
-- [ ] Me: limit of tries per hour, blocked accounts get "account suspended"
-- [ ] Me: phone numbers saved as +91... everywhere (old ones too)
-- [ ] Me: accounts with no email work everywhere (profile, forgot password, admin panel, emails, invites)
-- [ ] Me: `POST /auth/phone/link`: a logged-in user confirms their number and it is added to their account (409 PHONE_IN_USE if another account has it)
-- [ ] Me: accept the new Google ID from GoogleService-Info.plist on the server too: `65833212507-hvi3joo3qg1r0kikd4f5ms69cmdnrtdu.apps.googleusercontent.com`
-- [ ] Put it on the server, tell Rishi to switch on his phone screens
+Built 7 Dec without waiting for Rishi's answers (we went with the answers in our message). 682 server tests pass. Committed and pushed 7 Dec; not on the server yet.
+- [x] Me: new login `POST /auth/phone` (checks Firebase's proof, takes the number from it, finds or creates the account)
+- [x] Me: limit of tries per hour, blocked accounts get "account suspended"
+- [x] Me: phone numbers saved as +91... everywhere (old ones too: changed once when the server starts)
+- [x] Me: accounts with no email work everywhere (profile, forgot password, admin panel, emails, invites)
+- [x] Me: `POST /auth/phone/link`: a logged-in user confirms their number and it is added to their account (409 PHONE_IN_USE if another account has it)
+- [x] Me: accept the new Google ID from GoogleService-Info.plist on the server too: `65833212507-hvi3joo3qg1r0kikd4f5ms69cmdnrtdu.apps.googleusercontent.com`
+- [x] Me: written up for Rishi in API.md (`POST /auth/phone`, `POST /auth/phone/link`, examples, error codes)
+- [x] Commit and push (your OK, 7 Dec)
+- [ ] You: put it on the server: `git pull` + `docker compose up -d --build`
+- [ ] Then Step 6 (Firebase key in the admin panel)
+- [ ] Tell Rishi to switch on his phone screens
 - [ ] Test with Rishi (his 5 tests):
   - [ ] New number gets the SMS, account is made, Complete Profile shows
   - [ ] Same number again opens the same account

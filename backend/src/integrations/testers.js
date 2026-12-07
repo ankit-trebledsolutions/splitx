@@ -3,6 +3,7 @@ const { PutObjectCommand, DeleteObjectCommand } = require('@aws-sdk/client-s3');
 const env = require('../config/env');
 const r2Storage = require('../storage/r2.storage');
 const apnsClient = require('../services/apns.client');
+const firebaseAuth = require('../services/firebaseAuth.service');
 
 /**
  * Asks each provider whether it accepts a set of keys, before they are saved.
@@ -273,4 +274,27 @@ const apns = async (values) => {
   return failed(APNS_REFUSALS[answer.reason] || `Apple refused the key (${answer.reason}).`);
 };
 
-module.exports = { outside, resend, openai, r2, stream, geoapify, apns, google };
+// A key Firebase accepts and that may read sign-in accounts, which is what
+// checking a phone sign-in needs. The calls go through firebaseAuth.outside,
+// which tests replace like the ones above.
+const firebase = async ({ serviceAccount }) => {
+  if (!serviceAccount) return failed('Paste the service account key file.');
+  const account = firebaseAuth.parseServiceAccount(serviceAccount);
+  if (account.error) return failed(account.error);
+
+  try {
+    await firebaseAuth.outside.probe(account);
+  } catch (err) {
+    const code = String(err?.code || '');
+    if (code === 'app/invalid-credential' || code === 'auth/invalid-credential' || /invalid_grant|invalid jwt|private key/i.test(err?.message || '')) {
+      return failed('Firebase did not accept this key. It may have been deleted: make a new one under Project settings > Service accounts.');
+    }
+    if (code === 'auth/insufficient-permission' || code === 'auth/project-not-found') {
+      return failed(`This key may not read sign-ins in project ${account.projectId}. Use the key of the "firebase-adminsdk" service account.`);
+    }
+    return unreachable('Firebase');
+  }
+  return ok(`Firebase accepted the key for project ${account.projectId}.`);
+};
+
+module.exports = { outside, resend, openai, r2, stream, geoapify, apns, google, firebase };

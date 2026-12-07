@@ -151,7 +151,7 @@ Email sign-up is two steps: `register` creates an **unverified** account and ema
 | `name` | string | required, 2–60 chars |
 | `email` | string | required, valid email |
 | `password` | string | required, min 8 chars |
-| `phone` | string | optional, 7–15 digits; `+`, spaces, `-` and `()` allowed |
+| `phone` | string | optional, 7–15 digits; `+`, spaces, `-` and `()` allowed; saved as `+<country code><number>` (see Phone number format) |
 
 Before anything is sent, the address is checked: common typos get a suggestion (`gmial.com` → "Did you mean …@gmail.com?"), throwaway inbox domains are refused, and the domain must be able to receive mail (DNS). All `400`.
 
@@ -198,11 +198,83 @@ Sign in with Apple, for sign-up and sign-in alike. Body: `{ "identityToken": "<f
 
 The token is checked against Apple's public keys; its audience must be the app's bundle ID (`APPLE_CLIENT_IDS` on the server, `com.daizo.app` by default). An address already registered is linked to the same account. `401` when the token cannot be verified, `403` for a suspended account.
 
+### `POST /auth/phone`
+
+Phone number sign-up and sign-in in one call (Firebase Phone Auth). The app has Firebase send the SMS, the person types the code, and the app sends the Firebase **ID token** (`await auth().currentUser.getIdToken()`), never the number itself.
+
+| Body field | Type | Rules |
+| --- | --- | --- |
+| `idToken` | string | required, the Firebase ID token |
+| `name` | string | optional, up to 60 chars; only used when the account is created |
+
+```json
+POST /api/v1/auth/phone
+{ "idToken": "eyJhbGciOiJSUzI1NiIs..." }
+```
+
+The server checks the token with Firebase (signature, expiry and whether it was revoked) and reads the number **only from the token** (`phone_number`, always `+<country code><number>`, e.g. `+919876543210`). Then:
+
+- the account whose **SMS-confirmed** number this is signs in;
+- if there is none, a new account is made: number confirmed, no email, no password.
+
+A number someone only typed in Edit Profile is never matched: it was never proved. Its owner adds it with `POST /auth/phone/link` below.
+
+**Response `200`** (same shape as `/auth/google`):
+
+```json
+{
+  "success": true,
+  "data": {
+    "user": {
+      "_id": "6755a1f0c2b9e3a1d4f0a111",
+      "name": "Daizo user",
+      "email": null,
+      "phone": "+919876543210",
+      "verifiedPhone": "+919876543210",
+      "needsName": true,
+      "profileComplete": false,
+      "emailVerified": true
+    },
+    "token": "<jwt>"
+  }
+}
+```
+
+A new account with no `name` sent gets the stand-in name "Daizo user" and `needsName: true`: show Complete Profile and ask for the name (`PATCH /auth/me` with `name` clears the flag). With a `name` of 2 or more letters, `needsName` is `false`.
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `401` | `PHONE_TOKEN_INVALID` | The token is fake, expired, revoked, from another Firebase project, or has no phone number. Nothing is created. |
+| `403` | `ACCOUNT_SUSPENDED` | The account was blocked in the admin panel. |
+| `429` | `PHONE_RATE_LIMITED` | More than 10 sign-ins with one number, or 60 phone requests from one network, in an hour. `retryAfter` (seconds) is included for the per-number limit. |
+| `503` | `PHONE_LOGIN_NOT_CONFIGURED` | The server has no Firebase key yet (admin panel → Third-Party APIs → Firebase). |
+| `503` | `PHONE_LOGIN_UNAVAILABLE` | Firebase could not be reached, or refused the server's key. Try again later. |
+
+```json
+{ "success": false, "message": "Your phone sign-in could not be verified. Please request a new code.", "code": "PHONE_TOKEN_INVALID" }
+```
+
+### `POST /auth/phone/link` 🔒
+
+For someone already signed in another way (email, Google, Apple): confirm a number by SMS, then they can also sign in with it. Body: `{ "idToken" }`, same as above.
+
+**Response `200`:** `{ "data": { "user" } }` with `verifiedPhone` and `phone` both set to the confirmed number. Confirming a different number later replaces the old one.
+
+`409 PHONE_IN_USE` when another account already signs in with that number. `401`, `429` and `503` as for `/auth/phone`.
+
+### Accounts without an email
+
+Phone accounts have `"email": null`. Everything works for them except what needs an address: no welcome email, and **Forgot password** does not apply (they have no password; they sign in by SMS again). Emails the server would send them are simply skipped.
+
+### Phone number format
+
+Every phone number the server saves is `+<country code><number>` with no spaces, e.g. `+919876543210`. A 10-digit number starting 6–9 (or the same with a leading `0` or `91`) is taken as Indian and gets `+91`. Numbers saved before Dec 2026 are converted once when the server starts.
+
 ### `GET /auth/me` 🔒
 
 Returns the authenticated user: `{ "data": { "user": { ... } } }`
 
-Every user object the app gets about itself carries `username`, `phone`, `bio` and a computed `profileComplete` (true once a `username` is set; the phone number is optional since Dec 2026). `phone` is never included when other users are shown.
+Every user object the app gets about itself carries `username`, `phone`, `bio` and a computed `profileComplete` (true once a `username` is set; the phone number is optional since Dec 2026). `phone` is never included when other users are shown. Since Dec 2026 it also carries `email` (`null` for an account made by phone number), `verifiedPhone` (the number confirmed by SMS, used to sign in, or `null`) and `needsName` (see `/auth/phone`). `verifiedPhone` cannot be changed with `PATCH /auth/me`; only `/auth/phone/link` sets it.
 
 ### `PATCH /auth/me` 🔒
 

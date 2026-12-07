@@ -167,6 +167,10 @@ const stream = () => valuesOf('stream');
 // the panel's values, or the server's.
 const apns = () => valuesOf('apns');
 
+// The Firebase service-account key that checks phone sign-ins
+// (services/firebaseAuth.service.js), as the JSON text it was pasted as.
+const firebase = () => valuesOf('firebase');
+
 // The address, the timeout and the cache length are the server's business and
 // stay in config/env; the key and the caps can come from the panel.
 const geoapify = () => ({ ...env.geoapify, ...valuesOf('geoapify') });
@@ -195,6 +199,7 @@ module.exports = {
   r2,
   stream,
   apns,
+  firebase,
   geoapify,
   googleClientIds,
 };

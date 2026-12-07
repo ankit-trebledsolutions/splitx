@@ -8,6 +8,8 @@ const ApiError = require('../utils/ApiError');
 const emailService = require('./email.service');
 const integrations = require('../integrations/store');
 const { assertUsableEmail } = require('../utils/emailCheck');
+const { normalizePhone } = require('../utils/phone');
+const firebaseAuth = require('./firebaseAuth.service');
 const realtime = require('../realtime/socket');
 
 // ---- One-time codes ---------------------------------------------------------
@@ -190,10 +192,10 @@ const register = async ({ name, email: rawEmail, password, phone }) => {
     // could block a stranger's email just by typing it in.
     user.name = name;
     user.password = password;
-    if (phone) user.phone = phone;
+    if (phone) user.phone = normalizePhone(phone);
     await user.save();
   } else {
-    user = await User.create({ name, email, password, phone, emailVerified: false });
+    user = await User.create({ name, email, password, phone: normalizePhone(phone), emailVerified: false });
   }
 
   const sent = await issueOtp(user, PURPOSE.VERIFY);
@@ -417,6 +419,119 @@ const loginWithApple = async ({ identityToken, name, intent }) => {
   return completeLogin(user);
 };
 
+// ---- Phone-number sign-in (Firebase) ---------------------------------------
+
+// The name an account made by phone number carries until the person gives
+// one on Complete Profile (models/User.js namePending).
+const PHONE_STAND_IN_NAME = 'Daizo user';
+
+// Sign-ins per confirmed number, per hour. Counted after Firebase has vouched
+// for the number, so nobody can use up a stranger's allowance with made-up
+// tokens; what it stops is one confirmed number being hammered.
+const PHONE_MAX_PER_HOUR = 10;
+const phoneAttempts = new Map(); // phone -> { windowStart, count }
+
+const countPhoneAttempt = (phone, now = Date.now()) => {
+  // Old windows are dropped as we go, so the map never outgrows an hour of numbers.
+  if (phoneAttempts.size > 10000) {
+    for (const [key, entry] of phoneAttempts) {
+      if (now - entry.windowStart >= HOUR_MS) phoneAttempts.delete(key);
+    }
+  }
+  const entry = phoneAttempts.get(phone);
+  if (!entry || now - entry.windowStart >= HOUR_MS) {
+    phoneAttempts.set(phone, { windowStart: now, count: 1 });
+    return;
+  }
+  if (entry.count >= PHONE_MAX_PER_HOUR) {
+    const retryAfter = Math.ceil((entry.windowStart + HOUR_MS - now) / 1000);
+    throw new ApiError(429, 'Too many sign-ins with this number. Please try again later.', {
+      code: 'PHONE_RATE_LIMITED',
+      data: { retryAfter },
+    });
+  }
+  entry.count += 1;
+};
+
+// For tests.
+const resetPhoneAttempts = () => phoneAttempts.clear();
+
+/**
+ * POST /auth/phone. The app has had the person type the SMS code Firebase
+ * sent, and sends the token Firebase gave it. The number is read from that
+ * token alone. The account with that confirmed number signs in; if there is
+ * none, one is made: number confirmed, no email, no password. It answers
+ * exactly like Google sign-in, { user, token }.
+ *
+ * Only numbers confirmed by SMS are ever matched (`verifiedPhone`). A number
+ * somebody once typed in Edit Profile (`phone`) proves nothing and is never
+ * used to find an account; its owner adds it with POST /auth/phone/link.
+ *
+ * `name` is optional, for an app that asks for it on the phone screen. With
+ * none, the account gets a stand-in name and the app asks on Complete Profile.
+ */
+const loginWithPhone = async ({ idToken, name }) => {
+  const { phone } = await firebaseAuth.verifyPhoneToken(idToken);
+  countPhoneAttempt(phone);
+
+  let user = await User.findOne({ verifiedPhone: phone });
+  if (!user) {
+    const cleanName = String(name ?? '').trim().slice(0, 60);
+    const named = cleanName.length >= 2;
+    try {
+      user = await User.create({
+        name: named ? cleanName : PHONE_STAND_IN_NAME,
+        phone,
+        verifiedPhone: phone,
+        phoneVerifiedAt: new Date(),
+        ...(named ? {} : { namePending: true }),
+      });
+    } catch (err) {
+      // The same number from two phones at the same moment: the index lets
+      // one account through, and the other request signs in to it.
+      if (err.code !== 11000) throw err;
+      user = await User.findOne({ verifiedPhone: phone });
+      if (!user) throw err;
+    }
+  }
+
+  // Blocked from the admin panel: ACCOUNT_SUSPENDED, as for every sign-in.
+  return completeLogin(user);
+};
+
+/**
+ * POST /auth/phone/link: someone signed in another way (email, Google, Apple)
+ * confirms a number by SMS, and from then on can also sign in with it. A
+ * number another account already signs in with is refused: 409 PHONE_IN_USE.
+ * Confirming a different number replaces the one linked before.
+ */
+const linkPhone = async (userId, idToken) => {
+  const { phone } = await firebaseAuth.verifyPhoneToken(idToken);
+  countPhoneAttempt(phone);
+
+  const user = await User.findById(userId);
+  if (!user) throw ApiError.notFound('User not found');
+
+  const inUse = () =>
+    new ApiError(409, 'This number is already used by another Daizo account.', { code: 'PHONE_IN_USE' });
+  if (user.verifiedPhone !== phone) {
+    if (await User.exists({ verifiedPhone: phone, _id: { $ne: user._id } })) throw inUse();
+    user.verifiedPhone = phone;
+    user.phoneVerifiedAt = new Date();
+  }
+  // The profile number follows: it is now one the person has proved is theirs.
+  user.phone = phone;
+
+  try {
+    // A Google or Apple account has no password and would fail full validation.
+    await user.save({ validateBeforeSave: false });
+  } catch (err) {
+    if (err.code === 11000) throw inUse();
+    throw err;
+  }
+  return user;
+};
+
 const forgotPassword = (email) => resendCode(email, PURPOSE.RESET);
 
 // The reset code is exchanged for a short-lived token that authorises exactly
@@ -508,8 +623,15 @@ const updateProfile = async (userId, { name, username, phone, bio }) => {
     if (taken) throw ApiError.conflict('That username is already taken');
     user.username = username;
   }
-  if (name !== undefined) user.name = name;
-  if (phone !== undefined) user.phone = phone;
+  if (name !== undefined) {
+    user.name = name;
+    // An account made by phone number has its real name now.
+    user.namePending = undefined;
+  }
+  // Stored as +<country code><number> (utils/phone.js). Changing it here does
+  // not change the number the person signs in with (`verifiedPhone`): that
+  // takes an SMS, through POST /auth/phone/link.
+  if (phone !== undefined) user.phone = normalizePhone(phone);
   if (bio !== undefined) user.bio = bio;
 
   try {
@@ -533,6 +655,11 @@ module.exports = {
   login,
   loginWithGoogle,
   loginWithApple,
+  loginWithPhone,
+  linkPhone,
+  resetPhoneAttempts,
+  PHONE_STAND_IN_NAME,
+  PHONE_MAX_PER_HOUR,
   forgotPassword,
   verifyOtp,
   resetPassword,

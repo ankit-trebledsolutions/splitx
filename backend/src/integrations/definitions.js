@@ -410,6 +410,52 @@ const INTEGRATIONS = [
     ],
   },
   {
+    key: 'firebase',
+    name: 'Firebase (phone sign-in)',
+    purpose:
+      'Lets people sign up and log in with their phone number. Firebase sends the SMS code; this server checks with Firebase that the number really was confirmed. Without it, phone sign-in says it is not set up and everything else keeps working.',
+    warning:
+      'The key file gives full access to the Firebase project. Paste it here only, never in a chat or an email, and delete the downloaded file once it is saved here.',
+    steps: [
+      {
+        title: 'Create a private key in the Firebase project',
+        body: 'Sign in with an account that is Owner of the project (for example splix-e3191). Open Project settings, then the Service accounts tab, and choose Generate new private key. A .json file is downloaded.',
+        link: { label: 'Open Firebase', url: 'https://console.firebase.google.com/' },
+      },
+      {
+        title: 'Open the downloaded file',
+        body: 'Open the .json file in a text editor such as Notepad, select everything and copy it. It starts with { and ends with }.',
+      },
+      {
+        title: 'Paste the whole file here',
+        body: 'Paste it into the box and save. Then delete the downloaded file: the key is kept here, locked.',
+      },
+    ],
+    fields: [
+      {
+        key: 'serviceAccount',
+        label: 'Service account key (.json)',
+        type: 'secret',
+        placeholder: '{ "type": "service_account", ... }',
+        // A box in the panel is one line, so the file arrives with its line
+        // breaks gone, which JSON does not mind.
+        pattern: /^\{[\s\S]{100,10000}\}$/,
+        patternHint: 'Paste the whole .json file, from the first { to the last }',
+        // Only what checking a sign-in needs is kept.
+        normalize: (value) => {
+          try {
+            const { type, project_id: projectId, client_email: clientEmail, private_key: privateKey } = JSON.parse(value);
+            return JSON.stringify({ type, project_id: projectId, client_email: clientEmail, private_key: privateKey });
+          } catch {
+            // Not JSON: kept as typed, and the connection test says what is wrong.
+            return value;
+          }
+        },
+        fromEnv: () => env.firebase.serviceAccount,
+      },
+    ],
+  },
+  {
     key: 'google',
     name: 'Google Sign-In',
     purpose: 'Lets people sign up and log in with their Google account.',

@@ -196,7 +196,7 @@ const UserTable = ({ users, loading, totalItems }) => {
             <div className="min-w-0 space-y-1">
               <div className="truncate font-semibold">{getValue()}</div>
               <div className="truncate text-sm text-muted-foreground">
-                {row.original.email}
+                {row.original.email || row.original.phone || 'No email'}
               </div>
             </div>
           </div>

@@ -90,6 +90,8 @@ const send = async (to, key, vars) => {
  * admin can switch off, which arrives here as no email at all.
  */
 const sendQuietly = (to, key, vars) => {
+  // An account made by phone number has no email address to write to.
+  if (!to) return;
   emailTemplates
     .renderForSend(key, vars)
     .then((mail) => (mail ? deliver({ to, ...mail }) : null))

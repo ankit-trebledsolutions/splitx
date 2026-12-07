@@ -33,6 +33,18 @@ const appleLogin = asyncHandler(async (req, res) => {
   res.json({ success: true, data: { user, token } });
 });
 
+// Phone-number sign-in and sign-up in one, like Google: { user, token }.
+const phoneLogin = asyncHandler(async (req, res) => {
+  const { user, token } = await authService.loginWithPhone(req.body);
+  res.json({ success: true, data: { user, token } });
+});
+
+// A signed-in person confirms a number by SMS and adds it to their account.
+const linkPhone = asyncHandler(async (req, res) => {
+  const user = await authService.linkPhone(req.user._id, req.body.idToken);
+  res.json({ success: true, data: { user } });
+});
+
 const me = asyncHandler(async (req, res) => {
   res.json({ success: true, data: { user: req.user } });
 });
@@ -69,6 +81,8 @@ module.exports = {
   login,
   googleLogin,
   appleLogin,
+  phoneLogin,
+  linkPhone,
   me,
   updateMe,
   inviteCode,

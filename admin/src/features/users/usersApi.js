@@ -11,7 +11,12 @@ import { adminBaseQuery, unwrap } from '@/lib/api';
 export const transformUser = (user) => ({
   id: user._id || user.id,
   name: user.name,
-  email: user.email,
+  // Null for an account made by phone number.
+  email: user.email || null,
+  // The number the person signs in with if they confirmed one by SMS,
+  // otherwise the one typed in their profile.
+  phone: user.verifiedPhone || user.phone || null,
+  phoneVerified: Boolean(user.verifiedPhone),
   role: user.role,
   avatar: user.avatar || null,
   isActive: user.isActive !== false,

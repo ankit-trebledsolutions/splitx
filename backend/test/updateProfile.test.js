@@ -65,7 +65,8 @@ test('filling in the profile completes it; username is stored lowercase, bio opt
   const res = await patchMe({ name: 'Jane Doe', username: 'Jane.Doe', phone: '+91 98765 43210' });
   assert.equal(res.status, 200);
   assert.equal(res.body.data.user.username, 'jane.doe');
-  assert.equal(res.body.data.user.phone, '+91 98765 43210');
+  // Stored the one way every number is stored, so it can be matched later.
+  assert.equal(res.body.data.user.phone, '+919876543210');
   assert.equal(res.body.data.user.bio, '');
   assert.equal(res.body.data.user.profileComplete, true);
 });

@@ -49,7 +49,7 @@ test('the unfiltered listing shows everyone to an owner', () => {
 test('searching does not become a way around the filter', () => {
   const query = buildListQuery({ search: 'rajeev', viewerRole: CO_ADMIN });
   assert.deepEqual(query.role, { $ne: ROLES.SUPER_ADMIN });
-  assert.equal(query.$or.length, 2);
+  assert.equal(query.$or.length, 4);
 });
 
 test('reaching an owner by id is refused, and refused as "not found"', () => {

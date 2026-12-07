@@ -69,6 +69,11 @@ Object.assign(process.env, {
   FACE_SERVICE_URL: '',
   FACE_SERVICE_TIMEOUT_MS: '1500',
   FACE_SCAN_WORKER: 'off',
+  // Phone sign-in: no Firebase key, so nothing can reach Firebase. Tests that
+  // need one stub firebaseAuth.service's outside calls.
+  FIREBASE_SERVICE_ACCOUNT: '',
+  // The plist's Google client ID is accepted by default; tests choose their own.
+  GOOGLE_FIREBASE_IOS_CLIENT_ID: '',
 });
 
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost']);

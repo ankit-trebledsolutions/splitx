@@ -17,7 +17,7 @@ import {
 import { spacing, useStyles } from '../theme';
 
 /**
- * The first screen after sign-up (email or Google). RootNavigator shows it in
+ * The first screen after sign-up (email, Google, Apple or phone number). RootNavigator shows it in
  * place of the app while the server says profileComplete is false, i.e. until
  * the person has a username and a phone number. Bio is optional.
  *
@@ -36,8 +36,12 @@ const autoUsername = (user) => {
 const CompleteProfileScreen = () => {
   const styles = useStyles(makeStyles);
   const { user, updateProfile, logout } = useAuth();
+  // An account just made by phone number has no name yet (the server gives it
+  // a stand-in and sets needsName): the person fills in the form themselves,
+  // starting from an empty name box, instead of the automatic save below.
+  const askName = Boolean(user?.needsName);
   const [form, setForm] = useState({
-    name: user?.name ?? '',
+    name: askName ? '' : user?.name ?? '',
     username: user?.username ?? '',
     phone: user?.phone ?? '',
     bio: user?.bio ?? '',
@@ -47,10 +51,10 @@ const CompleteProfileScreen = () => {
   // Sign-up no longer stops here: a username is picked for the person and
   // saved straight away (RootNavigator then opens the app). The form below is
   // only the fallback when that save fails.
-  const [autoSaving, setAutoSaving] = useState(!user?.username);
+  const [autoSaving, setAutoSaving] = useState(!user?.username && !askName);
 
   useEffect(() => {
-    if (user?.username) return undefined;
+    if (user?.username || askName) return undefined;
     let cancelled = false;
     (async () => {
       for (let attempt = 0; attempt < 3 && !cancelled; attempt += 1) {

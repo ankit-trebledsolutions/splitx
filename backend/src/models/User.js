@@ -26,23 +26,25 @@ const otpSchema = new mongoose.Schema(
 const userSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true, maxlength: 60 },
+    // Every account made by email, Google or Apple has one. An account made
+    // by phone number (POST /auth/phone) has none until somebody adds one, so
+    // it is optional; it stays unique among the accounts that have one (the
+    // index below, migrations/phoneLogin.js).
     email: {
       type: String,
-      required: true,
-      unique: true,
       lowercase: true,
       trim: true,
-      index: true,
     },
     // Accounts created through Google Sign-In have no password; everyone else
     // must set one. `googleId` is Google's permanent id for the account (the
     // ID token's `sub`), so the link survives the person changing their email.
+    // An account made by phone number has none either: the SMS is the proof.
     password: {
       type: String,
       minlength: 8,
       select: false,
       required: function requirePassword() {
-        return !this.googleId && !this.appleId;
+        return !this.googleId && !this.appleId && !this.verifiedPhone;
       },
     },
     googleId: { type: String, unique: true, sparse: true },
@@ -68,6 +70,19 @@ const userSchema = new mongoose.Schema(
     // digits (utils/contactKeys). Kept in step with `phone` on every save;
     // never sent to anyone.
     phoneKey: { type: String, index: true, sparse: true },
+    // The number this person signs in with: one Firebase confirmed by SMS
+    // (POST /auth/phone, or /auth/phone/link for an existing account), always
+    // "+<country code><number>". Separate from `phone` on purpose: `phone` is
+    // what the person typed in their profile and was never checked, so it is
+    // never used to find an account, and editing it in Edit Profile cannot
+    // lock anybody out. Unique: one number, one account.
+    verifiedPhone: { type: String, trim: true },
+    phoneVerifiedAt: { type: Date },
+    // True for an account made by phone number before the person has given a
+    // name; the account carries a stand-in name until then. The app shows
+    // Complete Profile with an empty name box while this is set
+    // (CompleteProfileScreen). Cleared by the first name saved (auth.service).
+    namePending: { type: Boolean },
     bio: { type: String, trim: true, maxlength: 160, default: '' },
     // Personal invite code shown on the Invite Friends screen, e.g. SPLIX-ALEX-482.
     // Created the first time it is asked for; sparse so users without one don't clash.
@@ -144,6 +159,20 @@ const userSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+// Unique among accounts that have the field at all. A plain unique index
+// counts every account without an email as the same "missing" value, so a
+// second phone-only account could never be made. Both are built by
+// migrations/phoneLogin.js on start-up, which first removes the old,
+// all-accounts email index that live databases still have.
+userSchema.index(
+  { email: 1 },
+  { unique: true, partialFilterExpression: { email: { $type: 'string' } } }
+);
+userSchema.index(
+  { verifiedPhone: 1 },
+  { unique: true, partialFilterExpression: { verifiedPhone: { $type: 'string' } } }
+);
+
 userSchema.pre('save', function keepPhoneKey(next) {
   if (this.isModified('phone')) this.phoneKey = phoneKey(this.phone) ?? undefined;
   next();
@@ -172,6 +201,14 @@ userSchema.methods.toJSON = function toJSON() {
   delete obj.emailUnproven;
   delete obj.sessionsResetAt;
   delete obj.phoneKey;
+  delete obj.namePending;
+  // Null rather than missing for an account made by phone number, so the app
+  // can tell "no email" from "not loaded". Only when the field was loaded: a
+  // group member shown with just a name and a picture gets no extra keys.
+  if (this.isSelected('email')) obj.email = obj.email ?? null;
+  if (this.isSelected('verifiedPhone')) obj.verifiedPhone = obj.verifiedPhone ?? null;
+  // An account made by phone number, still on its stand-in name.
+  if (this.isSelected('namePending')) obj.needsName = this.namePending === true;
   // Older accounts have no flag and are treated as verified everywhere.
   obj.emailVerified = obj.emailVerified !== false;
   // True once there is a username. The phone number is optional (the app
