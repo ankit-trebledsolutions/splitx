@@ -13,6 +13,7 @@ import {
   Linking,
   StyleSheet,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ChatMessage, { USER_TYPES } from '../../components/ChatMessage';
@@ -79,6 +80,7 @@ const MAX_PAGES_TO_FIND = 6;
  * the reader reaches the top.
  */
 const ChatTab = ({
+  onTellDaizo,
   messages,
   loading,
   loadingOlder = false,
@@ -673,6 +675,18 @@ const ChatTab = ({
           </TouchableOpacity>
         ) : (
           <>
+            {onTellDaizo ? (
+              <TouchableOpacity
+                style={styles.iconButton}
+                activeOpacity={0.7}
+                onPress={onTellDaizo}
+                accessibilityLabel="Tell Daizo: add a reminder, task or expense by voice"
+              >
+                <LinearGradient colors={theme.gradient} style={styles.tellDaizo}>
+                  <Ionicons name="sparkles" size={14} color="#04121C" />
+                </LinearGradient>
+              </TouchableOpacity>
+            ) : null}
             <TouchableOpacity style={styles.iconButton} activeOpacity={0.7} onPress={onOpenCamera}>
               <Ionicons name="camera-outline" size={19} color={theme.textMuted} />
             </TouchableOpacity>
@@ -820,6 +834,7 @@ const makeStyles = (theme) => StyleSheet.create({
     borderTopColor: theme.border,
     backgroundColor: theme.composer,
   },
+  tellDaizo: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   iconButton: {
     width: 42,
     height: 42,

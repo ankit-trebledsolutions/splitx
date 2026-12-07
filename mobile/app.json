@@ -13,7 +13,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.daizo.app",
-      "buildNumber": "12",
+      "buildNumber": "15",
       "config": {
         "usesNonExemptEncryption": false
       },
@@ -28,7 +28,8 @@
       },
       "associatedDomains": [
         "applinks:srv2035255.hstgr.cloud"
-      ]
+      ],
+      "appleTeamId": "QRLU236DNK"
     },
     "android": {
       "package": "com.splity.app",
@@ -58,7 +59,11 @@
             "DEFAULT"
           ]
         }
-      ]
+      ],
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#070F1C"
+      }
     },
     "extra": {
       "eas": {
@@ -117,7 +122,8 @@
       "expo-secure-store",
       "./plugins/withReleaseSigning",
       "./plugins/withPodsDeploymentTarget",
-      "./plugins/withSceneLifecycle"
+      "./plugins/withSceneLifecycle",
+      "@bacons/apple-targets"
     ]
   }
 }

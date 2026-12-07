@@ -1,3 +1,5 @@
+import { syncWatch } from '../utils/watchSync';
+import TellDaizoSheet from '../components/TellDaizoSheet';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   View,
@@ -18,17 +20,20 @@ import { fetchGroups } from '../api/groups.api';
 import PasteInviteCard from '../components/PasteInviteCard';
 import TaskEditSheet from '../components/TaskEditSheet';
 import WhoIsThisForSheet from '../components/WhoIsThisForSheet';
-import { tasksLook } from '../components/tasksUi';
+import { TickBox, tasksLook } from '../components/tasksUi';
 import Avatar from '../components/Avatar';
 import SectionHeader from '../components/SectionHeader';
 import { useAuth } from '../context/AuthContext';
 import { profileDefaults } from '../data/profile';
 import { fetchHome } from '../api/home.api';
+import { fetchMyDay, updateTaskWithNext } from '../api/tasks.api';
+import { afterTaskStatus } from '../utils/taskEffects';
+import { syncReminderAlarms } from '../utils/reminderAlarms';
 import { categoryOf, monthName, monthUpper, shiftMonth } from '../utils/spending';
 import { quickActions } from '../data/dashboard';
 import { compactCredits, creditsLabel } from '../data/wallet';
 import useWallet from '../hooks/useWallet';
-import { rupees, usd } from '../utils/format';
+import { formatTime, rupees, usd } from '../utils/format';
 import { tripFlag } from '../utils/tripFlag';
 import { categoryIcon } from '../utils/expenseCategory';
 import { radius, spacing, useStyles, useTheme } from '../theme';
@@ -41,12 +46,34 @@ const EMPTY_HOME = {
   upcomingTrips: [],
   tasks: [],
   recentExpenses: [],
-  // The My spending card (null from a server from before it).
+  // The Just me cards (null from a server from before them).
   spending: null,
+  today: null,
+  nextReminder: null,
 };
 
 // The colour bar's legend says "Rent" for Rent and bills, as the design does.
 const legendLabel = (category) => (categoryOf(category).key === 'utilities' ? 'Rent' : categoryOf(category).label);
+
+// "⏰ 10:00 AM" / "⏱ 45 min" / "10:00 AM" under a task on the Today card.
+const todayLine = (task) => {
+  if (task.alert?.kind === 'timer' && task.alert.minutes) return `⏱ ${task.alert.minutes} min`;
+  if (!task.dueAt) return '';
+  const due = new Date(task.dueAt);
+  const overdue = due.getTime() < new Date().setHours(0, 0, 0, 0);
+  const time = overdue ? `overdue since ${shortDate(due)}` : formatTime(due);
+  return task.alert?.kind === 'reminder' ? `⏰ ${time}` : time;
+};
+
+// "9:00 PM" today, else "Sat 9:00 PM" / "12 Dec, 9:00 PM".
+const reminderWhen = (value) => {
+  const at = new Date(value);
+  const startOf = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((startOf(at) - startOf(new Date())) / 86400000);
+  if (days === 0) return formatTime(at);
+  if (days > 0 && days < 7) return `${at.toLocaleDateString('en-GB', { weekday: 'short' })} ${formatTime(at)}`;
+  return `${shortDate(at)}, ${formatTime(at)}`;
+};
 
 // Shown in place of an empty Home section: an icon, a line on what goes
 // there, and the one tap that fills it.
@@ -130,6 +157,7 @@ const HomeScreen = ({ navigation }) => {
   const { user } = useAuth();
   const name = user?.name || user?.email?.split('@')[0] || profileDefaults.name;
   const [hasUnread, setHasUnread] = useState(false);
+  const [tellOpen, setTellOpen] = useState(false);
   const [home, setHome] = useState(EMPTY_HOME);
   const [loaded, setLoaded] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -146,15 +174,25 @@ const HomeScreen = ({ navigation }) => {
   // The person's groups, for "+ Add expense" (Who is this for?).
   const [groups, setGroups] = useState([]);
   const [addingExpense, setAddingExpense] = useState(false);
+  // Open tasks due today or overdue, for the My Day card. Null until known.
+  const [dueToday, setDueToday] = useState(null);
+  // Today card ticks, shown at once while the server is asked.
+  const [ticked, setTicked] = useState({});
+
   const loadHome = useCallback(async () => {
+    fetchMyDay()
+      .then((result) => setDueToday((Array.isArray(result) ? result : result?.tasks ?? []).filter((task) => task.status !== 'done').length))
+      .catch(() => {});
     fetchGroups()
       .then((list) => {
         setGroups(list);
         setNoGroups(list.length === 0);
+        syncWatch(user, list);
       })
       .catch(() => {});
     try {
       setHome({ ...EMPTY_HOME, ...(await fetchHome()) });
+      setTicked({});
       setLoaded(true);
     } catch {
       // Keep showing the last good dashboard on network hiccups.
@@ -195,7 +233,7 @@ const HomeScreen = ({ navigation }) => {
     setRefreshing(false);
   };
 
-  const { balance, upcomingTrips, tasks, recentExpenses, spending } = home;
+  const { balance, upcomingTrips, tasks, recentExpenses, spending, today, nextReminder } = home;
   const look = tasksLook(theme);
 
   // "+ Add expense": Just me, or a group's own Add expense.
@@ -203,6 +241,21 @@ const HomeScreen = ({ navigation }) => {
     setAddingExpense(false);
     if (!group) navigation.navigate('AddPersonalExpense');
     else navigation.navigate('AddExpense', { groupId: group._id, members: group.members ?? [] });
+  };
+
+  // The tick on a Today card task: done (or back) at once, then read again.
+  const tickToday = async (task) => {
+    const done = !(ticked[task._id] ?? task.status === 'done');
+    setTicked((prev) => ({ ...prev, [task._id]: done }));
+    try {
+      const { next } = await updateTaskWithNext(task._id, { status: done ? 'done' : 'open' });
+      afterTaskStatus(task, done ? 'done' : 'open');
+      if (next) syncReminderAlarms();
+      loadHome();
+    } catch (err) {
+      setTicked((prev) => ({ ...prev, [task._id]: !done }));
+      AppAlert.alert('Could not update task', err.message);
+    }
   };
 
   const spendDiff = spending ? spending.total - (spending.previousMonthTotal ?? 0) : 0;
@@ -285,6 +338,14 @@ const HomeScreen = ({ navigation }) => {
               <Text style={styles.creditsText}>{compactCredits(wallet.balance)}</Text>
             </TouchableOpacity>
           ) : null}
+          <TouchableOpacity
+            style={[styles.bell, styles.alarm]}
+            activeOpacity={0.8}
+            onPress={() => setTellOpen(true)}
+            accessibilityLabel="Tell Daizo: add a reminder, task or expense by voice"
+          >
+            <Ionicons name="mic-outline" size={20} color={theme.accentGreen} />
+          </TouchableOpacity>
           <TouchableOpacity
             style={[styles.bell, styles.alarm]}
             activeOpacity={0.8}
@@ -420,6 +481,62 @@ const HomeScreen = ({ navigation }) => {
           </TouchableOpacity>
         ) : null}
 
+        {/* Today (design screen 15): the first three tasks My Day has, tick to finish. */}
+        {today ? (
+          <View style={styles.newCard}>
+            <View style={styles.newCardHead}>
+              <Text style={styles.newCardLabel} maxFontSizeMultiplier={1.2}>
+                {`TODAY · ${today.count} TASK${today.count === 1 ? '' : 'S'}`}
+              </Text>
+              <TouchableOpacity onPress={() => navigation.navigate('Tasks')} hitSlop={8} accessibilityRole="button">
+                <Text style={styles.newCardLink} maxFontSizeMultiplier={1.2}>{'My Day ›'}</Text>
+              </TouchableOpacity>
+            </View>
+            {today.tasks.length ? (
+              today.tasks.map((task, index) => {
+                const done = ticked[task._id] ?? task.status === 'done';
+                const line = todayLine(task);
+                return (
+                  <TouchableOpacity
+                    key={task._id}
+                    style={[styles.todayRow, index < today.tasks.length - 1 && styles.todayRowLine]}
+                    activeOpacity={0.85}
+                    onPress={() => setEditingTask(task)}
+                  >
+                    <TickBox round done={done} onPress={() => tickToday(task)} label={task.title} />
+                    <View style={styles.todayBody}>
+                      <Text style={[styles.todayTitle, done && styles.todayTitleDone]} numberOfLines={1}>
+                        {task.title}
+                      </Text>
+                      {line ? <Text style={styles.todayMeta}>{line}</Text> : null}
+                    </View>
+                  </TouchableOpacity>
+                );
+              })
+            ) : (
+              <Text style={styles.todayEmpty}>Nothing due today.</Text>
+            )}
+          </View>
+        ) : null}
+
+        {nextReminder ? (
+          <TouchableOpacity
+            style={styles.newRow}
+            activeOpacity={0.85}
+            onPress={() => navigation.navigate('Reminders')}
+            accessibilityRole="button"
+          >
+            <Text style={styles.newRowEmoji}>{'⏰'}</Text>
+            <View style={styles.newRowBody}>
+              <Text style={styles.newRowTitle}>Next reminder</Text>
+              <Text style={styles.newRowText} numberOfLines={1}>
+                {`${nextReminder.title} · ${reminderWhen(nextReminder.remindAt)}`}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color={theme.textMuted} />
+          </TouchableOpacity>
+        ) : null}
+
         {noGroups ? (
           <TouchableOpacity
             style={[styles.newRow, styles.newRowDashed]}
@@ -435,6 +552,34 @@ const HomeScreen = ({ navigation }) => {
             <Ionicons name="chevron-forward" size={16} color={look.green} />
           </TouchableOpacity>
         ) : null}
+
+        <TouchableOpacity
+          style={styles.myDayCard}
+          activeOpacity={0.85}
+          onPress={() => navigation.navigate('Tasks')}
+          accessibilityRole="button"
+          accessibilityLabel="My Day"
+        >
+          <View style={styles.myDayIcon}>
+            <Ionicons name="sunny-outline" size={20} color={theme.accentGreen} />
+          </View>
+          <View style={styles.myDayBody}>
+            <Text style={styles.myDayTitle}>My Day</Text>
+            <Text style={styles.myDayText} numberOfLines={1}>
+              {dueToday === null
+                ? 'Your tasks from every group'
+                : dueToday
+                  ? `${dueToday} task${dueToday === 1 ? '' : 's'} to do today`
+                  : 'Nothing due today'}
+            </Text>
+          </View>
+          {dueToday ? (
+            <View style={styles.myDayCount}>
+              <Text style={styles.myDayCountText}>{dueToday}</Text>
+            </View>
+          ) : null}
+          <Ionicons name="chevron-forward" size={16} color={theme.textMuted} />
+        </TouchableOpacity>
 
         <SectionHeader title="Quick Actions" style={styles.sectionSpacing} />
         <View style={styles.actionRow}>
@@ -612,6 +757,7 @@ const HomeScreen = ({ navigation }) => {
           )}
         </View>
       </ScrollView>
+      <TellDaizoSheet visible={tellOpen} onClose={() => setTellOpen(false)} onDone={() => loadHome()} />
 
       <TaskEditSheet
         task={editingTask}
@@ -634,7 +780,7 @@ const HomeScreen = ({ navigation }) => {
 };
 
 const makeStyles = (theme) => StyleSheet.create({
-  // The Just me cards: My spending, Split with friends.
+  // The Just me cards: My spending, Today, Next reminder, Split with friends.
   newCard: {
     marginTop: spacing.md,
     padding: spacing.md,
@@ -683,6 +829,13 @@ const makeStyles = (theme) => StyleSheet.create({
     backgroundColor: theme.isDark ? '#1A1F26' : '#EEF2F7',
   },
   spendBudgetText: { color: theme.text, fontSize: 14, fontWeight: '800' },
+  todayRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
+  todayRowLine: { borderBottomWidth: 1, borderBottomColor: tasksLook(theme).line },
+  todayBody: { flex: 1 },
+  todayTitle: { color: theme.text, fontSize: 14, fontWeight: '700' },
+  todayTitleDone: { color: theme.textMuted, textDecorationLine: 'line-through' },
+  todayMeta: { color: theme.textMuted, fontSize: 12, marginTop: 2 },
+  todayEmpty: { color: theme.textMuted, fontSize: 13, paddingTop: 10 },
   newRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -700,6 +853,39 @@ const makeStyles = (theme) => StyleSheet.create({
   newRowBody: { flex: 1 },
   newRowTitle: { color: theme.text, fontSize: 14, fontWeight: '700' },
   newRowText: { color: theme.textMuted, fontSize: 12, marginTop: 2 },
+  myDayCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    marginHorizontal: spacing.md,
+    marginTop: spacing.md,
+    padding: spacing.md,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: theme.border,
+    backgroundColor: theme.surface,
+  },
+  myDayIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: `${theme.accentGreen}1F`,
+  },
+  myDayBody: { flex: 1 },
+  myDayTitle: { color: theme.text, fontSize: 15, fontWeight: '800' },
+  myDayText: { color: theme.textMuted, fontSize: 12, marginTop: 2 },
+  myDayCount: {
+    minWidth: 26,
+    height: 26,
+    borderRadius: 13,
+    paddingHorizontal: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: theme.accentFill,
+  },
+  myDayCountText: { color: '#04121C', fontSize: 13, fontWeight: '800' },
   pasteInvite: { marginHorizontal: spacing.lg, marginTop: spacing.lg },
   content: { paddingBottom: spacing.xl },
   upperBg: {flex: 1, backgroundColor: theme.card, paddingHorizontal: spacing.lg, paddingBottom: spacing.lg},

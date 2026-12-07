@@ -259,6 +259,7 @@ struct OpenDaizoReminderIntent: LiveActivityIntent {
 enum AlarmBridge {
   private static let storeKey = "daizo.reminderAlarms"
   static let openKey = "daizo.reminderAlarms.open"
+  private static let environmentKey = "daizo.reminderAlarms.environment"
 
   // The reminder whose "Open" was tapped, once, with what was saved for it.
   static func takeOpen() -> [String: Any]? {
@@ -451,11 +452,18 @@ enum AlarmBridge {
     }
     store = store.filter { wantedIds.contains($0.key) }
 
+    // iOS 26.2 bug (FB21273655): alarms set before the phone was updated
+    // stay listed as scheduled but never ring. So after any iOS update (or a
+    // new Daizo build), every alarm is set again from scratch, once.
+    let environment = "\(UIDevice.current.systemVersion)|\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "")"
+    let rearmAll = UserDefaults.standard.string(forKey: environmentKey) != environment
+
     var waiting: [String] = []
+    var allArmed = true
     for entry in wanted {
       guard let id = string(entry["id"]) else { continue }
       let unchanged = store[id].map(signature) == signature(entry)
-      if unchanged && isWaiting(id) {
+      if unchanged && isWaiting(id) && !rearmAll {
         waiting.append(id)
         continue
       }
@@ -464,9 +472,11 @@ enum AlarmBridge {
         waiting.append(id)
       } else {
         store.removeValue(forKey: id)
+        allArmed = false
       }
     }
     save(store)
+    if allArmed { UserDefaults.standard.set(environment, forKey: environmentKey) }
     return waiting
   }
 

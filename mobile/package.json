@@ -53,6 +53,7 @@
   },
   "devDependencies": {
     "@babel/core": "^7.24.0",
+    "@bacons/apple-targets": "^5.0.0",
     "babel-preset-expo": "~54.0.10",
     "react-native-svg-transformer": "^1.5.3"
   },

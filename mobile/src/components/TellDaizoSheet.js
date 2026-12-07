@@ -1,0 +1,422 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  View,
+  Text,
+  Modal,
+  Pressable,
+  TextInput,
+  TouchableOpacity,
+  ActivityIndicator,
+  Animated,
+  Linking,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import {
+  useAudioRecorder,
+  useAudioRecorderState,
+  RecordingPresets,
+  requestRecordingPermissionsAsync,
+  setAudioModeAsync,
+} from 'expo-audio';
+import { File } from 'expo-file-system';
+import AppAlert from './AppAlert';
+import { askByVoice, askByText, commitDraft } from '../api/assistant.api';
+import { syncReminderAlarms } from '../utils/reminderAlarms';
+import { startTimer } from '../utils/taskTimer';
+import { formatDateTime, usd } from '../utils/format';
+import { radius, spacing, useStyles, useTheme } from '../theme';
+
+/**
+ * "Tell Daizo" (Tell Daizo voice spec, Dec 2026). Opens listening; the
+ * recording goes to the server, which sends back drafts ("Pay rent, for Aman,
+ * Sun 10:00 AM"). Nothing is saved until "Set it". "Type instead" sends text.
+ *
+ * props: visible, onClose, group ({ _id, name } or null for Just me / Home),
+ *        onDone(created) after something was saved.
+ */
+
+const MAX_MS = 30000;
+const MIN_MS = 600;
+
+const EXAMPLES = [
+  '"Aman ko Sunday 10 baje rent yaad dilao"',
+  '"Doodh aur ande lene hain"',
+  '"Maine 450 ka khana diya"',
+  '"Kal subah 6 baje uthana"',
+  '"25 minute ka timer, kitchen saaf karna"',
+  '"Aaj kya karna hai?"',
+];
+
+const KIND_ICON = {
+  reminder: 'alarm-outline',
+  task: 'checkbox-outline',
+  list_items: 'cart-outline',
+  expense: 'wallet-outline',
+  timer: 'timer-outline',
+};
+
+const discard = (uri) => {
+  try {
+    if (uri) new File(uri).delete();
+  } catch {
+    // The OS clears the cache anyway.
+  }
+};
+
+// What a draft will do, one line each, under its title.
+const detailsOf = (draft) => {
+  const lines = [];
+  if (draft.for?.length) lines.push(`For ${draft.for.map((p) => p.name).join(', ')}`);
+  if (draft.remindAt) lines.push(formatDateTime(draft.remindAt));
+  else if (draft.dueAt) lines.push(`Due ${formatDateTime(draft.dueAt)}`);
+  if (draft.alarm) lines.push('Rings as an alarm');
+  if (draft.repeat) lines.push(`Repeats ${draft.repeat}`);
+  if (draft.kind === 'list_items' && draft.items?.length) {
+    lines.push(draft.items.map((item) => (item.quantity ? `${item.title} (${item.quantity})` : item.title)).join(', '));
+  }
+  if (draft.kind === 'expense' && draft.amount != null) {
+    const by = draft.paidBy?.name ? `paid by ${draft.paidBy.name}` : 'paid by you';
+    lines.push(`${usd(draft.amount)} ${by}${draft.split?.type === 'equal' ? ', split equally' : ''}`);
+  }
+  if (draft.kind === 'timer' && draft.minutes) lines.push(`${draft.minutes} min timer`);
+  return lines;
+};
+
+const TellDaizoSheet = ({ visible, onClose, group = null, onDone }) => {
+  if (!visible) return null;
+  return <Body onClose={onClose} group={group} onDone={onDone} />;
+};
+
+const Body = ({ onClose, group, onDone }) => {
+  const theme = useTheme();
+  const styles = useStyles(makeStyles);
+  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const recState = useAudioRecorderState(recorder, 200);
+  // listening | thinking | result | typing | error
+  const [phase, setPhase] = useState('listening');
+  const [answer, setAnswer] = useState(null);
+  const [error, setError] = useState(null);
+  const [text, setText] = useState('');
+  const [saving, setSaving] = useState(null);
+  const [example, setExample] = useState(0);
+  const pulse = useRef(new Animated.Value(1)).current;
+  const alive = useRef(true);
+  const groupId = group?._id ?? null;
+
+  const startListening = async () => {
+    setError(null);
+    setAnswer(null);
+    try {
+      const permission = await requestRecordingPermissionsAsync();
+      if (!permission.granted) {
+        AppAlert.alert(
+          'Allow microphone access',
+          'Daizo needs the microphone to hear what you want to add. You can also type instead.',
+          permission.canAskAgain
+            ? [{ text: 'OK' }]
+            : [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Open Settings', onPress: () => Linking.openSettings() },
+              ]
+        );
+        if (alive.current) setPhase('typing');
+        return;
+      }
+      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+      await recorder.prepareToRecordAsync();
+      if (!alive.current) return;
+      recorder.record();
+      setPhase('listening');
+    } catch (err) {
+      if (alive.current) {
+        setError(err.message);
+        setPhase('typing');
+      }
+    }
+  };
+
+  useEffect(() => {
+    alive.current = true;
+    startListening();
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 1.12, duration: 650, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 1, duration: 650, useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    const examples = setInterval(() => setExample((i) => (i + 1) % EXAMPLES.length), 2600);
+    return () => {
+      alive.current = false;
+      loop.stop();
+      clearInterval(examples);
+      try {
+        if (recorder.isRecording) recorder.stop();
+      } catch {
+        // Already stopped.
+      }
+      setAudioModeAsync({ allowsRecording: false }).catch(() => {});
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Long recordings stop on their own.
+  useEffect(() => {
+    if (phase === 'listening' && recState.isRecording && recState.durationMillis >= MAX_MS) finishListening();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recState.durationMillis]);
+
+  const explain = (err) => {
+    if (err.status === 404) return 'Tell Daizo is almost ready. It will work as soon as the server update is live.';
+    if (err.code === 'NEED_CREDITS' || err.status === 402) return "You've used today's free commands. Add credits to keep going.";
+    if (err.status === 413) return 'That was too long. Try a shorter sentence.';
+    return err.message || 'Something went wrong. Try again.';
+  };
+
+  const ask = async (send) => {
+    setPhase('thinking');
+    try {
+      const result = await send();
+      if (!alive.current) return;
+      setAnswer(result);
+      setPhase('result');
+    } catch (err) {
+      if (!alive.current) return;
+      setError(explain(err));
+      setPhase('error');
+    }
+  };
+
+  const finishListening = async () => {
+    let uri = null;
+    const length = recState.durationMillis ?? 0;
+    try {
+      await recorder.stop();
+      uri = recorder.uri;
+    } catch {
+      // Fall through: nothing recorded.
+    }
+    if (!uri || length < MIN_MS) {
+      discard(uri);
+      setError("Didn't catch that. Tap the mic and try again.");
+      setPhase('error');
+      return;
+    }
+    await ask(() =>
+      askByVoice({ uri, name: `tell-daizo-${Date.now()}.m4a`, type: 'audio/m4a' }, groupId).finally(() => discard(uri))
+    );
+  };
+
+  const sendText = () => {
+    const value = text.trim();
+    if (!value) return;
+    ask(() => askByText(value, groupId));
+  };
+
+  const setIt = async (draft) => {
+    setSaving(draft.draftId);
+    try {
+      const created = await commitDraft(draft.draftId);
+      if (created?.reminder) syncReminderAlarms();
+      if (draft.kind === 'timer' && created?.task && draft.minutes) {
+        await startTimer(created.task, draft.minutes, group).catch(() => {});
+      }
+      const rest = (answer?.drafts ?? []).filter((d) => d.draftId !== draft.draftId);
+      onDone?.(created);
+      if (rest.length) setAnswer({ ...answer, drafts: rest });
+      else onClose();
+    } catch (err) {
+      AppAlert.alert('Could not save', explain(err));
+    } finally {
+      if (alive.current) setSaving(null);
+    }
+  };
+
+  const drafts = (answer?.drafts ?? []).filter((d) => d.kind !== 'today' && d.kind !== 'unknown');
+
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+      <View style={styles.backdrop}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <View style={styles.sheet}>
+            <View style={styles.grabber} />
+            <View style={styles.headerRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.title}>Tell Daizo</Text>
+                <Text style={styles.subtitle}>{group?.name ? `In ${group.name}` : 'Just me, or name a group'}</Text>
+              </View>
+              <TouchableOpacity style={styles.close} onPress={onClose} activeOpacity={0.7}>
+                <Ionicons name="close" size={18} color={theme.text} />
+              </TouchableOpacity>
+            </View>
+
+            {phase === 'listening' && (
+              <View style={styles.center}>
+                <TouchableOpacity activeOpacity={0.85} onPress={finishListening} accessibilityLabel="Stop and send">
+                  <Animated.View style={{ transform: [{ scale: pulse }] }}>
+                    <LinearGradient colors={theme.gradient} style={styles.bigMic}>
+                      <Ionicons name="mic" size={44} color="#04121C" />
+                    </LinearGradient>
+                  </Animated.View>
+                </TouchableOpacity>
+                <Text style={styles.listening}>
+                  Listening{recState.durationMillis ? `  ${Math.floor(recState.durationMillis / 1000)}s` : ''}
+                </Text>
+                <Text style={styles.example}>{EXAMPLES[example]}</Text>
+                <Text style={styles.hint}>Tap the mic when you're done. Hindi, English or Hinglish.</Text>
+                <TouchableOpacity onPress={() => { try { recorder.stop(); } catch {} setPhase('typing'); }}>
+                  <Text style={styles.link}>Type instead</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+
+            {phase === 'thinking' && (
+              <View style={styles.center}>
+                <ActivityIndicator color={theme.accentGreen} size="large" />
+                <Text style={styles.listening}>Understanding…</Text>
+              </View>
+            )}
+
+            {phase === 'typing' && (
+              <View style={{ paddingVertical: spacing.md }}>
+                <TextInput
+                  style={styles.input}
+                  value={text}
+                  onChangeText={setText}
+                  placeholder="Aman ko Sunday 10 baje rent yaad dilao"
+                  placeholderTextColor={theme.textMuted}
+                  autoFocus
+                  multiline
+                  returnKeyType="send"
+                  blurOnSubmit
+                  onSubmitEditing={sendText}
+                />
+                {error ? <Text style={styles.error}>{error}</Text> : null}
+                <Row>
+                  <SmallButton label="🎙  Speak" onPress={startListening} styles={styles} />
+                  <SmallButton label="Send" primary onPress={sendText} styles={styles} theme={theme} />
+                </Row>
+              </View>
+            )}
+
+            {phase === 'error' && (
+              <View style={styles.center}>
+                <Ionicons name="alert-circle-outline" size={38} color={theme.textMuted} />
+                <Text style={styles.errorBig}>{error}</Text>
+                <Row>
+                  <SmallButton label="🎙  Try again" primary onPress={startListening} styles={styles} theme={theme} />
+                  <SmallButton label="Type instead" onPress={() => setPhase('typing')} styles={styles} />
+                </Row>
+              </View>
+            )}
+
+            {phase === 'result' && (
+              <ScrollView style={{ maxHeight: 460 }} contentContainerStyle={{ paddingVertical: spacing.sm }}>
+                {answer?.transcript ? <Text style={styles.transcript}>"{answer.transcript}"</Text> : null}
+                {answer?.spoken && (!drafts.length || answer.question) ? (
+                  <Text style={styles.spoken}>{answer.question || answer.spoken}</Text>
+                ) : null}
+                {drafts.map((draft) => (
+                  <View key={draft.draftId} style={styles.draft}>
+                    <View style={styles.draftHead}>
+                      <Ionicons name={KIND_ICON[draft.kind] ?? 'sparkles'} size={20} color={theme.accentGreen} />
+                      <Text style={styles.draftTitle} numberOfLines={2}>
+                        {draft.title || draft.description || draft.summary}
+                      </Text>
+                    </View>
+                    {detailsOf(draft).map((line) => (
+                      <Text key={line} style={styles.draftLine}>{line}</Text>
+                    ))}
+                    <Row>
+                      <SmallButton
+                        label={saving === draft.draftId ? 'Saving…' : '✓  Set it'}
+                        primary
+                        onPress={() => setIt(draft)}
+                        styles={styles}
+                        theme={theme}
+                      />
+                    </Row>
+                  </View>
+                ))}
+                <Row>
+                  <SmallButton label="🎙  Say it again" onPress={startListening} styles={styles} />
+                  <SmallButton label="Cancel" onPress={onClose} styles={styles} />
+                </Row>
+              </ScrollView>
+            )}
+          </View>
+        </KeyboardAvoidingView>
+      </View>
+    </Modal>
+  );
+};
+
+const Row = ({ children }) => <View style={{ flexDirection: 'row', gap: 10, marginTop: spacing.md }}>{children}</View>;
+
+const SmallButton = ({ label, onPress, primary, styles, theme }) =>
+  primary ? (
+    <TouchableOpacity style={{ flex: 1 }} onPress={onPress} activeOpacity={0.85}>
+      <LinearGradient colors={theme.gradient} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={styles.btn}>
+        <Text style={styles.btnTextPrimary}>{label}</Text>
+      </LinearGradient>
+    </TouchableOpacity>
+  ) : (
+    <TouchableOpacity style={[styles.btn, styles.btnPlain, { flex: 1 }]} onPress={onPress} activeOpacity={0.8}>
+      <Text style={styles.btnText}>{label}</Text>
+    </TouchableOpacity>
+  );
+
+const makeStyles = (theme) =>
+  StyleSheet.create({
+    backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.55)' },
+    sheet: {
+      backgroundColor: theme.sheet,
+      borderTopLeftRadius: 28,
+      borderTopRightRadius: 28,
+      paddingHorizontal: spacing.lg,
+      paddingBottom: spacing.xl + 12,
+      paddingTop: spacing.sm,
+      borderTopWidth: 1,
+      borderColor: theme.border,
+    },
+    grabber: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: theme.border, marginBottom: spacing.md },
+    headerRow: { flexDirection: 'row', alignItems: 'center' },
+    title: { color: theme.text, fontSize: 22, fontWeight: '800' },
+    subtitle: { color: theme.textMuted, fontSize: 13, marginTop: 2 },
+    close: { width: 34, height: 34, borderRadius: 17, backgroundColor: theme.surface, alignItems: 'center', justifyContent: 'center' },
+    center: { alignItems: 'center', paddingVertical: spacing.lg },
+    bigMic: { width: 112, height: 112, borderRadius: 56, alignItems: 'center', justifyContent: 'center' },
+    listening: { color: theme.text, fontSize: 17, fontWeight: '800', marginTop: spacing.lg },
+    example: { color: theme.textSoft, fontSize: 15, marginTop: spacing.sm, textAlign: 'center' },
+    hint: { color: theme.textMuted, fontSize: 12.5, marginTop: spacing.sm, textAlign: 'center' },
+    link: { color: theme.accentGreen, fontSize: 14, fontWeight: '700', marginTop: spacing.md, padding: 6 },
+    input: {
+      minHeight: 76,
+      borderRadius: radius.md,
+      backgroundColor: theme.card2,
+      color: theme.text,
+      fontSize: 16,
+      padding: 14,
+      textAlignVertical: 'top',
+    },
+    error: { color: theme.textMuted, fontSize: 13, marginTop: spacing.sm },
+    errorBig: { color: theme.text, fontSize: 15, marginTop: spacing.md, textAlign: 'center', lineHeight: 21 },
+    transcript: { color: theme.textMuted, fontSize: 14, fontStyle: 'italic', marginBottom: spacing.sm },
+    spoken: { color: theme.text, fontSize: 15, lineHeight: 21, marginBottom: spacing.sm },
+    draft: { backgroundColor: theme.card2, borderRadius: 18, padding: 14, marginTop: spacing.sm },
+    draftHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 6 },
+    draftTitle: { color: theme.text, fontSize: 16.5, fontWeight: '800', flex: 1 },
+    draftLine: { color: theme.textSoft, fontSize: 13.5, marginTop: 3, marginLeft: 30 },
+    btn: { height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
+    btnPlain: { backgroundColor: theme.surface },
+    btnText: { color: theme.text, fontSize: 15, fontWeight: '700' },
+    btnTextPrimary: { color: '#04121C', fontSize: 15, fontWeight: '800' },
+  });
+
+export default TellDaizoSheet;

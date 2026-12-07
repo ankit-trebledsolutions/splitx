@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useMemo, useState, useCall
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ACCOUNT_SUSPENDED, setAccountSuspendedHandler, onNextServerAnswer } from '../api/client';
 import { clearToken, hasToken, setToken } from '../api/sessionToken';
+import { syncWatch } from '../utils/watchSync';
 import {
   loginRequest,
   registerRequest,
@@ -43,6 +44,8 @@ const clearSession = () => {
   epoch += 1;
   // Nobody is left whose session would still need checking.
   onNextServerAnswer(null);
+  // The watch uses this session too: sign it out with the phone.
+  syncWatch(null);
   return Promise.all([clearToken(), AsyncStorage.removeItem(USER_KEY)]);
 };
 

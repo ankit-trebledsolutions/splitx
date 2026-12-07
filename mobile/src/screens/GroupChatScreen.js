@@ -11,6 +11,7 @@ import CallBanner from '../components/CallBanner';
 import AiItineraryBanner, { aiRunningText } from '../components/AiItineraryBanner';
 import AiWorkingView from '../components/AiWorkingView';
 import NewTaskSheet from '../components/NewTaskSheet';
+import TellDaizoSheet from '../components/TellDaizoSheet';
 import TaskEditSheet from '../components/TaskEditSheet';
 import TaskSavedModal from '../components/TaskSavedModal';
 import NewItineraryDaySheet from '../components/NewItineraryDaySheet';
@@ -155,6 +156,7 @@ const GroupChatScreen = ({ route, navigation }) => {
 
   const [tab, setTab] = useState(initialTab ?? 'chat');
   const [group, setGroup] = useState(null);
+  const [tellOpen, setTellOpen] = useState(false);
 
   // Guided tour: whether this screen is the one on top, the + button, and the
   // pieces of the tab strip it points at (see the tour effects further down).
@@ -1664,8 +1666,10 @@ const GroupChatScreen = ({ route, navigation }) => {
           onOpenStay={openStayFromCard}
           onOpenAttraction={openAttractionFromCard}
           onOpenMedia={openMediaFromCard}
+          onTellDaizo={() => setTellOpen(true)}
         />
       )}
+      <TellDaizoSheet visible={tellOpen} onClose={() => setTellOpen(false)} group={group ?? { _id: groupId, name: route.params.name }} />
 
     </>
   );
