@@ -2,6 +2,7 @@ const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const { OAuth2Client } = require('google-auth-library');
 const appleSignIn = require('./appleSignIn.service');
+const appleRevoke = require('./appleRevoke.service');
 const env = require('../config/env');
 const User = require('../models/User');
 const ApiError = require('../utils/ApiError');
@@ -367,7 +368,22 @@ const loginWithGoogle = async (idToken, { intent } = {}) => {
  * Apple's private relay addresses ("...@privaterelay.appleid.com"), which
  * works as an address but is not one the person will recognise.
  */
-const loginWithApple = async ({ identityToken, name, intent }) => {
+// A name from the app: `name`, or Apple's fullName as text or as its object.
+const appleName = (name, fullName) => {
+  if (name && String(name).trim()) return String(name).trim();
+  if (typeof fullName === 'string') return fullName.trim();
+  if (fullName && typeof fullName === 'object') {
+    return [fullName.givenName, fullName.middleName, fullName.familyName]
+      .filter((part) => part && String(part).trim())
+      .join(' ')
+      .trim();
+  }
+  return '';
+};
+
+const isRelayAddress = (email) => /@privaterelay\.appleid\.com$/i.test(email || '');
+
+const loginWithApple = async ({ identityToken, name, fullName, authorizationCode, intent }) => {
   let apple;
   try {
     apple = await appleSignIn.verifyIdentityToken(identityToken);
@@ -404,17 +420,34 @@ const loginWithApple = async ({ identityToken, name, intent }) => {
     throw noAccount(apple.email || null);
   }
   if (!user) {
-    if (!apple.email || !apple.emailVerified) {
-      throw ApiError.unauthorized('Apple did not share an email address. Please try again.');
+    // Apple's word for the address, or no address at all: an account needs
+    // none now (as with phone sign-in).
+    const email = apple.email && apple.emailVerified ? apple.email : null;
+    const cleanName = appleName(name, fullName).slice(0, 60);
+    // Without a name from Apple: the address before the @, unless it is one
+    // of Apple's private relay addresses (random letters); then the app asks
+    // on Complete Profile, as for phone accounts.
+    const fallback = email && !isRelayAddress(email) ? email.split('@')[0].slice(0, 60) : '';
+    const named = cleanName.length >= 2 || fallback.length >= 2;
+    try {
+      user = await User.create({
+        name: cleanName.length >= 2 ? cleanName : fallback.length >= 2 ? fallback : PHONE_STAND_IN_NAME,
+        ...(email ? { email, emailVerified: true } : {}),
+        appleId: apple.appleId,
+        ...(named ? {} : { namePending: true }),
+      });
+    } catch (err) {
+      // Two sign-ins at once: one account is made, the other finds it.
+      if (err.code !== 11000) throw err;
+      user = await User.findOne({ appleId: apple.appleId });
+      if (!user) throw err;
     }
-    const cleanName = String(name ?? '').trim().slice(0, 60);
-    user = await User.create({
-      name: cleanName.length >= 2 ? cleanName : apple.email.split('@')[0].slice(0, 60),
-      email: apple.email,
-      appleId: apple.appleId,
-      emailVerified: true,
-    });
   }
+
+  // Kept so Apple can be told to forget this sign-in if the account is
+  // deleted. Never stops the sign-in.
+  const sealed = await appleRevoke.tokenToKeep(authorizationCode);
+  if (sealed) await User.updateOne({ _id: user._id }, { $set: { appleRefreshToken: sealed } });
 
   return completeLogin(user);
 };

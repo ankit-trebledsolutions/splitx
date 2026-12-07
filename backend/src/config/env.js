@@ -266,6 +266,13 @@ const apple = {
     .split(',')
     .map((value) => value.trim())
     .filter(Boolean),
+  // A "Sign in with Apple" key (.p8 with that service ticked), for revoking a
+  // person's Apple sign-in when they delete their account. Usually pasted in
+  // the admin panel (Third-Party APIs, "Sign in with Apple"); these are the
+  // fallback. Optional: without them the account is still deleted.
+  signInKeyId: (process.env.APPLE_SIGNIN_KEY_ID || '').trim(),
+  signInTeamId: (process.env.APPLE_SIGNIN_TEAM_ID || '').trim(),
+  signInPrivateKey: (process.env.APPLE_SIGNIN_PRIVATE_KEY || '').trim(),
 };
 
 // Phone-number sign-in (POST /auth/phone): Firebase sends the SMS and hands

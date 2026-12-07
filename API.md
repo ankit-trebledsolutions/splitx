@@ -194,9 +194,52 @@ Body: `{ "idToken" }`. Signs up or logs in with Google; the account is verified 
 
 ### `POST /auth/apple`
 
-Sign in with Apple, for sign-up and sign-in alike. Body: `{ "identityToken": "<from Apple>", "name": "Anya Rao" }`. `name` is optional and only used when the account is created (Apple gives the name to the app once, and never puts it in the token). Answers like `/auth/google`: `{ user, token }`.
+Sign in with Apple, for sign-up and sign-in alike. Answers exactly like `/auth/google`: `{ user, token }`.
 
-The token is checked against Apple's public keys; its audience must be the app's bundle ID (`APPLE_CLIENT_IDS` on the server, `com.daizo.app` by default). An address already registered is linked to the same account. `401` when the token cannot be verified, `403` for a suspended account.
+| Body field | Type | Rules |
+| --- | --- | --- |
+| `identityToken` | string | required, from Apple |
+| `fullName` | string or object | optional. Text (`"Riya Sen"`) or Apple's object (`{ "givenName": "Riya", "familyName": "Sen" }`). Apple gives it to the app on the very first sign-in only; it is saved when the account is made. `name` (text) is accepted too. |
+| `email` | string | optional, **not used**: the address is only ever taken from Apple's token |
+| `authorizationCode` | string | optional but **please send it every time**: the server swaps it for a token it keeps (sealed), so it can revoke the Apple sign-in if the account is deleted |
+| `intent` | `login` | `signup` | optional, as for Google |
+
+```json
+POST /api/v1/auth/apple
+{
+  "identityToken": "eyJraWQiOi...",
+  "fullName": "Riya Sen",
+  "email": "riya.sen@icloud.com",
+  "authorizationCode": "c1a2b3..."
+}
+```
+
+The token is checked against Apple's keys (`https://appleid.apple.com/auth/keys`), issuer `https://appleid.apple.com`, audience `com.daizo.app` (`APPLE_CLIENT_IDS` on the server). The token's `sub` is the Apple user ID.
+
+- Same Apple ID as before: that account signs in.
+- New Apple ID whose verified email matches an account: linked to it.
+- Otherwise a new account. If Apple shares no email, the account has `"email": null`; with no name and only a private relay address, `needsName: true` (Complete Profile asks).
+
+`401` when the token cannot be verified (`{ "success": false, "message": "Apple sign-in could not be verified. Please try again." }`), `403 ACCOUNT_SUSPENDED` for a suspended account.
+
+### `DELETE /users/me` 🔒
+
+The signed-in person deletes their account (App Store rule 5.1.1(v)). No body needed. **Response `200`:** `{ "success": true }`
+
+| Body field | Type | Rules |
+| --- | --- | --- |
+| `authorizationCode` | string | optional: a fresh code from Sign in with Apple, only for an Apple account that signed in without sending one (the server then revokes with that) |
+
+What happens:
+
+- **Deleted:** name, email, phone numbers, username, picture, bio, invite code, password, push tokens, the Google / Apple / phone links; personal expenses, budgets, personal tasks, group tasks assigned only to them, reminders they set, notifications, credits, support reports, face tags on photos.
+- **Removed from every group.** A group with nobody else in it is deleted. A group they ran gets a new admin (the creator if still there, otherwise the longest-standing member).
+- **Kept, for the other members:** shared expenses and payments with their amounts, so balances do not change; chat messages; photos in group albums. They show as **"Deleted user"**.
+- **Apple:** if they signed in with Apple, the sign-in is revoked with Apple (`/auth/revoke`), using the token kept at sign-in or the code sent here. Needs the Sign in with Apple key in the admin panel; without it the account is still deleted.
+- **Firebase:** a phone account's Firebase sign-in is removed too.
+- **Afterwards:** every session of that account gets `401 ACCOUNT_DELETED` (`{ "success": false, "message": "This account has been deleted.", "code": "ACCOUNT_DELETED" }`): sign the person out. The same email, phone number, Google or Apple ID can sign up again as a brand-new account.
+
+`403` for admin accounts (they are removed from the admin panel).
 
 ### `POST /auth/phone`
 

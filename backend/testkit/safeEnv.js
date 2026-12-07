@@ -72,6 +72,9 @@ Object.assign(process.env, {
   // Phone sign-in: no Firebase key, so nothing can reach Firebase. Tests that
   // need one stub firebaseAuth.service's outside calls.
   FIREBASE_SERVICE_ACCOUNT: '',
+  APPLE_SIGNIN_KEY_ID: '',
+  APPLE_SIGNIN_TEAM_ID: '',
+  APPLE_SIGNIN_PRIVATE_KEY: '',
   // The plist's Google client ID is accepted by default; tests choose their own.
   GOOGLE_FIREBASE_IOS_CLIENT_ID: '',
 });

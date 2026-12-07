@@ -12,6 +12,19 @@ Rishi's folder: `Downloads\Daizo for Rajeev - 7 Dec 2026 (v2, merged)`
 
 ## The steps, in order
 
+### URGENT (Rishi, 7 Dec night): Apple review blockers
+Rishi submits the iPhone app to Apple tonight; Apple rejects it without these.
+- [x] Me: `DELETE /api/v1/users/me` (delete account): profile, links and own things go; removed from groups; shared expenses keep their amounts as "Deleted user"; Apple revoke; Firebase phone sign-in removed; same email/phone can sign up again
+- [x] Me: `POST /auth/apple` to Rishi's body: `fullName` (text or Apple's object), `email` accepted but not used (taken from Apple's token), `authorizationCode` kept for revoking, accounts with no email allowed
+- [x] Me: admin panel entry "Sign in with Apple (account deletion)" for the key that revokes
+- [x] Me: 694 server tests pass; real JSON answers captured (local test run) in `MESSAGE-TO-RISHI-2.md`
+- [x] Commit and push (your OK, 7 Dec)
+- [ ] You: put it on the server: `git pull` + `docker compose up -d --build`
+- [ ] Me: check it is live
+- [ ] You: admin panel, "Sign in with Apple (account deletion)": try our .p8 (Key ID 5QJMAWT5T2, Team QRLU236DNK); if Apple says no, Rishi makes a key with Sign in with Apple ticked
+- [ ] You: send Rishi `MESSAGE-TO-RISHI-2.md` (Google iPhone ID is in it)
+- [ ] Ask Rishi what the MSG91 link is for (he cancelled MSG91 this morning)
+
 ### Step 1. Send Rishi our questions (before building anything)
 Rishi asked: "If something won't work as written, tell me before building."
 - [x] You: answer the questions only you know (done 7 Dec: Home cards back, not on Play Store yet, ask Rishi about payments, Rishi upgrades Firebase)
@@ -64,7 +77,7 @@ Done on the Firebase website, project splix-e3191. I guide you click by click.
 
 ### Step 7. Phone login on the server (Part 2)
 Waits for: Step 1 answers (questions 4 to 10), Step 5, Step 6.
-Built 7 Dec without waiting for Rishi's answers (we went with the answers in our message). 682 server tests pass. Committed and pushed 7 Dec; not on the server yet.
+Built 7 Dec without waiting for Rishi's answers (we went with the answers in our message). 682 server tests pass. Committed and pushed 7 Dec (7cc341b), live on the server 7 Dec.
 - [x] Me: new login `POST /auth/phone` (checks Firebase's proof, takes the number from it, finds or creates the account)
 - [x] Me: limit of tries per hour, blocked accounts get "account suspended"
 - [x] Me: phone numbers saved as +91... everywhere (old ones too: changed once when the server starts)
@@ -73,7 +86,7 @@ Built 7 Dec without waiting for Rishi's answers (we went with the answers in our
 - [x] Me: accept the new Google ID from GoogleService-Info.plist on the server too: `65833212507-hvi3joo3qg1r0kikd4f5ms69cmdnrtdu.apps.googleusercontent.com`
 - [x] Me: written up for Rishi in API.md (`POST /auth/phone`, `POST /auth/phone/link`, examples, error codes)
 - [x] Commit and push (your OK, 7 Dec)
-- [ ] You: put it on the server: `git pull` + `docker compose up -d --build`
+- [x] You: put it on the server: `git pull` + `docker compose up -d --build` (7 Dec; checked live: answers 503 PHONE_LOGIN_NOT_CONFIGURED until Step 6)
 - [ ] Then Step 6 (Firebase key in the admin panel)
 - [ ] Tell Rishi to switch on his phone screens
 - [ ] Test with Rishi (his 5 tests):

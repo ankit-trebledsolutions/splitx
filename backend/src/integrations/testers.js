@@ -4,6 +4,7 @@ const env = require('../config/env');
 const r2Storage = require('../storage/r2.storage');
 const apnsClient = require('../services/apns.client');
 const firebaseAuth = require('../services/firebaseAuth.service');
+const appleRevoke = require('../services/appleRevoke.service');
 
 /**
  * Asks each provider whether it accepts a set of keys, before they are saved.
@@ -297,4 +298,25 @@ const firebase = async ({ serviceAccount }) => {
   return ok(`Firebase accepted the key for project ${account.projectId}.`);
 };
 
-module.exports = { outside, resend, openai, r2, stream, geoapify, apns, google, firebase };
+// Sign in with Apple key: Apple is asked to swap a made-up code. It says the
+// code is wrong when it accepted the key, and names the client when it did not.
+const appleSignIn = async (values) => {
+  if (!values.keyId || !values.teamId || !values.privateKey) {
+    return failed('Fill in the Key ID, the Team ID and the key file.');
+  }
+  const cfg = appleRevoke.configFrom(values);
+  if (!cfg) return failed('This is not a .p8 key file. Copy all of it, including the BEGIN and END lines.');
+  try {
+    const answer = await appleRevoke.probe(cfg);
+    if (answer === 'refused') {
+      return failed(
+        'Apple did not accept this key for com.daizo.app. Check the Key ID and Team ID, and that Sign in with Apple is ticked on the key.'
+      );
+    }
+    return ok(`Apple accepted the key for ${cfg.clientId}.`);
+  } catch {
+    return unreachable('Apple');
+  }
+};
+
+module.exports = { outside, resend, openai, r2, stream, geoapify, apns, google, firebase, appleSignIn };

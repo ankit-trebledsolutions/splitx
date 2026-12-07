@@ -22,6 +22,10 @@ const protect = asyncHandler(async (req, _res, next) => {
 
   const user = await User.findById(payload.sub);
   if (!user) throw ApiError.unauthorized('User no longer exists');
+  // Deleted by its owner: every device still holding a session is signed out.
+  if (user.deletedAt) {
+    throw new ApiError(401, 'This account has been deleted.', { code: 'ACCOUNT_DELETED' });
+  }
   // Signed in before the password last changed: that device is signed out.
   if (issuedBeforeReset(payload, user)) throw ApiError.unauthorized('Your session has ended. Please sign in again.');
   // Blocking takes effect on the very next request rather than whenever the

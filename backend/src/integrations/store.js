@@ -171,6 +171,10 @@ const apns = () => valuesOf('apns');
 // (services/firebaseAuth.service.js), as the JSON text it was pasted as.
 const firebase = () => valuesOf('firebase');
 
+// The Sign in with Apple key that revokes a person's Apple sign-in when they
+// delete their account (services/appleRevoke.service.js).
+const appleSignIn = () => valuesOf('appleSignIn');
+
 // The address, the timeout and the cache length are the server's business and
 // stay in config/env; the key and the caps can come from the panel.
 const geoapify = () => ({ ...env.geoapify, ...valuesOf('geoapify') });
@@ -200,6 +204,7 @@ module.exports = {
   stream,
   apns,
   firebase,
+  appleSignIn,
   geoapify,
   googleClientIds,
 };

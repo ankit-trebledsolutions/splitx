@@ -20,6 +20,7 @@ const regionRoutes = require('./region.routes');
 const adminRoutes = require('./admin.routes');
 const inviteRoutes = require('./invite.routes');
 const spendingRoutes = require('./spending.routes');
+const userRoutes = require('./user.routes');
 const { appVersionGate } = require('../middleware/appVersion');
 
 const router = Router();
@@ -35,6 +36,8 @@ router.use(appVersionGate);
 router.use('/auth', authRoutes);
 router.use('/groups', groupRoutes);
 // Finding people to add, and the invites that wait for someone who signs up.
+// The person's own account (DELETE /users/me).
+router.use('/users', userRoutes);
 router.use('/users', inviteRoutes.users);
 router.use('/invites', inviteRoutes.invites);
 router.use('/expenses', expenseRoutes);

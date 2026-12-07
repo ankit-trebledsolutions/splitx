@@ -410,6 +410,65 @@ const INTEGRATIONS = [
     ],
   },
   {
+    key: 'appleSignIn',
+    name: 'Sign in with Apple (account deletion)',
+    purpose:
+      "When someone who signed in with Apple deletes their account, Apple requires the app to cancel that sign-in with Apple too. This key lets the server do it. Without it, accounts are still deleted; only Apple's side is left as it was.",
+    warning:
+      'Use a key with "Sign in with Apple" ticked. The Apple push key works too, but only if that service was ticked when the key was made.',
+    steps: [
+      {
+        title: 'Create a key with Sign in with Apple ticked',
+        body: 'In Apple Developer open Keys and add a key. Tick Sign in with Apple, press Configure and choose the app com.daizo.app as the primary App ID. Download the .p8 file: Apple allows that once only.',
+        link: { label: 'Open Keys', url: 'https://developer.apple.com/account/resources/authkeys/list' },
+      },
+      {
+        title: 'Note the Key ID and the Team ID',
+        body: "The Key ID is on the key's page (10 letters and numbers). The Team ID is in Membership details.",
+        link: { label: 'Open Membership details', url: 'https://developer.apple.com/account#MembershipDetailsCard' },
+      },
+      {
+        title: 'Paste them here',
+        body: 'Open the .p8 file in a text editor and copy all of it, including the BEGIN and END lines. Save: the server asks Apple straight away whether it accepts the key.',
+      },
+    ],
+    fields: [
+      {
+        key: 'keyId',
+        label: 'Key ID',
+        type: 'text',
+        placeholder: 'ABC123DEFG',
+        pattern: /^[A-Z0-9]{10}$/,
+        patternHint: 'The Key ID is 10 capital letters and numbers',
+        fromEnv: () => env.apple.signInKeyId,
+      },
+      {
+        key: 'teamId',
+        label: 'Team ID',
+        type: 'text',
+        placeholder: 'ABC123DEFG',
+        pattern: /^[A-Z0-9]{10}$/,
+        patternHint: 'The Team ID is 10 capital letters and numbers',
+        fromEnv: () => env.apple.signInTeamId,
+      },
+      {
+        key: 'privateKey',
+        label: 'Key file (.p8)',
+        type: 'secret',
+        placeholder: '-----BEGIN PRIVATE KEY----- ...',
+        // A box in the panel is one line, so the file arrives with its line
+        // breaks gone. Only the key itself is kept (see normalize).
+        pattern: /^(?:-----BEGIN PRIVATE KEY-----)?[A-Za-z0-9+/=\s]{100,2000}(?:-----END PRIVATE KEY-----)?$/,
+        patternHint: 'Paste the whole .p8 file, from -----BEGIN PRIVATE KEY----- to -----END PRIVATE KEY-----',
+        normalize: (value) =>
+          value
+            .replace(/-----(BEGIN|END) PRIVATE KEY-----/g, '')
+            .replace(/\s+/g, ''),
+        fromEnv: () => env.apple.signInPrivateKey,
+      },
+    ],
+  },
+  {
     key: 'firebase',
     name: 'Firebase (phone sign-in)',
     purpose:

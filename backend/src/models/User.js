@@ -51,6 +51,10 @@ const userSchema = new mongoose.Schema(
     // Sign in with Apple: Apple's permanent id for the person (the identity
     // token's `sub`). Like a Google account, it has no password.
     appleId: { type: String, unique: true, sparse: true },
+    // Apple's refresh token, sealed (integrations/vault), kept only so Apple
+    // can be told to forget the sign-in when the account is deleted
+    // (services/appleRevoke.service.js).
+    appleRefreshToken: { type: String, select: false },
     avatar: { type: String, default: null },
     // Filled in on the Complete Profile screen right after sign-up. Username
     // is stored lowercase so "Jane" and "jane" can't both exist; sparse so the
@@ -153,6 +157,10 @@ const userSchema = new mongoose.Schema(
     // Mongoose applying `true` to documents written before this field existed
     // is exactly right, since those accounts were never suspended.
     isActive: { type: Boolean, default: true },
+    // Set when the person deleted their account (DELETE /users/me). The row
+    // stays, emptied, as "Deleted user": shared expenses and payments still
+    // point at it, so everybody else's balances stay right.
+    deletedAt: { type: Date },
     // Last successful sign-in, shown in the admin user list.
     lastLoginAt: { type: Date, default: null },
   },
@@ -202,6 +210,7 @@ userSchema.methods.toJSON = function toJSON() {
   delete obj.sessionsResetAt;
   delete obj.phoneKey;
   delete obj.namePending;
+  delete obj.appleRefreshToken;
   // Null rather than missing for an account made by phone number, so the app
   // can tell "no email" from "not loaded". Only when the field was loaded: a
   // group member shown with just a name and a picture gets no extra keys.

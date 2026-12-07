@@ -1,5 +1,6 @@
 const asyncHandler = require('../utils/asyncHandler');
 const authService = require('../services/auth.service');
+const accountDeletion = require('../services/accountDeletion.service');
 
 // Creates the account and emails a code; no session until verifyEmail.
 const register = asyncHandler(async (req, res) => {
@@ -26,6 +27,13 @@ const login = asyncHandler(async (req, res) => {
 const googleLogin = asyncHandler(async (req, res) => {
   const { user, token } = await authService.loginWithGoogle(req.body.idToken, { intent: req.body.intent });
   res.json({ success: true, data: { user, token } });
+});
+
+// DELETE /users/me: the person deletes their own account. Same answer
+// whatever happened with Apple and Firebase (that goes to the server log).
+const deleteMe = asyncHandler(async (req, res) => {
+  await accountDeletion.deleteOwnAccount(req.user._id, { authorizationCode: req.body?.authorizationCode });
+  res.json({ success: true });
 });
 
 const appleLogin = asyncHandler(async (req, res) => {
@@ -81,6 +89,7 @@ module.exports = {
   login,
   googleLogin,
   appleLogin,
+  deleteMe,
   phoneLogin,
   linkPhone,
   me,

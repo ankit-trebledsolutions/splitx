@@ -54,12 +54,27 @@ const loginSchema = {
   }),
 };
 
-// `name` is what Apple gave the app the first time the person signed in; it
-// is not in the token, and is only used when the account is being made.
+// `name` or `fullName` is what Apple gave the app the first time the person
+// signed in; it is not in the token, and is only used when the account is
+// being made. `fullName` may be text or Apple's own object ({ givenName,
+// familyName, ... }). `email` is accepted and not used: the address is only
+// ever taken from Apple's token. `authorizationCode` lets the server revoke
+// the sign-in with Apple if the account is deleted later.
+const appleNamePart = z.string().trim().max(60).nullish();
 const appleSchema = {
   body: z.object({
     identityToken: z.string().min(1, 'Apple identity token is required').max(8192),
-    name: z.string().trim().max(60).optional(),
+    name: z.string().trim().max(60).nullish(),
+    fullName: z
+      .union([
+        z.string().trim().max(120),
+        z
+          .object({ givenName: appleNamePart, middleName: appleNamePart, familyName: appleNamePart, nickname: appleNamePart })
+          .passthrough(),
+      ])
+      .nullish(),
+    email: z.string().trim().max(320).nullish(),
+    authorizationCode: z.string().trim().max(4096).nullish(),
     intent: z.enum(['login', 'signup']).optional(),
   }),
 };

@@ -110,6 +110,20 @@ const outside = {
             throw err;
           }
         },
+  // Removes the Firebase sign-in for a number. Nothing to remove is fine.
+  deleteByPhone:
+    env.nodeEnv === 'test'
+      ? refuseInTests('deleteByPhone')
+      : async (account, phone) => {
+          try {
+            const record = await auth(account).getUserByPhoneNumber(phone);
+            await auth(account).deleteUser(record.uid);
+            return true;
+          } catch (err) {
+            if (err?.code === 'auth/user-not-found') return false;
+            throw err;
+          }
+        },
 };
 
 // Answers that are about this server (its key, Firebase being unreachable),
@@ -162,4 +176,23 @@ const verifyPhoneToken = async (idToken) => {
   return { uid: decoded.uid, phone };
 };
 
-module.exports = { verifyPhoneToken, parseServiceAccount, isServerSide, outside };
+/**
+ * When an account is deleted: its number's Firebase sign-in goes too, so
+ * Firebase keeps no record of the person. Resolves to 'deleted', 'none'
+ * (Firebase had nothing), 'no-key' or 'failed'; never throws, because the
+ * deletion goes ahead regardless.
+ */
+const forgetPhone = async (phone) => {
+  if (!phone) return 'none';
+  const text = integrations.firebase().serviceAccount;
+  const account = text ? parseServiceAccount(text) : null;
+  if (!account || account.error) return 'no-key';
+  try {
+    return (await outside.deleteByPhone(account, phone)) ? 'deleted' : 'none';
+  } catch (err) {
+    console.warn(`[account-deletion] could not remove the Firebase sign-in (${err.code || err.message})`);
+    return 'failed';
+  }
+};
+
+module.exports = { verifyPhoneToken, forgetPhone, parseServiceAccount, isServerSide, outside };

@@ -50,7 +50,9 @@ const login = async ({ email, password, rememberMe }) => {
 // a menu of actions against them — and hiding it in the UI alone would leave
 // the accounts one hand-made request away.
 const buildListQuery = ({ role, search, viewerRole }) => {
-  const query = {};
+  // Accounts their owners deleted stay as empty "Deleted user" rows so shared
+  // expenses keep adding up (accountDeletion.service); nobody to manage there.
+  const query = { deletedAt: { $exists: false } };
   const seesOwners = viewerRole === ROLES.SUPER_ADMIN;
 
   if (role === 'staff') {
