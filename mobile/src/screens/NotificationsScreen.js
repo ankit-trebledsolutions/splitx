@@ -23,7 +23,7 @@ import {
   clearAllNotifications,
 } from '../api/notifications.api';
 import { radius, spacing, useStyles, useTheme } from '../theme';
-import { timeAgo } from '../utils/format';
+import { timeAgo, usd } from '../utils/format';
 import AppAlert from '../components/AppAlert';
 
 // Icon tile + accent per notification type.
@@ -60,8 +60,9 @@ const SWEEP_STAGGER_MS = 55;
 // Rows past this many are off the screen anyway, and go with the last one.
 const SWEEP_ROWS = 10;
 
-const signedAmount = (amount) =>
-  `${amount < 0 ? '-' : '+'}$${Math.abs(amount).toFixed(2)}`;
+// "+₹1,250.00" / "-₹300.00": rupees with Indian digit grouping, like the rest
+// of the app.
+const signedAmount = (amount) => `${amount < 0 ? '-' : '+'}${usd(amount)}`;
 
 const NotificationsScreen = ({ navigation }) => {
   const theme = useTheme();

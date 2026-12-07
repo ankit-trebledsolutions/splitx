@@ -9,6 +9,7 @@ const reminderSync = require('./reminderSync.service');
 const regions = require('./regions.service');
 const balanceService = require('./balance.service');
 const { shareOf } = require('../utils/debts');
+const { rupees } = require('../utils/spendingRules');
 
 const MEMBER_FIELDS = 'name email lastSeenAt';
 
@@ -502,7 +503,7 @@ const recordPayment = async (groupId, userId, { from, to, amount }) => {
   await Payment.create({ group: group._id, from: payer._id, to: receiver._id, amount: value, createdBy: userId });
   await balanceService.reconcile(group._id);
 
-  const text = `${payer.name} paid ${receiver.name} ₹${value.toFixed(2)}`;
+  const text = `${payer.name} paid ${receiver.name} ${rupees(value)}`;
   await postSystem(groupId, text);
   const other = sameId(payer._id, userId) ? receiver : payer;
   await notificationService.notifyUser({
