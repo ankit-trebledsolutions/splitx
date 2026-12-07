@@ -313,6 +313,8 @@ const postActivity = async ({
   assignees,
   photos,
   batch,
+  via,
+  meta,
 }) => {
   const message = await Message.create({
     group: groupId,
@@ -328,6 +330,10 @@ const postActivity = async ({
     assignees,
     photos,
     batch: batch || undefined,
+    via: via ?? null,
+    meta: via
+      ? meta ?? { kind: type, taskId: task ?? null, reminderId: reminder ?? null, expenseId: expense ?? null }
+      : undefined,
     readBy: senderId ? [senderId] : [],
   });
   return publish(groupId, await message.populate(POPULATE));

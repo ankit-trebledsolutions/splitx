@@ -121,6 +121,9 @@ const alarmOf = (reminder) => ({
   repeat: repeatKind(reminder),
   repeatWeekly: repeatKind(reminder) === 'weekly',
   repeatUntil: repeatKind(reminder) ? repeatUntilFor(reminder.group) : null,
+  // "Set by Rishi 🎙 from his watch" on a reminder made with Tell Daizo.
+  via: reminder.via ?? null,
+  setBy: reminder.via ? reminder.createdBy?.name ?? null : null,
 });
 
 /**
@@ -172,7 +175,7 @@ const broadcast = (reminder, { toGroup = reminder.scope === 'group' } = {}) => {
 };
 
 // A shared reminder shows up in the group chat and in the others' notifications.
-const announce = async (reminder, actorId) => {
+const announce = async (reminder, actorId, { exceptIds = [] } = {}) => {
   const groupId = idOf(reminder.group);
   await messageService.postActivity({
     groupId,
@@ -180,6 +183,10 @@ const announce = async (reminder, actorId) => {
     type: 'reminder',
     text: reminder.title,
     reminder: reminder._id,
+    via: reminder.via,
+    meta: reminder.via
+      ? { kind: 'reminder', taskId: reminder.task?._id ?? reminder.task ?? null, reminderId: reminder._id, expenseId: null }
+      : undefined,
   });
   await notificationService.notifyGroup({
     groupId,
@@ -189,6 +196,8 @@ const announce = async (reminder, actorId) => {
     body: `${reminder.createdBy?.name ?? 'Someone'} set a reminder: "${reminder.title}".`,
     // A task's reminder is about the task, and is cleared when it is done.
     entityId: reminder.task?._id ?? reminder.task ?? null,
+    // Tell Daizo tells the people a reminder is for itself, in its own words.
+    exceptIds,
   });
 };
 
@@ -372,11 +381,12 @@ const createReminder = async (userId, groupId, payload, { tz } = {}) => {
     icon: payload.icon,
     task: task?._id ?? null,
     createdBy: userId,
+    via: payload.via ?? null,
   });
 
   await reminder.populate(WITH);
   // Private reminders stay private: no chat card, nobody else is told.
-  if (reminder.scope === 'group') await announce(reminder, userId);
+  if (reminder.scope === 'group') await announce(reminder, userId, { exceptIds: payload.notifySeparately ?? [] });
 
   reminderSync.upsert(ringersOf(reminder), alarmOf(reminder));
   await syncEarly(reminder);

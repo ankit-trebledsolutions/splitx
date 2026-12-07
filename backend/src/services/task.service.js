@@ -193,6 +193,7 @@ const createPersonalTask = async (userId, payload) => {
     subtasks: payload.subtasks ?? [],
     links: payload.links ?? [],
     createdBy: userId,
+    via: payload.via ?? null,
   });
   await task.populate(POPULATE);
   publish(task, 'created');
@@ -230,6 +231,7 @@ const createTask = async (userId, groupId, payload) => {
     links: payload.links ?? [],
     source,
     createdBy: userId,
+    via: payload.via ?? null,
   });
 
   await task.populate(POPULATE);
@@ -247,6 +249,7 @@ const createTask = async (userId, groupId, payload) => {
     text: task.title,
     task: task._id,
     assignees: idsOf(task.assignees),
+    via: task.via,
   });
 
   await notificationService.notifyGroup({
@@ -256,6 +259,8 @@ const createTask = async (userId, groupId, payload) => {
     title: 'Task Added',
     body: `New task "${task.title}" was added to your shared list.`,
     entityId: task._id,
+    // Tell Daizo tells the people a task is for itself, in its own words.
+    exceptIds: payload.notifySeparately ?? [],
   });
 
   return task;

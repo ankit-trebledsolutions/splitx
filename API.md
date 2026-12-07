@@ -1476,9 +1476,9 @@ The queue lives under `/admin/support`, behind the panel's cookie session and th
 Credits that paid features use up. A person's credits sit in two pots, shown as one `balance`:
 
 - `free`: this month's free credits. Spent first; topped up to `monthlyFree` at the start of each month (UTC), and unused ones do not carry over.
-- `paid`: everything else (the one-time signup bonus, credits added by an admin, later purchases). Never expires.
+- `paid`: everything else (the one-time signup bonus, credits added by an admin, credits bought in the App Store or Google Play). Never expires.
 
-A wallet appears the first time anything touches it, existing accounts included, with the signup bonus and this month's free credits. Nothing the app sends can add credits: these routes only read.
+A wallet appears the first time anything touches it, existing accounts included, with the signup bonus and this month's free credits. Nothing the app sends can add credits: these routes only read. Bought credits arrive from RevenueCat (see "Buying credits" below).
 
 Paid features and their prices (credits, `0` = free; both start at `0`, so charging is off until an owner sets a price in the admin panel):
 
@@ -1486,12 +1486,13 @@ Paid features and their prices (credits, `0` = free; both start at `0`, so charg
 | --- | --- | --- |
 | `ai_itinerary` | `aiItinerary` per plan; refunded when the plan fails | whoever asked for the plan |
 | `call` | `callBlock` per started `callBlockMinutes` | whoever started the call |
+| `tell_daizo` | `tellDaizo` per Tell Daizo command after the free ones of the day; refunded when the command fails | whoever gave the command |
 
 When someone cannot pay, the request is `402` with `code: "NO_CREDITS"`, `needed`, `balance` and `feature`, and nothing is charged. Every change to a balance sends the owner the realtime event `wallet:updated` `{ balance, free, paid }`.
 
 ### `GET /wallet`
 
-`{ "data": { "wallet": { "balance", "free", "paid", "monthlyFree", "freeRenewsAt", "prices": { "aiItinerary", "callBlock", "callBlockMinutes" } } } }`. `freeRenewsAt` is when this month's free credits are replaced.
+`{ "data": { "wallet": { "balance", "free", "paid", "monthlyFree", "freeRenewsAt", "prices": { "aiItinerary", "callBlock", "callBlockMinutes", "tellDaizo" } } } }`. `freeRenewsAt` is when this month's free credits are replaced.
 
 ### `GET /wallet/transactions`
 
@@ -1501,7 +1502,34 @@ The caller's history, newest first. Query `page` (default 1), `limit` (1–50, d
 
 `totals` are all-time and cover the whole history, whichever `direction` and page was asked for: everything that came in and everything that went out, both as positive numbers, so `credited - debited` is the balance. A refund counts in `credited`; the charge it gives back stays in `debited`.
 
-`type` is one of `bonus` (signup), `monthly` (free credits topped up; `amount` is the change, `freeAfter` what the pot now holds), `spend`, `refund`, `grant` and `deduct` (by an admin). `amount` is signed. An admin's reason, and who they are, never reach the app.
+`type` is one of `bonus` (signup), `monthly` (free credits topped up; `amount` is the change, `freeAfter` what the pot now holds), `spend`, `refund`, `grant` and `deduct` (by an admin), `purchase` (bought in a store) and `store_refund` (the store refunded a purchase, its credits taken back). `amount` is signed. An admin's reason, and who they are, never reach the app.
+
+### Buying credits (App Store and Google Play, through RevenueCat)
+
+The app sells credit packs as **consumable** in-app products through RevenueCat. The app never tells this server about a purchase: RevenueCat does, with a webhook, and only then are credits added to `paid`. The app then sees the new balance through `wallet:updated` and `GET /wallet`.
+
+What the app must do:
+
+1. Sign in to RevenueCat with the Daizo account id, right after login and on every app start with a saved session: `Purchases.logIn(user._id)`. On logout: `Purchases.logOut()`. A purchase made under an anonymous RevenueCat id is matched only if that id was later linked to the Daizo id by `logIn`.
+2. Buy with the normal RevenueCat purchase call. Product IDs must be the ones listed in the admin panel (for example `daizo_credits_100`).
+3. After a purchase, wait for `wallet:updated` (or call `GET /wallet` again after a couple of seconds). The webhook usually arrives within seconds.
+
+Server side (set by an owner in the admin panel, Third-Party APIs, "RevenueCat (buying credits)"):
+
+- **Authorization header value**: a long random text, entered both here and in RevenueCat (Project settings > Integrations > Webhooks).
+- **Credit packs**: `product_id=credits, ...`, for example `daizo_credits_100=100, daizo_credits_500=550`.
+- **Test purchases add credits**: `1` while testing with TestFlight / Play test accounts, `0` once live.
+
+Webhook URL for RevenueCat: `https://<server>/api/v1/webhooks/revenuecat` (`POST`, no app session; not blocked by the app-version check).
+
+| Event from RevenueCat | What happens |
+| --- | --- |
+| `NON_RENEWING_PURCHASE`, `INITIAL_PURCHASE` of a pack | The pack's credits are added (`type: "purchase"`). The same store transaction is added once, however often RevenueCat sends it. |
+| `CANCELLATION` with `cancel_reason: "CUSTOMER_SUPPORT"` (a store refund) | The pack's credits are taken back (`type: "store_refund"`), as many as are left, never below 0. |
+| `REFUND_REVERSED` | The credits are added again. |
+| anything else, `TEST`, a product that is not a pack, an id that is no Daizo account, a test purchase while test purchases are off | Nothing; answered `200` so RevenueCat does not keep resending. |
+
+Answers: `200 { "data": { "result": "credited" | "refunded" | "ignored", "credits"?, "reason"? } }`; a wrong or missing Authorization header `401`; not set up in the panel yet `503 NOT_CONFIGURED` (RevenueCat retries later, so no purchase is lost).
 
 ### Admin panel
 
@@ -1510,13 +1538,105 @@ Under `/admin/wallet`, behind the panel's session and the `wallet` permission mo
 | Endpoint | Does |
 | --- | --- |
 | `GET /admin/wallet/summary` | the settings, credits held (`free`, `paid`, `wallets`), the last 30 days by type and feature, and `check`: balances whose history does not add up (should be empty) |
-| `GET /admin/wallet/settings` | `{ "settings": { "prices": { "aiItinerary", "callBlock" }, "callBlockMinutes", "signupBonus", "monthlyFree", "coAdminGrantCap", "updatedAt" } }` |
+| `GET /admin/wallet/settings` | `{ "settings": { "prices": { "aiItinerary", "callBlock", "tellDaizo" }, "callBlockMinutes", "signupBonus", "monthlyFree", "coAdminGrantCap", "updatedAt" } }` |
 | `PUT /admin/wallet/settings` | owners only; the same fields, whole numbers. Applies to the next request |
 | `GET /admin/wallet/transactions` | every change, newest first, with the person, the admin and their reason: `page`, `limit`, `type`, `feature` |
 | `GET /admin/wallet/users/:id` | one person's `wallet` and paged `transactions` |
 | `POST /admin/wallet/users/:id/adjust` | `{ "type": "grant" \| "deduct", "amount", "reason" (3–300), "requestId" (a UUID per press) }`. The same `requestId` is applied once. A deduction cannot take a balance below zero |
 
 ---
+
+## Tell Daizo (voice commands, Dec 2026)
+
+Someone says or types one command ("Aman ko Sunday 10 baje rent yaad dilao"). `/voice` and `/text` only answer with **drafts**; nothing is saved until the app calls `/commit` ("Set it"). Sarvam AI turns speech into text (`saaras:v4`, language detected), Claude (`claude-haiku-5-5`) understands it. Both keys are set in the admin panel (Third-Party APIs: "Sarvam AI" and "Claude"); without them these routes answer `503 ASSISTANT_UNAVAILABLE`.
+
+Limits: the first `freePerDay` commands of a day (default 50, set on the Claude card; the day is the person's own, from `tz`) are free. Every `/voice` and `/text` call counts; `/commit` does not. After that each command costs the Wallet price `tellDaizo` (credits); with no price set, or no credits, the answer is `402 { "code": "NEED_CREDITS" }`. A command that fails on our side is refunded.
+
+### `POST /assistant/text`
+
+```json
+{ "text": "Aman ko Sunday 10 baje rent yaad dilao", "groupId": "<group id or empty>", "tz": "Asia/Kolkata", "source": "phone" }
+```
+
+`groupId` empty or left out = "Just me" / Home: then a group or person named in the command picks the group, or it is personal. `source` is `phone` (default) or `watch`. A group the person is not in: `403`.
+
+### `POST /assistant/voice` (multipart)
+
+Fields `audio` (m4a or webm, at most 2 MB and 30 seconds), `groupId`, `tz`, `source`. Over 2 MB or 30 seconds: `413` (`code: "AUDIO_TOO_LONG"` for length). The recording is held in memory only and dropped once Sarvam has read it. Silence answers `200` with no drafts and `spoken: "I didn't catch that. Please try again."`.
+
+### Answer of both, `200`
+
+```json
+{
+  "success": true,
+  "data": {
+    "transcript": "Aman ko Sunday 10 baje rent yaad dilao",
+    "language": "hi-en",
+    "drafts": [
+      {
+        "draftId": "d_Xk3...",
+        "kind": "reminder",
+        "summary": "Pay rent · for Aman · Sun 10:00 AM",
+        "groupId": "g1",
+        "title": "Pay rent",
+        "remindAt": "2026-12-13T04:30:00.000Z",
+        "alarm": true,
+        "repeat": null,
+        "for": [{ "_id": "u2", "name": "Aman Gupta" }],
+        "list": null,
+        "items": [],
+        "amount": null,
+        "paidBy": null,
+        "split": null,
+        "category": null,
+        "description": null,
+        "minutes": null,
+        "taskId": null
+      }
+    ],
+    "question": null,
+    "spoken": "Theek hai, main Aman ko Sunday 10 baje yaad dila dunga."
+  }
+}
+```
+
+- `kind`: `reminder`, `task`, `list_items`, `expense`, `timer`. Only these come as drafts. "Today" questions and anything not understood come with `drafts: []` and the answer in `spoken`.
+- `list_items`: `list` is one of the group's `lists` (`grocery` when it has one, else `todo`); `items`: `[{ title, quantity, section }]`.
+- `expense`: `amount`, `description`, `category`; in a group also `paidBy` `{ _id, name }` (default the speaker) and `split` `{ type: "equal", participants: [ids] }` (default everyone). With no group it is a personal expense.
+- `timer`: `minutes`, and `taskId` when it names an open task, else `title` for a new one.
+- Times are worked out in `tz`. A reminder with no time is 9:00 AM; a time already past is moved to the next day. `remindAt` is ISO UTC.
+- `for`, `paidBy` and `participants` are only ever members of that group; ids Claude got wrong are dropped. When a name matches nobody or two people, `for` is empty and `question` says so ("Which Aman? Aman Gupta or Aman Shah").
+- Drafts are kept for 10 minutes, for the person who asked only.
+
+### `POST /assistant/commit`
+
+```json
+{ "draftId": "d_Xk3...", "edits": { "remindAt": "2026-12-13T05:30:00.000Z" }, "source": "watch" }
+```
+
+`edits` (all optional): `title`, `remindAt`, `repeat` (`daily`/`weekly`/`monthly`/`null`), `for` (member ids), `list`, `items`, `amount`, `paidBy`, `participants`, `category`, `description`, `minutes`. Saved the same way as the app's own screens, with the same permission checks. Answer `201`:
+
+```json
+{ "success": true, "data": { "created": { "task": { ... }, "reminder": { ... } } } }
+```
+
+| kind | Made |
+|------|------|
+| `reminder` | A task (`dueAt` = `remindAt`, assignees = `for`) and its reminder (`audience: "assignees"`, or `"me"` when it is only for the speaker), linked with `alert: { kind: "reminder", reminderId }`. With no group: a personal task and personal reminder. |
+| `task` | A group task (assignees = `for`) or a personal task. |
+| `list_items` | One task per item on that list; `created.tasks` holds them all (`created.task` is the first). |
+| `expense` | The group expense (as `POST /groups/:id/expenses`) or a personal expense. |
+| `timer` | The new task, or the existing one (`created.task`). The phone runs the timer. |
+
+- Everything made carries `via: "phone"` or `"watch"` (tasks, reminders, expenses, personal expenses). `source` on a task is the older "made from a chat message" field and is unchanged.
+- In a group, the usual chat card appears (reminder, task or expense card; grocery and packing items stay quiet as always), with `via` and `meta: { kind, taskId, reminderId, expenseId }` on the message, so the app can show it as a 🎙 card.
+- The people it is for (not the speaker) get a notification "Rishi Mehta set a reminder for you" / "... set a task for you", body "Pay rent, Sun 10:00 AM", instead of the general one.
+- The alarm data a phone gets for a reminder now also has `via` and `setBy` (the speaker's name), for "Set by Rishi 🎙 from his watch".
+- An expired, already used or someone else's draft: `410 { "code": "DRAFT_EXPIRED" }`. A group the person has left since: `403`.
+
+### Log and costs
+
+Each command is logged without audio or words (person, time, kinds, success, time taken, audio seconds, Sarvam and Claude cost), kept 30 days. On the server, `docker compose exec backend node scripts/assistant-costs.js` prints the first 100 with their cost.
 
 ## Quick-start example
 

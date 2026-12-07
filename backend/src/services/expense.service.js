@@ -77,6 +77,7 @@ const createExpense = async (userId, groupId, payload) => {
     category,
     date,
     createdBy: userId,
+    via: payload.via ?? null,
   });
 
   await expense.populate([
@@ -91,6 +92,7 @@ const createExpense = async (userId, groupId, payload) => {
     type: 'expense',
     text: expense.description,
     expense: expense._id,
+    via: expense.via,
   });
 
   await notificationService.notifyGroup({

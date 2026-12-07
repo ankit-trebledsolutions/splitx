@@ -15,6 +15,8 @@ const homeRoutes = require('./home.routes');
 const directRoutes = require('./direct.routes');
 const tripRoutes = require('./trip.routes');
 const walletRoutes = require('./wallet.routes');
+const assistantRoutes = require('./assistant.routes');
+const webhookRoutes = require('./webhook.routes');
 const appRoutes = require('./app.routes');
 const regionRoutes = require('./region.routes');
 const adminRoutes = require('./admin.routes');
@@ -29,6 +31,8 @@ router.get('/health', (_req, res) => res.json({ success: true, status: 'ok' }));
 // Where the newest app build is. Ahead of the gate below on purpose: a build
 // that is too old for everything else must still be able to ask.
 router.use('/app', appRoutes);
+// Store purchases reported by RevenueCat. Not an app: no build header to check.
+router.use('/webhooks', webhookRoutes);
 // Force update: an app build below the lowest one an owner still allows is
 // answered 426 APP_UPDATE_REQUIRED from here on, whatever it asked for.
 // Requests that name no build (the admin panel, curl) are untouched.
@@ -57,6 +61,7 @@ router.use('/home', homeRoutes);
 router.use('/conversations', directRoutes);
 router.use('/trips', tripRoutes);
 router.use('/wallet', walletRoutes);
+router.use('/assistant', assistantRoutes);
 // The country and state lists a trip's destination is picked from.
 router.use('/places', regionRoutes);
 // Admin panel. Guarded inside by adminProtect rather than `protect`: the panel

@@ -175,6 +175,13 @@ const firebase = () => valuesOf('firebase');
 // delete their account (services/appleRevoke.service.js).
 const appleSignIn = () => valuesOf('appleSignIn');
 
+// Tell Daizo's two keys (services/speech.service.js, services/assistantBrain.service.js).
+const sarvam = () => valuesOf('sarvam');
+const anthropic = () => valuesOf('anthropic');
+
+// Credit purchases (services/revenuecat.service.js).
+const revenuecat = () => valuesOf('revenuecat');
+
 // The address, the timeout and the cache length are the server's business and
 // stay in config/env; the key and the caps can come from the panel.
 const geoapify = () => ({ ...env.geoapify, ...valuesOf('geoapify') });
@@ -205,6 +212,9 @@ module.exports = {
   apns,
   firebase,
   appleSignIn,
+  sarvam,
+  anthropic,
+  revenuecat,
   geoapify,
   googleClientIds,
 };

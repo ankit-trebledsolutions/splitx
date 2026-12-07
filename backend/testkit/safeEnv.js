@@ -75,6 +75,12 @@ Object.assign(process.env, {
   APPLE_SIGNIN_KEY_ID: '',
   APPLE_SIGNIN_TEAM_ID: '',
   APPLE_SIGNIN_PRIVATE_KEY: '',
+  // Tell Daizo: no keys, so nothing can reach Sarvam or Anthropic. Tests stub
+  // the outside calls in speech.service and assistantBrain.service.
+  SARVAM_API_KEY: '',
+  ANTHROPIC_API_KEY: '',
+  REVENUECAT_WEBHOOK_AUTH: '',
+  REVENUECAT_PACKS: '',
   // The plist's Google client ID is accepted by default; tests choose their own.
   GOOGLE_FIREBASE_IOS_CLIENT_ID: '',
 });

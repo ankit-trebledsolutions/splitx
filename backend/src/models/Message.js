@@ -71,6 +71,20 @@ const messageSchema = new mongoose.Schema(
     // one posted (see message.service addToGalleryCard).
     photos: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Photo' }], default: undefined },
     batch: { type: String, trim: true, maxlength: 64, default: undefined },
+    // Made with Tell Daizo, from the phone or the watch ("Set by Rishi 🎙 from
+    // his watch"). Null for everything made on a screen.
+    via: { type: String, enum: ['phone', 'watch', null], default: null },
+    // On a card made with Tell Daizo: what it made, so the app can open it.
+    meta: {
+      type: {
+        kind: { type: String },
+        taskId: { type: mongoose.Schema.Types.ObjectId, default: null },
+        reminderId: { type: mongoose.Schema.Types.ObjectId, default: null },
+        expenseId: { type: mongoose.Schema.Types.ObjectId, default: null },
+      },
+      default: undefined,
+      _id: false,
+    },
     attachment: { type: attachmentSchema, default: null },
     // The message this one answers, shown quoted above it.
     replyTo: { type: mongoose.Schema.Types.ObjectId, ref: 'Message', default: null },

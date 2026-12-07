@@ -13,6 +13,8 @@ const DEFAULTS = {
     aiItinerary: 0,
     // For each started block of `callBlockMinutes`, paid by whoever started the call.
     callBlock: 0,
+    // Each Tell Daizo command after the free ones of the day (spec rule 6).
+    tellDaizo: 0,
   },
   callBlockMinutes: 10,
   signupBonus: 50,
@@ -27,6 +29,7 @@ const walletSettingsSchema = new mongoose.Schema(
     prices: {
       aiItinerary: { type: Number, min: 0, default: DEFAULTS.prices.aiItinerary },
       callBlock: { type: Number, min: 0, default: DEFAULTS.prices.callBlock },
+      tellDaizo: { type: Number, min: 0, default: DEFAULTS.prices.tellDaizo },
     },
     callBlockMinutes: { type: Number, min: 1, default: DEFAULTS.callBlockMinutes },
     signupBonus: { type: Number, min: 0, default: DEFAULTS.signupBonus },

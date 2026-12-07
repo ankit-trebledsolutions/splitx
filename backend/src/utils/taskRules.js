@@ -129,4 +129,7 @@ module.exports = {
   claimProblem,
   timerRunning,
   dayBounds,
+  validTimeZone,
+  wallClock,
+  instantOf,
 };

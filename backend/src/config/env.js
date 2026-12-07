@@ -291,9 +291,37 @@ const firebaseServiceAccount = (() => {
 })();
 const firebase = { serviceAccount: firebaseServiceAccount };
 
+// Tell Daizo (POST /assistant/*): Sarvam turns speech into text, Claude
+// understands it. Usually pasted in the admin panel (Third-Party APIs); these
+// are the fallback. Without them the assistant answers "not set up".
+const sarvam = {
+  apiKey: (process.env.SARVAM_API_KEY || '').trim(),
+  model: (process.env.SARVAM_MODEL || 'saaras:v4').trim(),
+};
+const anthropic = {
+  apiKey: (process.env.ANTHROPIC_API_KEY || '').trim(),
+  model: (process.env.ANTHROPIC_MODEL || 'claude-haiku-5-5').trim(),
+  // Commands per person per day before credits are needed (spec rule 6).
+  freePerDay: intEnv('ASSISTANT_FREE_PER_DAY', 50),
+};
+
+// Buying credits in the App Store and Google Play, through RevenueCat. Usually
+// set in the admin panel (Third-Party APIs, "RevenueCat"); these are the fallback.
+const revenuecat = {
+  // What RevenueCat sends in the Authorization header of every webhook.
+  webhookAuth: (process.env.REVENUECAT_WEBHOOK_AUTH || '').trim(),
+  // "product_id=credits, ..." for every credit pack on sale.
+  packs: (process.env.REVENUECAT_PACKS || '').trim(),
+  // 1: test (sandbox) purchases add credits too, for testing before launch.
+  acceptSandbox: intEnv('REVENUECAT_ACCEPT_SANDBOX', 1),
+};
+
 module.exports = {
   apple,
   firebase,
+  sarvam,
+  anthropic,
+  revenuecat,
   ios,
   stores,
   r2,

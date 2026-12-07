@@ -13,12 +13,15 @@ export const TYPES = [
   { key: 'refund', label: 'Refunded', variant: 'warning' },
   { key: 'bonus', label: 'Signup bonus', variant: 'info' },
   { key: 'monthly', label: 'Monthly free credits', variant: 'secondary' },
+  { key: 'purchase', label: 'Bought', variant: 'success' },
+  { key: 'store_refund', label: 'Store refund', variant: 'destructive' },
 ];
 
 // What a spend (or its refund) paid for.
 export const FEATURES = [
   { key: 'ai_itinerary', label: 'AI itinerary plan' },
   { key: 'call', label: 'Group call' },
+  { key: 'tell_daizo', label: 'Tell Daizo command' },
 ];
 
 export const typeOf = (key) =>

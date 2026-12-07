@@ -5,6 +5,10 @@ const r2Storage = require('../storage/r2.storage');
 const apnsClient = require('../services/apns.client');
 const firebaseAuth = require('../services/firebaseAuth.service');
 const appleRevoke = require('../services/appleRevoke.service');
+const anthropicSdk = require('@anthropic-ai/sdk');
+const { packsOf: revenuecatPacks } = require('../services/revenuecat.service');
+
+const Anthropic = anthropicSdk.default ?? anthropicSdk;
 
 /**
  * Asks each provider whether it accepts a set of keys, before they are saved.
@@ -52,6 +56,11 @@ const outside = {
             client.destroy();
           }
         },
+  // Looks the model up: free, and proves the key and the model name together.
+  anthropicModel:
+    env.nodeEnv === 'test'
+      ? refuseInTests('anthropicModel')
+      : (apiKey, model) => new Anthropic({ apiKey, timeout: TIMEOUT_MS, maxRetries: 0 }).models.retrieve(model),
 };
 
 const ok = (message, note) => ({ ok: true, message, ...(note ? { note } : {}) });
@@ -319,4 +328,84 @@ const appleSignIn = async (values) => {
   }
 };
 
-module.exports = { outside, resend, openai, r2, stream, geoapify, apns, google, firebase, appleSignIn };
+// One second of silence as a WAV file: what Sarvam is sent to check a key.
+const silentWav = () => {
+  const rate = 16000;
+  const data = rate * 2;
+  const wav = Buffer.alloc(44 + data);
+  wav.write('RIFF', 0);
+  wav.writeUInt32LE(36 + data, 4);
+  wav.write('WAVE', 8);
+  wav.write('fmt ', 12);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(rate, 24);
+  wav.writeUInt32LE(rate * 2, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(data, 40);
+  return wav;
+};
+
+// Sarvam has no "who am I": a one-second silent recording (about Rs 0.01).
+const sarvam = async ({ apiKey, model }) => {
+  if (!apiKey) return failed('Enter the API key.');
+  const form = new FormData();
+  form.append('file', new Blob([silentWav()], { type: 'audio/wav' }), 'silence.wav');
+  form.append('model', model || 'saaras:v4');
+  form.append('language_code', 'unknown');
+  let res;
+  try {
+    res = await outside.fetch('https://api.sarvam.ai/speech-to-text', {
+      method: 'POST',
+      headers: { 'api-subscription-key': apiKey },
+      body: form,
+    });
+  } catch {
+    return unreachable('Sarvam AI');
+  }
+  if (res.ok) return ok(`Sarvam AI accepted the key and the model ${model || 'saaras:v4'}.`);
+  const body = await res.json().catch(() => null);
+  const code = body?.error?.code ?? '';
+  if (res.status === 401 || res.status === 403 || /api_key|authentication/.test(code)) {
+    return failed('Sarvam AI did not accept this key. Copy it again from the Sarvam dashboard.');
+  }
+  if (/insufficient_quota/.test(code)) return failed('Sarvam AI accepted the key, but the account has no credit left.');
+  if (res.status === 400 && /model/i.test(body?.error?.message ?? '')) {
+    return failed(`Sarvam AI does not know the model "${model}". Try saaras:v4.`);
+  }
+  return failed(`Sarvam AI answered ${res.status}${code ? ` (${code})` : ''}. Try again in a minute.`);
+};
+
+const anthropic = async ({ apiKey, model }) => {
+  if (!apiKey) return failed('Enter the API key.');
+  const name = model || 'claude-haiku-5-5';
+  try {
+    await outside.anthropicModel(apiKey, name);
+    return ok(`Claude accepted the key and the model ${name}.`);
+  } catch (err) {
+    if (err instanceof Anthropic.AuthenticationError) {
+      return failed('Claude did not accept this key. Copy it again from Claude Console > API keys.');
+    }
+    if (err instanceof Anthropic.PermissionDeniedError) return failed('This key is not allowed to use Claude.');
+    if (err instanceof Anthropic.NotFoundError) return failed(`Claude does not know the model "${name}". Try claude-haiku-5-5.`);
+    return unreachable('Claude');
+  }
+};
+
+// RevenueCat only ever calls us, so there is nothing to ask it: the packs are
+// read back to show what each product will add.
+const revenuecat = async ({ webhookAuth, packs }) => {
+  if (!webhookAuth) return failed('Enter the Authorization header value.');
+  const parsed = revenuecatPacks(packs);
+  if (!parsed.size) return failed('Add at least one credit pack, as product_id=credits.');
+  const list = [...parsed].map(([product, credits]) => `${product}: ${credits} credits`).join(', ');
+  return ok(
+    `Saved. ${list}.`,
+    'RevenueCat is checked when it sends an event: use "Send test event" on the webhook in RevenueCat.'
+  );
+};
+
+module.exports = { outside, resend, openai, r2, stream, geoapify, apns, google, firebase, appleSignIn, sarvam, anthropic, revenuecat };

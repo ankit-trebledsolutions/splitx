@@ -64,6 +64,16 @@ const SECTIONS = [
           'Charged for each AI itinerary plan someone asks for. A plan that fails is refunded automatically. 0 = free.',
       },
       {
+        name: 'tellDaizo',
+        label: 'Tell Daizo command',
+        unit: 'credits',
+        min: 0,
+        max: 10000,
+        price: true,
+        help: () =>
+          'Charged for each Tell Daizo voice or typed command after the free ones of the day (Third-Party APIs > Claude). A command that fails is refunded. 0 = only the free ones.',
+      },
+      {
         name: 'callBlock',
         label: 'Group call',
         unit: 'credits',
@@ -131,6 +141,7 @@ const FIELDS = SECTIONS.flatMap((section) => section.fields);
 const toFormValues = (settings) => ({
   aiItinerary: String(settings?.prices?.aiItinerary ?? 0),
   callBlock: String(settings?.prices?.callBlock ?? 0),
+  tellDaizo: String(settings?.prices?.tellDaizo ?? 0),
   callBlockMinutes: String(settings?.callBlockMinutes ?? 10),
   signupBonus: String(settings?.signupBonus ?? 0),
   monthlyFree: String(settings?.monthlyFree ?? 0),
@@ -141,6 +152,7 @@ const toBody = (values) => ({
   prices: {
     aiItinerary: Number(values.aiItinerary),
     callBlock: Number(values.callBlock),
+    tellDaizo: Number(values.tellDaizo),
   },
   callBlockMinutes: Number(values.callBlockMinutes),
   signupBonus: Number(values.signupBonus),
@@ -216,7 +228,8 @@ const ReadOnlyView = ({ values }) => (
           <div className="text-mono text-sm font-semibold">{section.title}</div>
           {section.key === 'prices' &&
           Number(values.aiItinerary) === 0 &&
-          Number(values.callBlock) === 0 ? (
+          Number(values.callBlock) === 0 &&
+          Number(values.tellDaizo) === 0 ? (
             <ChargingOff />
           ) : null}
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
@@ -364,7 +377,8 @@ export default function WalletSettingsCard() {
                     </div>
                     {section.key === 'prices' &&
                     Number(saved.aiItinerary) === 0 &&
-                    Number(saved.callBlock) === 0 ? (
+                    Number(saved.callBlock) === 0 &&
+                    Number(saved.tellDaizo) === 0 ? (
                       <ChargingOff />
                     ) : null}
                     <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-3">

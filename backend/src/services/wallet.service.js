@@ -34,7 +34,7 @@ const backOff = () => new Promise((resolve) => setTimeout(resolve, 5 + Math.floo
 const RECOVER_AFTER_MS = 60 * 1000;
 
 // Each feature's price in WalletSettings.prices.
-const PRICE_KEYS = { ai_itinerary: 'aiItinerary', call: 'callBlock' };
+const PRICE_KEYS = { ai_itinerary: 'aiItinerary', call: 'callBlock', tell_daizo: 'tellDaizo' };
 
 const monthOf = (date = new Date()) => date.toISOString().slice(0, 7);
 
@@ -66,6 +66,8 @@ const updateSettings = async (values, actor) => {
       $set: {
         'prices.aiItinerary': values.prices.aiItinerary,
         'prices.callBlock': values.prices.callBlock,
+        // Left as it is when an older panel leaves it out.
+        ...(values.prices.tellDaizo === undefined ? {} : { 'prices.tellDaizo': values.prices.tellDaizo }),
         callBlockMinutes: values.callBlockMinutes,
         signupBonus: values.signupBonus,
         monthlyFree: values.monthlyFree,
@@ -337,6 +339,7 @@ const getForUser = async (userId) => {
       aiItinerary: settings.prices.aiItinerary,
       callBlock: settings.prices.callBlock,
       callBlockMinutes: settings.callBlockMinutes,
+      tellDaizo: settings.prices.tellDaizo,
     },
   };
 };
@@ -450,6 +453,40 @@ const adjust = async (user, { type, amount, reason, requestId }, actor) => {
   return { wallet: toClient(wallet), transaction: rowForAdmin(tx) };
 };
 
+/**
+ * Credits bought in a store, as RevenueCat reported them. Keyed by the
+ * store's transaction id, so a webhook sent twice adds once.
+ */
+const addPurchase = async (userId, { transactionId, credits, note }) => {
+  await ensureWallet(userId);
+  return applyOp(userId, {
+    key: `store:${transactionId}`,
+    type: 'purchase',
+    ref: String(transactionId).slice(0, 100),
+    note,
+    compute: () => ({ free: 0, paid: credits }),
+  });
+};
+
+/**
+ * A store refunded a purchase: its credits are taken back, as many as are
+ * left (paid first, then free). Never below zero.
+ */
+const takeBackPurchase = async (userId, { transactionId, credits, note }) => {
+  await ensureWallet(userId);
+  return applyOp(userId, {
+    key: `store-refund:${transactionId}`,
+    type: 'store_refund',
+    ref: String(transactionId).slice(0, 100),
+    note,
+    compute: (wallet) => {
+      const fromPaid = Math.min(Math.max(wallet.paid, 0), credits);
+      const fromFree = Math.min(Math.max(wallet.free, 0), credits - fromPaid);
+      return { free: -fromFree, paid: -fromPaid };
+    },
+  });
+};
+
 // Owners' rows are left out for co-admins, like everywhere else in the panel.
 const hiddenFrom = async (actor) =>
   actor.role === ROLES.SUPER_ADMIN ? [] : User.find({ role: ROLES.SUPER_ADMIN }).distinct('_id');
@@ -555,6 +592,8 @@ const recoverPending = async () => {
 };
 
 module.exports = {
+  addPurchase,
+  takeBackPurchase,
   getSettings,
   updateSettings,
   priceOf,

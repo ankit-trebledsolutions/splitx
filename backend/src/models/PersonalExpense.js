@@ -9,6 +9,9 @@ const mongoose = require('mongoose');
 const personalExpenseSchema = new mongoose.Schema(
   {
     owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    // Made with Tell Daizo, from the phone or the watch ("Set by Rishi 🎙 from
+    // his watch"). Null for everything made on a screen.
+    via: { type: String, enum: ['phone', 'watch', null], default: null },
     amount: { type: Number, required: true, min: 0.01 },
     description: { type: String, required: true, trim: true, maxlength: 200 },
     // A free key (see utils/spendingRules CATEGORIES), so a new category needs

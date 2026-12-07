@@ -129,6 +129,9 @@ test('what is sent to a phone is enough to set the alarm and nothing about other
     repeat: 'weekly',
     repeatWeekly: true,
     repeatUntil: new Date(START.getTime() + 5 * DAY_MS),
+    // Only set on a reminder made with Tell Daizo.
+    via: null,
+    setBy: null,
   });
   assert.deepEqual(alarmOf(reminder({ group: null })).group, null);
 });

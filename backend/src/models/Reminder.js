@@ -42,6 +42,9 @@ const reminderSchema = new mongoose.Schema(
     icon: { type: String, trim: true, default: 'alarm-outline' },
     task: { type: mongoose.Schema.Types.ObjectId, ref: 'Task', default: null },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    // Made with Tell Daizo, from the phone or the watch ("Set by Rishi 🎙 from
+    // his watch"). Null for everything made on a screen.
+    via: { type: String, enum: ['phone', 'watch', null], default: null },
     // Members who switched this reminder off on their own phone.
     mutedBy: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
     // Members whose phone has confirmed the alarm is set for `remindAt`. The

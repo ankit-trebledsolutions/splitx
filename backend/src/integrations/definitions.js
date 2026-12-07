@@ -515,6 +515,150 @@ const INTEGRATIONS = [
     ],
   },
   {
+    key: 'sarvam',
+    name: 'Sarvam AI (Tell Daizo speech)',
+    purpose:
+      'Turns what people say to Tell Daizo into text, in English, Hindi and Hinglish. Without it, spoken commands say they are not set up; typed ones still work if Claude is set up.',
+    steps: [
+      {
+        title: 'Create a Sarvam AI account',
+        body: 'Sign up on the Sarvam AI dashboard and add credit. Speech to text costs about Rs 0.49 for each minute of recording.',
+        link: { label: 'Open Sarvam AI', url: 'https://dashboard.sarvam.ai/' },
+      },
+      {
+        title: 'Create an API key',
+        body: 'Open API Keys in the dashboard and create a key. Copy it straight away.',
+        link: { label: 'Open API Keys', url: 'https://dashboard.sarvam.ai/key-management' },
+      },
+      {
+        title: 'Paste the key here',
+        body: 'Save: the server sends Sarvam a one-second silent recording to check the key.',
+      },
+    ],
+    fields: [
+      {
+        key: 'apiKey',
+        label: 'API key',
+        type: 'secret',
+        placeholder: 'sk_...',
+        pattern: /^[A-Za-z0-9_-]{16,200}$/,
+        patternHint: 'Paste the key exactly as Sarvam shows it',
+        fromEnv: () => env.sarvam.apiKey,
+      },
+      {
+        key: 'model',
+        label: 'Model',
+        type: 'text',
+        placeholder: 'saaras:v4',
+        pattern: /^[a-z][a-z0-9._:-]{1,39}$/,
+        patternHint: 'Use the model name exactly as Sarvam writes it, for example saaras:v4',
+        help: 'The speech-to-text model.',
+        fromEnv: () => env.sarvam.model,
+      },
+    ],
+  },
+  {
+    key: 'anthropic',
+    name: 'Claude (Tell Daizo understanding)',
+    purpose:
+      'Understands Tell Daizo commands and turns them into reminders, tasks, list items and expenses for people to confirm. Without it, Tell Daizo says it is not set up and everything else keeps working.',
+    steps: [
+      {
+        title: 'Create a Claude Console account',
+        body: 'This is the developer platform, separate from a Claude subscription. Add credit under Billing and set a monthly limit while you are there.',
+        link: { label: 'Open Claude Console', url: 'https://platform.claude.com/' },
+      },
+      {
+        title: 'Create an API key',
+        body: 'Open API keys and create a key named after this server. Copy it straight away: it is shown once. It starts with sk-ant-.',
+        link: { label: 'Open API keys', url: 'https://platform.claude.com/settings/keys' },
+      },
+      {
+        title: 'Paste the key here and set the daily limit',
+        body: 'After the free commands of a day, people need credits (Wallet price "Tell Daizo").',
+      },
+    ],
+    fields: [
+      {
+        key: 'apiKey',
+        label: 'API key',
+        type: 'secret',
+        placeholder: 'sk-ant-...',
+        pattern: /^sk-ant-[A-Za-z0-9_-]{16,}$/,
+        patternHint: 'A Claude API key starts with sk-ant-',
+        fromEnv: () => env.anthropic.apiKey,
+      },
+      {
+        key: 'model',
+        label: 'Model',
+        type: 'text',
+        placeholder: 'claude-haiku-5-5',
+        pattern: /^claude-[a-z0-9.-]{2,60}$/,
+        patternHint: 'Use the model name exactly as Anthropic writes it, for example claude-haiku-5-5',
+        help: 'The model that understands the commands.',
+        fromEnv: () => env.anthropic.model,
+      },
+      {
+        key: 'freePerDay',
+        label: 'Free commands per person, per day',
+        type: 'number',
+        min: 0,
+        max: 10000,
+        fromEnv: () => env.anthropic.freePerDay,
+      },
+    ],
+  },
+  {
+    key: 'revenuecat',
+    name: 'RevenueCat (buying credits)',
+    purpose:
+      'Adds credits when someone buys a credit pack in the App Store or Google Play. RevenueCat tells this server about each purchase; the app never adds credits itself. Without it, purchases add nothing.',
+    steps: [
+      {
+        title: 'Create the credit packs in both stores and in RevenueCat',
+        body: 'Each pack is a consumable product (for example daizo_credits_100) in App Store Connect and Google Play, added to the RevenueCat project.',
+        link: { label: 'Open RevenueCat', url: 'https://app.revenuecat.com/' },
+      },
+      {
+        title: 'Add the webhook in RevenueCat',
+        body: 'Project settings > Integrations > Webhooks. URL: this server followed by /api/v1/webhooks/revenuecat. Make up a long random Authorization header value and enter it there.',
+      },
+      {
+        title: 'Paste the same header value and the packs here',
+        body: 'Packs: each product ID and how many credits it gives, for example daizo_credits_100=100, daizo_credits_500=550.',
+      },
+    ],
+    fields: [
+      {
+        key: 'webhookAuth',
+        label: 'Authorization header value',
+        type: 'secret',
+        placeholder: 'a long random text',
+        pattern: /^[\x21-\x7E ]{24,200}$/,
+        patternHint: 'Use at least 24 characters, the same as in RevenueCat',
+        fromEnv: () => env.revenuecat.webhookAuth,
+      },
+      {
+        key: 'packs',
+        label: 'Credit packs',
+        type: 'text',
+        placeholder: 'daizo_credits_100=100, daizo_credits_500=550',
+        pattern: /^\s*[A-Za-z0-9._:-]{1,100}\s*=\s*\d{1,6}\s*(,\s*[A-Za-z0-9._:-]{1,100}\s*=\s*\d{1,6}\s*)*$/,
+        patternHint: 'Write product_id=credits, separated by commas',
+        fromEnv: () => env.revenuecat.packs,
+      },
+      {
+        key: 'acceptSandbox',
+        label: 'Test purchases add credits (1 = yes, 0 = no)',
+        type: 'number',
+        min: 0,
+        max: 1,
+        help: 'Keep 1 while testing with TestFlight and Play test accounts. Set 0 once the app is in the stores.',
+        fromEnv: () => env.revenuecat.acceptSandbox,
+      },
+    ],
+  },
+  {
     key: 'google',
     name: 'Google Sign-In',
     purpose: 'Lets people sign up and log in with their Google account.',

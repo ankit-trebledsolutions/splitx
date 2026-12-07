@@ -39,6 +39,7 @@ const createExpense = async (userId, payload, tz) => {
   const date = payload.date ?? new Date();
   const expense = await PersonalExpense.create({
     owner: userId,
+    via: payload.via ?? null,
     amount: round2(payload.amount),
     description: payload.description,
     category: payload.category ?? 'general',

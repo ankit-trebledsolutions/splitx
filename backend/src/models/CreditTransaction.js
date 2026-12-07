@@ -13,13 +13,15 @@ const { ObjectId } = mongoose.Schema.Types;
  *   refund   a spend given back because the feature failed
  *   grant    added by an admin
  *   deduct   taken away by an admin
+ *   purchase bought in the App Store or Google Play (reported by RevenueCat)
+ *   store_refund  a purchase the store refunded, taken back
  *
  * `free` and `paid` are what changed in each pot; `amount` is their sum.
  */
-const TYPES = ['bonus', 'monthly', 'spend', 'refund', 'grant', 'deduct'];
+const TYPES = ['bonus', 'monthly', 'spend', 'refund', 'grant', 'deduct', 'purchase', 'store_refund'];
 
 // What a spend paid for. The price of each lives in WalletSettings.
-const FEATURES = ['ai_itinerary', 'call'];
+const FEATURES = ['ai_itinerary', 'call', 'tell_daizo'];
 
 const creditTransactionSchema = new mongoose.Schema(
   {

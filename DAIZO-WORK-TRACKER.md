@@ -18,9 +18,9 @@ Rishi submits the iPhone app to Apple tonight; Apple rejects it without these.
 - [x] Me: `POST /auth/apple` to Rishi's body: `fullName` (text or Apple's object), `email` accepted but not used (taken from Apple's token), `authorizationCode` kept for revoking, accounts with no email allowed
 - [x] Me: admin panel entry "Sign in with Apple (account deletion)" for the key that revokes
 - [x] Me: 694 server tests pass; real JSON answers captured (local test run) in `MESSAGE-TO-RISHI-2.md`
-- [x] Commit and push (your OK, 7 Dec)
-- [ ] You: put it on the server: `git pull` + `docker compose up -d --build`
-- [ ] Me: check it is live
+- [x] Commit and push (your OK, 7 Dec, b0f1314)
+- [x] You: put it on the server: `git pull` + `docker compose up -d --build` (7 Dec)
+- [x] Me: checked live 7 Dec: new Apple rules answer, `DELETE /users/me` answers 401 without a session. Not tried with a real account on the live server (that needs a real sign-in; Rishi's app test will do it)
 - [ ] You: admin panel, "Sign in with Apple (account deletion)": try our .p8 (Key ID 5QJMAWT5T2, Team QRLU236DNK); if Apple says no, Rishi makes a key with Sign in with Apple ticked
 - [ ] You: send Rishi `MESSAGE-TO-RISHI-2.md` (Google iPhone ID is in it)
 - [ ] Ask Rishi what the MSG91 link is for (he cancelled MSG91 this morning)
@@ -103,13 +103,14 @@ Waits for: Rishi sending the .p8 key, Key ID and Team ID.
 
 ### Step 9. Tell Daizo (voice commands) on the server
 Waits for: Sarvam AI key, Anthropic (Claude) key, Step 1 answers (questions 1 to 3).
-- [ ] Me: Sarvam and Anthropic keys go in the admin panel (Third-Party APIs), not in chat
-- [ ] Me: `POST /assistant/text` first (Rishi wants to test this straight away)
-- [ ] Put it on the server, tell Rishi
-- [ ] Me: `POST /assistant/voice` (Sarvam turns speech into text)
-- [ ] Me: `POST /assistant/commit` (saves the draft only when the user taps "Set it")
-- [ ] Me: 50 free commands a day, then "need credits"
-- [ ] Me: log the real cost of each command for the first 100 tests
+- [x] Me: admin panel cards "Sarvam AI (Tell Daizo speech)" and "Claude (Tell Daizo understanding)", with a Test button (7 Dec)
+- [ ] You: put the Sarvam and Claude keys in those cards (admin panel, Third-Party APIs), not in chat; press Test
+- [x] Me: `POST /assistant/text` (7 Dec)
+- [x] Me: `POST /assistant/voice` (Sarvam Saaras v4 turns speech into text; audio kept in memory only)
+- [x] Me: `POST /assistant/commit` (saves the draft only when the user taps "Set it")
+- [x] Me: 50 free commands a day (changeable on the Claude card), then a Tell Daizo price in Wallet settings, else 402 NEED_CREDITS
+- [x] Me: log the cost of each command (no words or audio kept, 30 days); `docker compose exec backend node scripts/assistant-costs.js` prints the first 100
+- [x] Me: 714 server tests pass (Tell Daizo with a stand-in Claude and Sarvam; never run against the real ones yet); written up in API.md and `MESSAGE-TO-RISHI-3.md`
 - [ ] Put it on the server, tell Rishi
 - [ ] Tell Daizo checklist (from his spec), each one tested:
   - [ ] Each example sentence gives the right draft (send him the answers)
@@ -125,7 +126,9 @@ Waits for: Sarvam AI key, Anthropic (Claude) key, Step 1 answers (questions 1 to
 
 ### Step 10. Buying credits (Apple and Google payments through RevenueCat)
 Waits for: RevenueCat account, credit packs and prices in the Apple and Google stores, Step 1 answers (questions 11 and 12).
-- [ ] Me: server adds credits to the wallet only when RevenueCat reports a purchase (never from the app)
+- [x] Me: server adds credits to the wallet only when RevenueCat reports a purchase (never from the app): `POST /api/v1/webhooks/revenuecat`, refunds taken back, admin card "RevenueCat (buying credits)" (7 Dec; tested with made-up RevenueCat events only)
+- [ ] Rishi: send the credit pack product IDs and credits; app calls `Purchases.logIn(user._id)`
+- [ ] You: add the webhook in RevenueCat and the same header value + packs in the admin panel
 - [ ] Put it on the server, tell Rishi
 - [ ] Test a real test purchase on Android and iPhone
 

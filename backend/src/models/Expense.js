@@ -37,6 +37,9 @@ const expenseSchema = new mongoose.Schema(
     category: { type: String, trim: true, lowercase: true, maxlength: 30, default: 'general' },
     date: { type: Date, default: Date.now },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    // Made with Tell Daizo, from the phone or the watch ("Set by Rishi 🎙 from
+    // his watch"). Null for everything made on a screen.
+    via: { type: String, enum: ['phone', 'watch', null], default: null },
   },
   { timestamps: true }
 );
