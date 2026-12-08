@@ -12,6 +12,7 @@ const SpendingOverride = require('../models/SpendingOverride');
 const SpendingShare = require('../models/SpendingShare');
 const Photo = require('../models/Photo');
 const Face = require('../models/Face');
+const rekognition = require('./rekognition.client');
 const Message = require('../models/Message');
 const Conversation = require('../models/Conversation');
 const DirectMessage = require('../models/DirectMessage');
@@ -242,7 +243,11 @@ const deleteUser = async (userId, { force = false } = {}) => {
     }
   }
   await Photo.deleteMany({ uploadedBy: userId });
-  // The faces fingerprinted in those photos go with them.
+  // The faces fingerprinted in those photos go with them, in AWS too.
+  const faceRows = await Face.find({ photo: { $in: photos.map((photo) => photo._id) }, awsFaceId: { $exists: true } })
+    .select('group awsFaceId')
+    .lean();
+  await rekognition.forgetFaces(faceRows);
   await Face.deleteMany({ photo: { $in: photos.map((photo) => photo._id) } });
 
   // Direct conversations exist only between their participants, so they go with

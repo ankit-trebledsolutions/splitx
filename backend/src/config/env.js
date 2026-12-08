@@ -130,6 +130,17 @@ const faceScan = {
   // uploads, for a second API process or a machine pointed at a shared database.
   worker: (process.env.FACE_SCAN_WORKER || 'on') !== 'off',
 };
+
+// Face Scan through Amazon Rekognition (services/rekognition.client.js), used
+// in place of the face service above once a key is set. Usually set in the
+// admin panel (Third-Party APIs, "Amazon Rekognition"); these are the fallback.
+const rekognition = {
+  accessKeyId: (process.env.AWS_REKOGNITION_ACCESS_KEY_ID || '').trim(),
+  secretAccessKey: (process.env.AWS_REKOGNITION_SECRET_ACCESS_KEY || '').trim(),
+  region: (process.env.AWS_REKOGNITION_REGION || 'ap-south-1').trim(),
+  // Percent: how sure AWS must be that two faces are the same person.
+  matchThreshold: intEnv('AWS_REKOGNITION_MATCH_THRESHOLD', 90),
+};
 if (!faceScan.serviceUrl && isProduction) {
   console.warn('[face-scan] FACE_SERVICE_URL is not set: the gallery\'s Face Scan is off');
 }
@@ -344,6 +355,7 @@ module.exports = {
   openai,
   geoapify,
   faceScan,
+  rekognition,
   port: parseInt(process.env.PORT || '4000', 10),
   nodeEnv: process.env.NODE_ENV || 'development',
   mongoUri: required('MONGODB_URI', 'mongodb://127.0.0.1:27017/splity'),

@@ -8,6 +8,7 @@ const appleRevoke = require('../services/appleRevoke.service');
 const anthropicSdk = require('@anthropic-ai/sdk');
 const { packsOf: revenuecatPacks } = require('../services/revenuecat.service');
 const { testNumbersOf: msg91TestNumbers } = require('../services/msg91.service');
+const rekognitionClient = require('../services/rekognition.client');
 
 const Anthropic = anthropicSdk.default ?? anthropicSdk;
 
@@ -426,4 +427,25 @@ const msg91 = async ({ authKey, templateId, countries, testNumbers }) => {
   );
 };
 
-module.exports = { outside, resend, openai, r2, stream, geoapify, apns, google, firebase, msg91, appleSignIn, sarvam, anthropic, revenuecat };
+// Amazon Rekognition: lists one collection, which needs a working key and
+// costs nothing.
+const rekognition = async ({ accessKeyId, secretAccessKey, region }) => {
+  if (!accessKeyId || !secretAccessKey) return failed('Enter the access key ID and the secret.');
+  const where = region || 'ap-south-1';
+  try {
+    await rekognitionClient.outside.send({ accessKeyId, secretAccessKey, region: where }, 'ListCollections', { MaxResults: 1 });
+  } catch (err) {
+    const name = err?.name || '';
+    if (/UnrecognizedClient|InvalidSignature|InvalidClientTokenId|SignatureDoesNotMatch/.test(name)) {
+      return failed('AWS does not recognise this access key and secret. Copy both again.');
+    }
+    if (/AccessDenied/.test(name)) {
+      return failed('The key works, but its user may not use Rekognition. Add the Rekognition permissions to the user.');
+    }
+    console.error(`[integrations] Amazon Rekognition check in ${where} failed: ${name} ${err?.message || ''}`);
+    return unreachable('Amazon Rekognition');
+  }
+  return ok(`Connected to Amazon Rekognition in ${where}. Face Scan uses it from now on.`);
+};
+
+module.exports = { outside, resend, openai, r2, stream, geoapify, apns, google, firebase, msg91, appleSignIn, sarvam, anthropic, revenuecat, rekognition };

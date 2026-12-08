@@ -47,6 +47,9 @@ const photoSchema = new mongoose.Schema(
       startedAt: { type: Date, default: null },
       scannedAt: { type: Date, default: null },
       error: { type: String, default: null, maxlength: 200 },
+      // Which engine scanned it: 'opencv' (our face service) or 'rekognition'.
+      // When the engine changes, photos scanned by the other one are scanned again.
+      engine: { type: String, default: null, maxlength: 20 },
     },
   },
   { timestamps: true }

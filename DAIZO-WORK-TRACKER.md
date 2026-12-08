@@ -10,6 +10,35 @@ Rishi's folder: `Downloads\Daizo for Rajeev - 7 Dec 2026 (v2, merged)`
 
 ---
 
+## Open right now (8 Dec) — the short list
+
+Live on the server already: Tell Daizo, buying credits (RevenueCat), MSG91 phone login, delete account, Sign in with Apple. Each one stays switched off until its keys are in the admin panel.
+
+**You, now**
+- [ ] Send Rishi the short message (KYC, template ID, Sarvam/Claude, credit packs, Apple keys) + `MESSAGE-TO-RISHI-2.md` + `MESSAGE-TO-RISHI-3.md`
+- [ ] Tell Daizo: Claude key + Sarvam key in the admin panel, press Test, run `try-tell-daizo.js`, send me the screenshot
+- [ ] MSG91: copy the AuthKey into the admin panel card "MSG91 (phone sign-in SMS)", add test number +919999999999=123456
+- [ ] Apple: try our .p8 in "Sign in with Apple (account deletion)"; fill "Apple push (iPhone calls)"
+- [ ] Face scan with Amazon Rekognition: AWS account + access key (Step 14)
+- [ ] GitHub: make the repo private
+- [ ] Server setting ANDROID_CERT_SHA256 (invite links open the Android app); before the APK
+
+**Waiting on Rishi**
+- [ ] MSG91: finish KYC, send the DLT-approved OTP template ID, add funds before launch
+- [ ] Tell Daizo: who makes and pays for the Sarvam and Claude accounts
+- [ ] Credits: pack product IDs + credits each, RevenueCat access, `Purchases.logIn(user._id)` in the app, price of a voice command after 50 free
+- [ ] Apple: is "Sign in with Apple" ticked on key 5QJMAWT5T2; is his push key the same; send `authorizationCode` on Apple sign-in
+- [ ] Build the phone screens (send-code + code) and point Tell Daizo at the server
+- [ ] Answers to `MESSAGE-TO-RISHI-1.md`
+
+**Me, as soon as I can**
+- [ ] Check Tell Daizo live (after the Claude key), send Rishi real answers + cost per command
+- [ ] Check phone login live with your number (after the MSG91 template ID)
+- [x] Build Amazon Rekognition face scan (built 8 Dec; switches on when the AWS key is in)
+- [ ] Android app build (Step 12), then hand everything back (Step 13)
+
+---
+
 ## The steps, in order
 
 ### URGENT (Rishi, 7 Dec night): Apple review blockers
@@ -103,7 +132,7 @@ The app sends the number, our server has MSG91 text a code, the app sends the co
 - [x] Me: limits: a new code every 30 s at most, 5 codes an hour per number, 5 wrong tries per code
 - [x] Me: test numbers with a fixed code and no SMS (for App Store review), set in the admin panel
 - [x] Me: admin panel card "MSG91 (phone sign-in SMS)"; 10 new tests pass; API.md updated; Rishi's part added to `MESSAGE-TO-RISHI-3.md`
-- [ ] Commit and push (your OK)
+- [x] Commit and push (your OK, 7 Dec, a070e47)
 - [ ] You: put it on the server: `git pull` + `docker compose up -d --build`
 - [ ] You: in MSG91, make an OTP template with ##OTP## (DLT-approved for India, Daizo's sender ID)
 - [ ] You: admin panel, "MSG91 (phone sign-in SMS)": Auth Key, template ID, a test number (e.g. +919999999999=123456)
@@ -179,6 +208,19 @@ The server part is already built and live.
 - [ ] 4. Cost of each voice command (first 100 tests)
 - [ ] 5. The tested Android app
 - [ ] 6. Both checklists ticked (Just me, Tell Daizo), unfinished items marked
+
+### Step 14. Face scan with Amazon Rekognition (asked 8 Dec)
+Today's face scan (our own OpenCV service) is not accurate enough. It keeps working until Rekognition is switched on.
+- [x] You: OK to build (8 Dec)
+- [x] Me: Rekognition behind the same face scan screen (no app change): each group gets its own face collection in AWS; photos are added when uploaded, a scan searches only that group; deleting a photo, an account or a group deletes its faces in AWS
+- [x] Me: admin panel card "Amazon Rekognition (face scan)": access key, secret, region (Mumbai), match level (90%); while it is empty, the old service keeps working; its Test button says if the key is wrong or lacks permissions
+- [x] Me: old photos are scanned again with Rekognition once it is switched on (costs about $1 per 1,000 photos)
+- [x] Me: 732 server tests pass (8 new ones with a stand-in AWS; real AWS never called); admin panel builds
+- [x] Commit (your OK, 8 Dec)
+- [ ] Push (your OK)
+- [ ] You / Rishi: AWS account (company card), Mumbai region, an access key for a user that may only use Rekognition (I give the exact permissions); key goes in the admin panel only
+- [ ] You / Rishi: AWS "AI services opt-out" so AWS does not keep our photos to improve its service; privacy policy line about face data
+- [ ] Put it on the server, test with real group photos
 
 ---
 

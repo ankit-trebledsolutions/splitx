@@ -115,7 +115,7 @@ test('an owner sees every service, its steps and its fields', async (t) => {
     assert.equal(res.status, 200);
     assert.deepEqual(
       res.body.data.integrations.map((entry) => entry.name),
-      ['Resend', 'OpenAI', 'Geoapify', 'Cloudflare R2', 'Stream', 'Apple push (iPhone calls)', 'Sign in with Apple (account deletion)', 'Firebase (phone sign-in)', 'MSG91 (phone sign-in SMS)', 'Sarvam AI (Tell Daizo speech)', 'Claude (Tell Daizo understanding)', 'RevenueCat (buying credits)', 'Google Sign-In']
+      ['Resend', 'OpenAI', 'Geoapify', 'Cloudflare R2', 'Stream', 'Apple push (iPhone calls)', 'Sign in with Apple (account deletion)', 'Firebase (phone sign-in)', 'MSG91 (phone sign-in SMS)', 'Sarvam AI (Tell Daizo speech)', 'Claude (Tell Daizo understanding)', 'RevenueCat (buying credits)', 'Amazon Rekognition (face scan)', 'Google Sign-In']
     );
     assert.equal(res.body.data.canSaveSecrets, true);
     // The checks that make up a field's rules stay on the server.

@@ -5,6 +5,7 @@ const ApiError = require('../utils/ApiError');
 const groupService = require('./group.service');
 const storage = require('../storage');
 const faceService = require('./faceService.client');
+const rekognition = require('./rekognition.client');
 
 /**
  * Face Scan: "find the photos this person is in".
@@ -18,6 +19,11 @@ const faceService = require('./faceService.client');
  *
  * A scan only ever looks inside one group, by one of its members. The picture
  * sent is not kept, and neither are face crops: only the numbers.
+ *
+ * Two engines (Dec 2026): Amazon Rekognition once its keys are in the admin
+ * panel (rekognition.client.js: AWS keeps the faces, one collection per
+ * group), otherwise our own face service. Photos remember which engine
+ * scanned them, and the worker scans them again when the engine changes.
  */
 
 // Faces kept per uploaded photo (the largest). Beyond this it is a crowd.
@@ -56,6 +62,18 @@ const similarity = (a, b) => {
 
 const isIndexable = (photo) => photo.mediaType !== 'video' && Boolean(photo.storageKey);
 
+// The engine Face Scan uses right now: 'rekognition', 'opencv' or null (off).
+const engine = () => {
+  if (rekognition.isConfigured()) return 'rekognition';
+  return faceService.enabled() ? 'opencv' : null;
+};
+
+// The faces kept in AWS for these rows, forgotten there (best effort).
+const forgetInAws = async (filter) => {
+  const rows = await Face.find({ ...filter, awsFaceId: { $exists: true } }).select('group awsFaceId').lean();
+  await rekognition.forgetFaces(rows);
+};
+
 /**
  * Fingerprints one photo's faces and replaces whatever was kept for it.
  * Resolves to the number of faces. `photo` must carry storageKey (hidden by
@@ -64,10 +82,37 @@ const isIndexable = (photo) => photo.mediaType !== 'video' && Boolean(photo.stor
  */
 const indexPhoto = async (photo) => {
   const bytes = await storage.read(photo.storageKey, photo.storageProvider);
+  if (engine() === 'rekognition') {
+    const before = await Face.find({ photo: photo._id, awsFaceId: { $exists: true } }).select('group awsFaceId').lean();
+    const { model, faces } = await rekognition.indexPhoto({
+      groupId: photo.group,
+      photoId: photo._id,
+      buffer: bytes,
+      limit: INDEX_MAX_FACES,
+    });
+    // A photo scanned before is in AWS once only: its earlier faces go.
+    await rekognition.forgetFaces(before);
+    await Face.deleteMany({ photo: photo._id });
+    if (faces.length) {
+      await Face.insertMany(
+        faces.map((face) => ({
+          photo: photo._id,
+          group: photo.group,
+          box: face.box,
+          score: face.score,
+          model,
+          awsFaceId: face.faceId,
+        }))
+      );
+    }
+    return faces.length;
+  }
+
   const { model, faces } = await faceService.detectFaces(bytes, {
     det: env.faceScan.indexDetSize,
     limit: INDEX_MAX_FACES,
   });
+  await forgetInAws({ photo: photo._id });
   await Face.deleteMany({ photo: photo._id });
   if (faces.length) {
     await Face.insertMany(
@@ -90,7 +135,7 @@ const pendingCount = (groupId) =>
 
 const status = async (groupId, userId) => {
   await groupService.getGroupForMember(groupId, userId);
-  return { enabled: faceService.enabled(), pending: await pendingCount(groupId) };
+  return { enabled: engine() !== null, pending: await pendingCount(groupId) };
 };
 
 /**
@@ -109,16 +154,65 @@ const status = async (groupId, userId) => {
  *
  * A photo counts once per face, by its best-matching face.
  */
+// Our own face service: fingerprint the picture, compare with the group's.
+const searchWithFaceService = async (groupId, { buffer, mimeType }) => {
+  const detected = await faceService.detectFaces(buffer, {
+    mimeType,
+    det: env.faceScan.queryDetSize,
+    limit: QUERY_MAX_FACES,
+  });
+  const queries = detected.faces.map((face) => ({
+    box: face.box,
+    vector: Float32Array.from(face.embedding),
+    best: new Map(), // photo id -> best similarity
+  }));
+
+  // Only fingerprints the same model made are comparable with the new one.
+  const stored = queries.length
+    ? await Face.find({ group: groupId, model: detected.model }).select('photo embedding').lean()
+    : [];
+  for (const face of stored) {
+    const vector = toVector(face.embedding);
+    if (!vector) continue;
+    const photoId = String(face.photo);
+    for (const query of queries) {
+      const score = similarity(query.vector, vector);
+      if (score >= env.faceScan.matchThreshold && score > (query.best.get(photoId) ?? -1)) {
+        query.best.set(photoId, score);
+      }
+    }
+  }
+  return { width: detected.width, height: detected.height, queries, threshold: env.faceScan.matchThreshold };
+};
+
+// Amazon Rekognition: AWS searches the group's collection for each face.
+const searchWithRekognition = async (groupId, { buffer }) => {
+  const found = await rekognition.searchPicture({ groupId, buffer, limit: QUERY_MAX_FACES });
+  return {
+    width: found.width,
+    height: found.height,
+    queries: found.faces.map((face) => ({
+      box: face.box,
+      // Only ids that can be one of our photos; the group check comes after.
+      best: new Map(
+        face.matches
+          .filter((match) => /^[a-f\d]{24}$/i.test(String(match.photoId)))
+          .map((match) => [String(match.photoId), match.similarity])
+      ),
+    })),
+    threshold: found.threshold,
+  };
+};
+
 const search = async (groupId, userId, { buffer, mimeType }) => {
   await groupService.getGroupForMember(groupId, userId);
 
-  let detected;
+  let found;
   try {
-    detected = await faceService.detectFaces(buffer, {
-      mimeType,
-      det: env.faceScan.queryDetSize,
-      limit: QUERY_MAX_FACES,
-    });
+    found =
+      engine() === 'rekognition'
+        ? await searchWithRekognition(groupId, { buffer })
+        : await searchWithFaceService(groupId, { buffer, mimeType });
   } catch (err) {
     if (!(err instanceof faceService.FaceServiceError)) throw err;
     if (err.reason === 'unreadable') {
@@ -131,31 +225,12 @@ const search = async (groupId, userId, { buffer, mimeType }) => {
       code: 'FACE_SCAN_UNAVAILABLE',
     });
   }
-  if (!detected.faces.length) {
+  if (!found.queries.length) {
     throw new ApiError(422, 'No face was found in that picture. Try a clearer, front-facing photo.', {
       code: 'FACE_NOT_FOUND',
     });
   }
-
-  const queries = detected.faces.map((face) => ({
-    box: face.box,
-    vector: Float32Array.from(face.embedding),
-    best: new Map(), // photo id -> best similarity
-  }));
-
-  // Only fingerprints the same model made are comparable with the new one.
-  const stored = await Face.find({ group: groupId, model: detected.model }).select('photo embedding').lean();
-  for (const face of stored) {
-    const vector = toVector(face.embedding);
-    if (!vector) continue;
-    const photoId = String(face.photo);
-    for (const query of queries) {
-      const score = similarity(query.vector, vector);
-      if (score >= env.faceScan.matchThreshold && score > (query.best.get(photoId) ?? -1)) {
-        query.best.set(photoId, score);
-      }
-    }
-  }
+  const { queries } = found;
 
   const photoIds = new Set();
   for (const query of queries) for (const id of query.best.keys()) photoIds.add(id);
@@ -174,20 +249,27 @@ const search = async (groupId, userId, { buffer, mimeType }) => {
   }));
 
   return {
-    width: detected.width,
-    height: detected.height,
+    width: found.width,
+    height: found.height,
     faces,
     pending: await pendingCount(groupId),
-    threshold: env.faceScan.matchThreshold,
+    threshold: found.threshold,
   };
 };
 
 // Clean-up, called wherever photos go.
-const removeForPhotos = (photoIds) =>
-  photoIds.length ? Face.deleteMany({ photo: { $in: photoIds } }) : Promise.resolve();
-const removeForGroup = (groupId) => Face.deleteMany({ group: groupId });
+const removeForPhotos = async (photoIds) => {
+  if (!photoIds.length) return;
+  await forgetInAws({ photo: { $in: photoIds } });
+  await Face.deleteMany({ photo: { $in: photoIds } });
+};
+const removeForGroup = async (groupId) => {
+  await rekognition.forgetGroup(groupId);
+  await Face.deleteMany({ group: groupId });
+};
 
 module.exports = {
+  engine,
   indexPhoto,
   search,
   status,

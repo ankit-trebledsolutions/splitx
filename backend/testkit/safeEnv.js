@@ -69,6 +69,9 @@ Object.assign(process.env, {
   FACE_SERVICE_URL: '',
   FACE_SERVICE_TIMEOUT_MS: '1500',
   FACE_SCAN_WORKER: 'off',
+  // Amazon Rekognition: no key, so nothing reaches AWS. Tests stub rekognition.client's outside.
+  AWS_REKOGNITION_ACCESS_KEY_ID: '',
+  AWS_REKOGNITION_SECRET_ACCESS_KEY: '',
   // Phone sign-in: no Firebase key, so nothing can reach Firebase. Tests that
   // need one stub firebaseAuth.service's outside calls.
   FIREBASE_SERVICE_ACCOUNT: '',

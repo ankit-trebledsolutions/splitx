@@ -22,7 +22,10 @@ const faceSchema = new mongoose.Schema(
     // Which model made the fingerprint (the service names it). Fingerprints
     // from different models do not compare, so a scan only looks at its own.
     model: { type: String, default: '', maxlength: 60 },
-    embedding: { type: Buffer, required: true },
+    // Our own face service: the fingerprint itself. Amazon Rekognition keeps
+    // its numbers in AWS and gives back an id instead (awsFaceId).
+    embedding: { type: Buffer, default: undefined },
+    awsFaceId: { type: String, default: undefined, maxlength: 64 },
   },
   { timestamps: { createdAt: true, updatedAt: false } }
 );

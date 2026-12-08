@@ -15,8 +15,10 @@ const { FaceServiceError } = require('./faceService.client');
  * where it left off. Photos from before Face Scan are adopted at start-up and
  * scanned after anything newer.
  *
- * Runs only when FACE_SERVICE_URL is set (and FACE_SCAN_WORKER is not "off"),
- * and expects to be the only copy: a second API process would scan the same
+ * Runs unless FACE_SCAN_WORKER is "off", and works only while Face Scan has
+ * an engine (Amazon Rekognition keys in the admin panel, or FACE_SERVICE_URL):
+ * keys saved later are picked up without a restart. When the engine changes,
+ * photos the other engine scanned are queued again. It expects to be the only copy: a second API process would scan the same
  * photos twice (harmless, as a scan replaces the previous faces) and
  * re-queue the other's photos as stale.
  */
@@ -30,7 +32,28 @@ let timer = null;
 let busy = false;
 let stopped = true;
 
-const enabled = () => Boolean(env.faceScan.serviceUrl) && env.faceScan.worker;
+// On, and with an engine to scan with right now.
+const enabled = () => env.faceScan.worker && faceScanService.engine() !== null;
+
+// The engine the queue was last lined up for (null: not yet, this process).
+let lastEngine = null;
+
+/**
+ * Photos scanned by another engine than `current` wait again, so a scan
+ * compares like with like. Photos from before engines were recorded count as
+ * our own face service's.
+ */
+const requeueForEngine = (current) =>
+  Photo.updateMany(
+    {
+      'faceScan.status': { $in: ['done', 'failed'] },
+      mediaType: { $ne: 'video' },
+      storageKey: { $exists: true, $nin: ['', null] },
+      'faceScan.engine': current === 'opencv' ? { $nin: ['opencv', null] } : { $ne: current },
+    },
+    { $set: { 'faceScan.status': 'pending', 'faceScan.attempts': 0, 'faceScan.error': null } },
+    { timestamps: false }
+  );
 
 const schedule = (ms) => {
   clearTimeout(timer);
@@ -82,7 +105,7 @@ const settle = (photo, fields, extra = {}) =>
  * One photo through the service. Resolves to 'next' (look for another at
  * once) or 'wait' (the service is unavailable: pause before trying again).
  */
-const scan = async (photo) => {
+const scan = async (photo, engine) => {
   if (!faceScanService.isIndexable(photo)) {
     await settle(photo, { 'faceScan.status': 'skipped', 'faceScan.faces': 0 });
     return 'next';
@@ -94,6 +117,7 @@ const scan = async (photo) => {
       'faceScan.faces': faces,
       'faceScan.scannedAt': new Date(),
       'faceScan.error': null,
+      'faceScan.engine': engine,
     });
     return 'next';
   } catch (err) {
@@ -119,9 +143,18 @@ const scan = async (photo) => {
 
 // One pass: the next waiting photo, if any. Resolves to what happened, for tests.
 const runOnce = async () => {
+  const engine = faceScanService.engine();
+  if (!engine) return 'off';
+  if (engine !== lastEngine) {
+    const { modifiedCount } = await requeueForEngine(engine);
+    if (lastEngine !== null || modifiedCount) {
+      console.log(`[face-scan] now scanning with ${engine}; ${modifiedCount} photo(s) queued to scan again`);
+    }
+    lastEngine = engine;
+  }
   const photo = await claim();
   if (!photo) return 'idle';
-  return scan(photo);
+  return scan(photo, engine);
 };
 
 const tick = async () => {
@@ -141,7 +174,7 @@ const tick = async () => {
 };
 
 const start = async () => {
-  if (!enabled() || !stopped) return;
+  if (!env.faceScan.worker || !stopped) return;
   stopped = false;
   try {
     await adoptOld();
@@ -164,4 +197,4 @@ const stop = () => {
   timer = null;
 };
 
-module.exports = { start, stop, kick, runOnce, enabled, adoptOld, requeueRunning, MAX_ATTEMPTS };
+module.exports = { start, stop, kick, runOnce, enabled, adoptOld, requeueRunning, requeueForEngine, MAX_ATTEMPTS };

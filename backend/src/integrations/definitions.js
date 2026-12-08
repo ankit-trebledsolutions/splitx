@@ -737,6 +737,68 @@ const INTEGRATIONS = [
     ],
   },
   {
+    key: 'rekognition',
+    name: 'Amazon Rekognition (face scan)',
+    purpose:
+      'Finds the photos a person is in, for the gallery\'s Face Scan. Each group\'s faces are kept apart in AWS, and deleting a photo or group deletes its faces there. Without it, Face Scan uses our own face service as before.',
+    warning:
+      'Faces are personal data. In AWS, turn on the AI services opt-out (AWS Organizations > Policies) so AWS does not keep photos to improve its own service, and mention face scanning in the privacy policy.',
+    steps: [
+      {
+        title: 'Create an AWS account and pick the Mumbai region',
+        body: 'Use the company card. Face Scan runs in Asia Pacific (Mumbai), ap-south-1, so photos are handled in India. It costs about 1 US dollar per 1,000 photos added, and a scan a fraction of a rupee.',
+        link: { label: 'Open AWS', url: 'https://console.aws.amazon.com/' },
+      },
+      {
+        title: 'Make a user that can only use Rekognition',
+        body: 'IAM > Users > Create user (for example daizo-face-scan), no console access. Add an inline policy allowing these Rekognition actions on all resources: CreateCollection, DeleteCollection, ListCollections, IndexFaces, DeleteFaces, DetectFaces, SearchFacesByImage. Then Security credentials > Create access key (for "Application running outside AWS").',
+        link: { label: 'Open IAM users', url: 'https://console.aws.amazon.com/iam/home#/users' },
+      },
+      {
+        title: 'Paste the access key and secret here',
+        body: 'The secret is shown once in AWS: paste it here only. Once saved, photos already in groups are scanned again with Amazon Rekognition, newest first.',
+      },
+    ],
+    fields: [
+      {
+        key: 'accessKeyId',
+        label: 'Access key ID',
+        type: 'text',
+        placeholder: 'AKIA...',
+        pattern: /^(AKIA|ASIA)[A-Z0-9]{16}$/,
+        patternHint: 'An access key ID starts with AKIA and has 20 characters',
+        fromEnv: () => env.rekognition.accessKeyId,
+      },
+      {
+        key: 'secretAccessKey',
+        label: 'Secret access key',
+        type: 'secret',
+        placeholder: 'the 40-character secret',
+        pattern: /^[A-Za-z0-9/+=]{40}$/,
+        patternHint: 'The secret has 40 characters',
+        fromEnv: () => env.rekognition.secretAccessKey,
+      },
+      {
+        key: 'region',
+        label: 'Region',
+        type: 'text',
+        placeholder: 'ap-south-1',
+        pattern: /^[a-z]{2}(-[a-z]+)+-\d$/,
+        patternHint: 'An AWS region code, for example ap-south-1 (Mumbai)',
+        fromEnv: () => env.rekognition.region,
+      },
+      {
+        key: 'matchThreshold',
+        label: 'Match level (percent)',
+        type: 'number',
+        min: 50,
+        max: 99,
+        help: 'How sure AWS must be that it is the same person. 90 is a good start; lower finds more photos and more wrong ones.',
+        fromEnv: () => env.rekognition.matchThreshold,
+      },
+    ],
+  },
+  {
     key: 'google',
     name: 'Google Sign-In',
     purpose: 'Lets people sign up and log in with their Google account.',

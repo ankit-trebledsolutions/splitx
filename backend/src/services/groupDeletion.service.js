@@ -8,6 +8,7 @@ const ItineraryDay = require('../models/ItineraryDay');
 const ItineraryJob = require('../models/ItineraryJob');
 const Photo = require('../models/Photo');
 const Face = require('../models/Face');
+const rekognition = require('./rekognition.client');
 const Attraction = require('../models/Attraction');
 const Stay = require('../models/Stay');
 const Notification = require('../models/Notification');
@@ -91,6 +92,8 @@ const deleteGroup = async (groupId, userId) => {
     await walletService.refundQuietly(`ai:${job._id}`);
   }
   await Promise.all(CHILD_MODELS.map((Model) => Model.deleteMany({ group: groupId })));
+  // Its faces in Amazon Rekognition, if Face Scan ever used it.
+  await rekognition.forgetGroup(groupId);
 
   realtime.closeGroup(groupId, { name: group.name, deletedBy: userId });
   // The group's reminders are gone: every member's phone drops their alarms.

@@ -50,7 +50,7 @@ const start = async () => {
     // Gallery photos through the face service, one at a time (see
     // faceScan.worker.service). Only with a face service to send them to.
     await faceScanWorker.start();
-    console.log(`[face-scan] upload scanner is ${faceScanWorker.enabled() ? 'on' : 'off'}`);
+    console.log(`[face-scan] upload scanner is ${faceScanWorker.enabled() ? 'on' : 'waiting for a face engine (Amazon Rekognition keys or FACE_SERVICE_URL)'}`);
 
     const shutdown = async (signal) => {
       console.log(`${signal} received, shutting down`);

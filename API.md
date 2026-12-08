@@ -1268,7 +1268,7 @@ Response: `{ "data": { "deletedIds": [ ... ] } }` — the photos that were actua
 
 ### `POST /groups/:groupId/face-scan`
 
-Face Scan: find the photos a person is in. `multipart/form-data` with a single image field named **`photo`** (same rules as the photo upload: `image/*`, max 10 MB): a selfie, or a picture of anyone. Members only; **30 scans per 15 minutes** per user (`429`, code `FACE_SCAN_RATE_LIMITED`). The picture is sent to the face service and forgotten; it is never stored.
+Face Scan: find the photos a person is in. `multipart/form-data` with a single image field named **`photo`** (same rules as the photo upload: `image/*`, max 10 MB): a selfie, or a picture of anyone. Members only; **30 scans per 15 minutes** per user (`429`, code `FACE_SCAN_RATE_LIMITED`). The picture is sent to the face engine (Amazon Rekognition, or our own face service; see below) and forgotten; it is never stored.
 
 Response: `{ "data": { "width", "height", "faces": [ ... ], "pending", "threshold" } }`
 
@@ -1278,21 +1278,35 @@ Response: `{ "data": { "width", "height", "faces": [ ... ], "pending", "threshol
 | `faces[]` | every face found in the picture, largest first (up to 6): its `box` (`[x1, y1, x2, y2]` as fractions of width/height) and its `matches[]` |
 | `faces[].matches[]` | this group's photos showing the same person, best first (up to 300): `{ photo, similarity }`, the photo as `GET /groups/:groupId/photos` lists it and `similarity` 0..1 |
 | `pending` | photos of the group the worker has not scanned yet (see below). The app polls the status and scans again once it reaches 0 |
-| `threshold` | the similarity a match needed (`FACE_MATCH_THRESHOLD`) |
+| `threshold` | the similarity a match needed, 0..1: the admin panel's match level / 100 with Amazon Rekognition (default 0.9), `FACE_MATCH_THRESHOLD` with our own service |
 
-Errors: `422` `FACE_NOT_FOUND` (nobody in the picture), `422` `FACE_SCAN_UNREADABLE` (the service could not read the file), `503` `FACE_SCAN_UNAVAILABLE` (no face service configured, or it cannot be reached).
+Errors: `422` `FACE_NOT_FOUND` (nobody in the picture), `422` `FACE_SCAN_UNREADABLE` (the service could not read the file), `503` `FACE_SCAN_UNAVAILABLE` (no face engine set up, or it cannot be reached). The app sees the same answers whichever engine is on.
 
 ### `GET /groups/:groupId/face-scan`
 
 Members only. `{ "data": { "enabled", "pending" } }`: whether Face Scan is on for this server, and how many of the group's photos still wait to be scanned.
 
-#### How Face Scan works
+#### Two engines: Amazon Rekognition, or our own face service (Dec 2026)
+
+Face Scan uses **Amazon Rekognition** once its access key and secret are saved in the admin panel (Third-Party APIs → "Amazon Rekognition (face scan)"; or `AWS_REKOGNITION_ACCESS_KEY_ID` / `AWS_REKOGNITION_SECRET_ACCESS_KEY` / `AWS_REKOGNITION_REGION` (default `ap-south-1`, Mumbai) / `AWS_REKOGNITION_MATCH_THRESHOLD` (percent, default 90) on the server). Until then it uses our own face service as described below. No restart is needed either way.
+
+With Rekognition:
+- Each group has its own face collection in AWS, `daizo-group-<group id>`, made with the group's first scanned photo. A scan searches only that group's collection.
+- The worker sends each uploaded image once (turned the right way up, JPEG, at most 1920 px on the long side) to `IndexFaces`, with the photo id as `ExternalImageId`; up to 30 faces per photo. The `faces` rows keep the face's box and AWS's face id (`awsFaceId`), no fingerprint; AWS keeps the face numbers, not the photo.
+- A scan: `DetectFaces` on the picture, then one `SearchFacesByImage` per face (up to 6), each on a cut-out of that face.
+- Deleting a photo (or an account's photos) deletes its faces in AWS; deleting a group deletes its whole collection. Both are best effort: if AWS cannot be reached the rows here still go, and the miss is logged.
+- Every photo remembers which engine scanned it (`faceScan.engine`: `rekognition` or `opencv`). When the engine changes, the worker queues the photos the other engine scanned again, so the first time the key is saved every existing photo is scanned with Rekognition (about 1 US dollar per 1,000 photos). Removing the key switches back the same way.
+- The admin panel's Test button lists one collection: it tells a wrong key apart from a user without Rekognition permissions.
+
+The IAM user needs only these actions: `rekognition:CreateCollection`, `DeleteCollection`, `ListCollections`, `IndexFaces`, `DeleteFaces`, `DetectFaces`, `SearchFacesByImage`.
+
+#### How Face Scan works (our own face service)
 
 Every uploaded image goes once, in the background, through the face service (`face-service/` at the project root, a container next to the API): each face it finds gets a fingerprint, a unit vector of 128 numbers from the `sface-2021dec` model, kept in the `faces` collection with the photo and group ids and the face's box. No crop of any face is stored, only the numbers, and they go when the photo, the group or the uploader's account goes. The photo's `faceScan.status` tracks the work: `pending` → `running` → `done` (`faceScan.faces` is the count; 0 is a photo with nobody in it) or `failed` (after three tries; `faceScan.error` says why). Videos, emoji tiles and rows with no stored file are `skipped`.
 
 A scan fingerprints the one picture sent and compares it with the group's stored fingerprints, a dot product each; a photo matches when its best face is at or above the threshold. Nothing outside the group is ever searched, and only the group's members may search it.
 
-The worker is a loop in the API process (one copy, like the reminder sweep) that runs only when `FACE_SERVICE_URL` is set; `FACE_SCAN_WORKER=off` keeps scans working but scans no uploads. Photos from before the feature are adopted at start-up and scanned after anything newer, so a burst of uploads only delays the tagging, never the API. Without Python, `node scripts/fake-face.js` stands in for the service in development (see the script).
+The worker is a loop in the API process (one copy, like the reminder sweep) that works while there is an engine (Rekognition keys, or `FACE_SERVICE_URL`); `FACE_SCAN_WORKER=off` keeps scans working but scans no uploads. Photos from before the feature are adopted at start-up and scanned after anything newer, so a burst of uploads only delays the tagging, never the API. Without Python, `node scripts/fake-face.js` stands in for the service in development (see the script).
 
 ---
 

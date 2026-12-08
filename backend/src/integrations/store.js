@@ -174,6 +174,9 @@ const firebase = () => valuesOf('firebase');
 // Phone sign-in SMS codes (services/msg91.service.js).
 const msg91 = () => valuesOf('msg91');
 
+// Face Scan through Amazon Rekognition (services/rekognition.client.js).
+const rekognition = () => valuesOf('rekognition');
+
 // The Sign in with Apple key that revokes a person's Apple sign-in when they
 // delete their account (services/appleRevoke.service.js).
 const appleSignIn = () => valuesOf('appleSignIn');
@@ -215,6 +218,7 @@ module.exports = {
   apns,
   firebase,
   msg91,
+  rekognition,
   appleSignIn,
   sarvam,
   anthropic,
