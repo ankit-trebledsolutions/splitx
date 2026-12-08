@@ -133,7 +133,10 @@ The app sends the number, our server has MSG91 text a code, the app sends the co
 - [x] Me: test numbers with a fixed code and no SMS (for App Store review), set in the admin panel
 - [x] Me: admin panel card "MSG91 (phone sign-in SMS)"; 10 new tests pass; API.md updated; Rishi's part added to `MESSAGE-TO-RISHI-3.md`
 - [x] Commit and push (your OK, 7 Dec, a070e47)
-- [ ] You: put it on the server: `git pull` + `docker compose up -d --build`
+- [x] You: put it on the server: `git pull` + `docker compose up -d --build` (live 7 Dec; answers 503 until the MSG91 keys are in)
+- [x] Me: Rishi's spec (8 Dec): also `POST /auth/phone/send` and `POST /auth/phone/verify`, `resendAfter` in the answer, empty name for a new number, his error wording; old names still work; 733 tests pass
+- [x] Commit and push (your OK, 8 Dec)
+- [ ] You: put it on the server again: `git pull` + `docker compose up -d --build`
 - [ ] You: in MSG91, make an OTP template with ##OTP## (DLT-approved for India, Daizo's sender ID)
 - [ ] You: admin panel, "MSG91 (phone sign-in SMS)": Auth Key, template ID, a test number (e.g. +919999999999=123456)
 - [ ] Me: check it live with your number (you get the SMS and read me nothing: you type the code into the test)

@@ -106,6 +106,10 @@ const phoneProof = (extra = {}) =>
 const phoneSchema = { body: phoneProof({ name: z.string().trim().max(60).optional() }) };
 const linkPhoneSchema = { body: phoneProof() };
 const sendPhoneCodeSchema = { body: z.object({ phone: phoneNumber }) };
+// POST /auth/phone/verify (Rishi's spec, 8 Dec): the number and its code only.
+const verifyPhoneSchema = {
+  body: z.object({ phone: phoneNumber, code: smsCode, name: z.string().trim().max(60).optional() }),
+};
 
 const forgotPasswordSchema = {
   body: z.object({ email: z.string().email('A valid email is required') }),
@@ -140,6 +144,9 @@ router.post('/google', validate(googleSchema), controller.googleLogin);
 router.post('/apple', validate(appleSchema), controller.appleLogin);
 router.post('/phone/send-code', phoneLimiter, validate(sendPhoneCodeSchema), controller.sendPhoneCode);
 router.post('/phone', phoneLimiter, validate(phoneSchema), controller.phoneLogin);
+// The same two steps under the names the iPhone app uses (Rishi, 8 Dec).
+router.post('/phone/send', phoneLimiter, validate(sendPhoneCodeSchema), controller.sendPhoneCode);
+router.post('/phone/verify', phoneLimiter, validate(verifyPhoneSchema), controller.phoneLogin);
 router.post('/phone/link', protect, phoneLimiter, validate(linkPhoneSchema), controller.linkPhone);
 router.get('/me', protect, controller.me);
 router.patch('/me', protect, validate(updateMeSchema), controller.updateMe);

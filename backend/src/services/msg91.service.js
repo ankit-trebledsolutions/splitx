@@ -139,7 +139,8 @@ const same = (a, b) => {
 
 /**
  * Texts a new code to the number. Resolves to { phone, length, expiresIn,
- * retryAfter } (seconds), for the app's code screen.
+ * retryAfter, resendAfter } (seconds; resendAfter is retryAfter under the name
+ * the iPhone app reads), for the app's code screen.
  */
 const sendCode = async (typed, now = Date.now()) => {
   const settings = config();
@@ -152,14 +153,14 @@ const sendCode = async (typed, now = Date.now()) => {
     const retryAfter = Math.ceil((last + RESEND_AFTER_S * 1000 - now) / 1000);
     throw new ApiError(429, `Please wait ${retryAfter} seconds before asking for a new code.`, {
       code: 'OTP_COOLDOWN',
-      data: { retryAfter },
+      data: { retryAfter, resendAfter: retryAfter },
     });
   }
   if (entry.sends.length >= SENDS_PER_HOUR) {
     const retryAfter = Math.ceil((entry.sends[0] + HOUR_MS - now) / 1000);
     throw new ApiError(429, 'Too many codes for this number. Please try again later.', {
       code: 'PHONE_RATE_LIMITED',
-      data: { retryAfter },
+      data: { retryAfter, resendAfter: retryAfter },
     });
   }
 
@@ -193,6 +194,7 @@ const sendCode = async (typed, now = Date.now()) => {
     length: test ? test.length : settings.otpLength,
     expiresIn: settings.otpExpiry * 60,
     retryAfter: RESEND_AFTER_S,
+    resendAfter: RESEND_AFTER_S,
   };
 };
 
@@ -241,7 +243,7 @@ const checkCode = async (typed, code, now = Date.now()) => {
 
   const message = String(answer.body?.message ?? '');
   if (/expired/i.test(message)) {
-    throw new ApiError(400, 'This code has expired. Please ask for a new one.', { code: 'OTP_EXPIRED' });
+    throw new ApiError(400, 'That code has expired. Tap Resend to get a new one.', { code: 'OTP_EXPIRED' });
   }
   if (/already verified/i.test(message)) {
     throw new ApiError(400, 'This code was already used. Please ask for a new one.', { code: 'OTP_USED' });

@@ -300,7 +300,9 @@ withDb('a new number gets an account with no email, and Complete Profile asks fo
   assert.equal(user.email, null);
   assert.equal(user.verifiedPhone, '+919811100001');
   assert.equal(user.phone, '+919811100001');
-  assert.equal(user.name, authService.PHONE_STAND_IN_NAME);
+  // Its owner sees an empty name; the stand-in is what others see.
+  assert.equal(user.name, '');
+  assert.equal((await User.findById(user._id).lean()).name, authService.PHONE_STAND_IN_NAME);
   assert.equal(user.needsName, true);
   assert.equal(user.profileComplete, false);
   assert.equal(user.password, undefined);

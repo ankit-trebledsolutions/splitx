@@ -34,10 +34,11 @@ Hi Rishi, Tell Daizo and buying credits are built on the server, and phone login
 
 **5. Phone login now uses MSG91, not Firebase**
 - No Firebase or MSG91 SDK needed in the app. Two calls:
-  1. `POST /api/v1/auth/phone/send-code` `{ "phone": "+919876543210" }` → MSG91 texts the code. Answer: `{ phone, length, expiresIn, retryAfter }` (seconds). "Resend code" = the same call again, allowed after `retryAfter`.
-  2. `POST /api/v1/auth/phone` `{ "phone", "code", "name" (optional) }` → `{ user, token }`, same as Google sign-in. A new account has `needsName: true` when no name was sent.
-- Linking a number to an email / Google / Apple account: `send-code`, then `POST /api/v1/auth/phone/link` `{ phone, code }` (logged in).
-- Errors to show: `OTP_WRONG`, `OTP_EXPIRED`, `OTP_USED` (400), `OTP_COOLDOWN`, `OTP_TOO_MANY`, `PHONE_RATE_LIMITED` (429, with `retryAfter`), `PHONE_INVALID`, `PHONE_COUNTRY_NOT_ALLOWED` (400), `SMS_NOT_SENT` / `SMS_UNAVAILABLE` (502), `PHONE_LOGIN_NOT_CONFIGURED` (503).
+  1. `POST /api/v1/auth/phone/send` `{ "phone": "+919876543210" }` → MSG91 texts the code. Answer: `{ resendAfter: 30, … }` (seconds). "Resend code" = the same call again, allowed after `resendAfter`.
+  2. `POST /api/v1/auth/phone/verify` `{ "phone", "code" }` → `{ user, token }`, same as normal login. A new number gets a new account with an empty name, no username and `needsName: true`, so the app shows Complete Profile.
+- These are the names from your spec. Every error has a `message` you can show as it is (for example "That code is not right. Please check it and try again." and "That code has expired. Tap Resend to get a new one.").
+- Linking a number to an email / Google / Apple account: `send`, then `POST /api/v1/auth/phone/link` `{ phone, code }` (logged in).
+- Errors to show: `OTP_WRONG`, `OTP_EXPIRED`, `OTP_USED` (400), `OTP_COOLDOWN`, `OTP_TOO_MANY`, `PHONE_RATE_LIMITED` (429, with `resendAfter`), `PHONE_INVALID`, `PHONE_COUNTRY_NOT_ALLOWED` (400), `SMS_NOT_SENT` / `SMS_UNAVAILABLE` (502), `PHONE_LOGIN_NOT_CONFIGURED` (503).
 - India only for now. For App Store review we'll give Apple a test number with a fixed code (no SMS).
 - The Firebase upgrade (Blaze) is no longer needed for phone login.
 

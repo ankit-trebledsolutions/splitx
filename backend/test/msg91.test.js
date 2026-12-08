@@ -82,7 +82,7 @@ test('a code goes to MSG91 with the template, length and expiry, the key in a he
   withConfig();
   fresh();
   const sent = await msg91.sendCode('98765 43210');
-  assert.deepEqual(sent, { phone: '+919876543210', length: 6, expiresIn: 600, retryAfter: 30 });
+  assert.deepEqual(sent, { phone: '+919876543210', length: 6, expiresIn: 600, retryAfter: 30, resendAfter: 30 });
   assert.equal(calls.length, 1);
   const url = new URL(calls[0].url);
   assert.equal(url.origin + url.pathname, 'https://control.msg91.com/api/v5/otp');
@@ -206,7 +206,7 @@ const post = async (path, body, token) => {
 withDb('send-code then the code makes an account once; the same number signs in to it again', async () => {
   const sent = await post('/auth/phone/send-code', { phone: '98765 11111' });
   assert.equal(sent.status, 200, JSON.stringify(sent.body));
-  assert.deepEqual(sent.body.data, { phone: '+919876511111', length: 6, expiresIn: 600, retryAfter: 30 });
+  assert.deepEqual(sent.body.data, { phone: '+919876511111', length: 6, expiresIn: 600, retryAfter: 30, resendAfter: 30 });
 
   const first = await post('/auth/phone', { phone: '+91 98765 11111', code: '123456', name: 'Asha Rao' });
   assert.equal(first.status, 200, JSON.stringify(first.body));
@@ -251,6 +251,55 @@ withDb('a signed-in account links a number by code; a number in use is 409', asy
   assert.equal(taken.status, 409);
   assert.equal(taken.body.code, 'PHONE_IN_USE');
   assert.ok(owner);
+});
+
+withDb("Rishi's names: /phone/send then /phone/verify; a new number gets an empty name and Complete Profile", async () => {
+  const sent = await post('/auth/phone/send', { phone: '+919876566666' });
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  assert.equal(sent.body.data.resendAfter, 30);
+
+  // Asking again at once: 429 with a clear message and the seconds left.
+  const soon = await post('/auth/phone/send', { phone: '+919876566666' });
+  assert.equal(soon.status, 429);
+  assert.equal(soon.body.code, 'OTP_COOLDOWN');
+  assert.match(soon.body.message, /Please wait \d+ seconds/);
+  assert.ok(soon.body.resendAfter > 0);
+
+  const wrong = await post('/auth/phone/verify', { phone: '+919876566666', code: '999999' });
+  assert.equal(wrong.status, 400);
+  assert.match(wrong.body.message, /That code is not right/);
+  assert.equal((await post('/auth/phone/verify', { phone: '+919876566666' })).status, 400);
+
+  const done = await post('/auth/phone/verify', { phone: '+919876566666', code: '123456' });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  const { user, token } = done.body.data;
+  assert.ok(token);
+  assert.equal(user.name, '');
+  assert.equal(user.needsName, true);
+  assert.equal(user.username, undefined);
+  assert.equal(user.profileComplete, false);
+  assert.equal(user.verifiedPhone, '+919876566666');
+  // Others would see the stand-in; the stored name is never empty.
+  assert.equal((await User.findById(user._id).lean()).name, 'Daizo user');
+
+  // GET /auth/me says the same; Complete Profile then fills it in.
+  const me = await fetch(`${base}/api/v1/auth/me`, { headers: { Authorization: `Bearer ${token}` } }).then((r) => r.json());
+  assert.equal(me.data.user.name, '');
+  const named = await fetch(`${base}/api/v1/auth/me`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ name: 'Neha Shah', username: 'neha.s' }),
+  }).then((r) => r.json());
+  assert.equal(named.data.user.name, 'Neha Shah');
+  assert.equal(named.data.user.needsName, false);
+  assert.equal(named.data.user.profileComplete, true);
+
+  // The same number signs in to the same account.
+  msg91._state.clear();
+  await post('/auth/phone/send', { phone: '+919876566666' });
+  const again = await post('/auth/phone/verify', { phone: '+919876566666', code: '123456' });
+  assert.equal(again.body.data.user._id, user._id);
+  assert.equal(again.body.data.user.name, 'Neha Shah');
 });
 
 withDb('not set up: send-code answers 503 PHONE_LOGIN_NOT_CONFIGURED', async () => {

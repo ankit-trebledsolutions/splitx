@@ -245,12 +245,14 @@ What happens:
 
 Two calls, no SDK in the app: the server has MSG91 text the code and checks it with MSG91.
 
-1. `POST /auth/phone/send-code` with the number → MSG91 texts a code.
-2. `POST /auth/phone` with the number and the code the person typed → signed in (account made the first time).
+1. `POST /auth/phone/send` (or `/auth/phone/send-code`) with the number → MSG91 texts a code.
+2. `POST /auth/phone/verify` (or `/auth/phone`) with the number and the code the person typed → signed in (account made the first time).
+
+Both names of each step do the same thing: `/send` and `/verify` are the names in the iPhone app's spec (8 Dec 2026); `/verify` takes only `phone`, `code` and an optional `name` (no Firebase `idToken`).
 
 A number proves nothing on its own: it counts only once the code texted to it comes back.
 
-### `POST /auth/phone/send-code`
+### `POST /auth/phone/send` · `POST /auth/phone/send-code`
 
 ```json
 POST /api/v1/auth/phone/send-code
@@ -259,19 +261,19 @@ POST /api/v1/auth/phone/send-code
 
 `phone` can be typed any way; a 10-digit Indian mobile gets `+91` (see "Phone number format"). Only countries set in the admin panel are open (India by default).
 
-**Response `200`:** `{ "data": { "phone": "+919876543210", "length": 6, "expiresIn": 600, "retryAfter": 30 } }`: the number as the server keeps it (show it on the code screen), digits in the code, seconds until it expires, seconds before "Resend code" may be pressed. Resending is the same call again; it sends a new code.
+**Response `200`:** `{ "data": { "phone": "+919876543210", "length": 6, "expiresIn": 600, "retryAfter": 30, "resendAfter": 30 } }`: the number as the server keeps it (show it on the code screen), digits in the code, seconds until it expires, seconds before "Resend code" may be pressed (`resendAfter` and `retryAfter` are the same number under two names). Resending is the same call again; it sends a new code.
 
 | Status | `code` | When |
 | --- | --- | --- |
 | `400` | `PHONE_INVALID` | Not a phone number (needs the country code unless it is an Indian mobile). |
 | `400` | `PHONE_COUNTRY_NOT_ALLOWED` | Phone sign-in is not open for that country. |
-| `429` | `OTP_COOLDOWN` | A code was sent less than 30 seconds ago; `retryAfter` says how long to wait. |
-| `429` | `PHONE_RATE_LIMITED` | 5 codes to this number in the last hour (`retryAfter`), or 60 phone requests from one network. |
+| `429` | `OTP_COOLDOWN` | A code was sent less than 30 seconds ago ("Please wait 24 seconds before asking for a new code."); `retryAfter` / `resendAfter` say how long to wait. |
+| `429` | `PHONE_RATE_LIMITED` | 5 codes to this number in the last hour (`retryAfter` / `resendAfter`), or 60 phone requests from one network. |
 | `502` | `SMS_NOT_SENT` | MSG91 refused (our settings). Try again later. |
 | `502` | `SMS_UNAVAILABLE` | MSG91 could not be reached. Try again in a minute. |
 | `503` | `PHONE_LOGIN_NOT_CONFIGURED` | MSG91 is not set up yet (admin panel → Third-Party APIs → MSG91). |
 
-### `POST /auth/phone`
+### `POST /auth/phone/verify` · `POST /auth/phone`
 
 Phone number sign-up and sign-in in one call.
 
@@ -302,7 +304,7 @@ A number someone only typed in Edit Profile is never matched: it was never prove
   "data": {
     "user": {
       "_id": "6755a1f0c2b9e3a1d4f0a111",
-      "name": "Daizo user",
+      "name": "",
       "email": null,
       "phone": "+919876543210",
       "verifiedPhone": "+919876543210",
@@ -315,12 +317,12 @@ A number someone only typed in Edit Profile is never matched: it was never prove
 }
 ```
 
-A new account with no `name` sent gets the stand-in name "Daizo user" and `needsName: true`: show Complete Profile and ask for the name (`PATCH /auth/me` with `name` clears the flag). With a `name` of 2 or more letters, `needsName` is `false`.
+A new account with no `name` sent has no username and `needsName: true`, and its owner gets `"name": ""` (here and from `GET` / `PATCH /auth/me`): show Complete Profile and ask for the name (`PATCH /auth/me` with `name` clears the flag). Other people see the stand-in name "Daizo user" until then. With a `name` of 2 or more letters, `needsName` is `false`.
 
 | Status | `code` | When |
 | --- | --- | --- |
-| `400` | `OTP_WRONG` | Not the code that was sent (or already used). Nothing is created. |
-| `400` | `OTP_EXPIRED` | The code is older than the expiry set in the panel (10 minutes by default): ask for a new one. |
+| `400` | `OTP_WRONG` | "That code is not right. Please check it and try again." Not the code that was sent (or already used). Nothing is created. |
+| `400` | `OTP_EXPIRED` | "That code has expired. Tap Resend to get a new one." Older than the expiry set in the panel (10 minutes by default). |
 | `400` | `OTP_USED` | MSG91 says this code was already used: ask for a new one. |
 | `400` | (none) | `phone` and `code` missing, or the code is not 4–9 digits. |
 | `403` | `ACCOUNT_SUSPENDED` | The account was blocked in the admin panel. |
