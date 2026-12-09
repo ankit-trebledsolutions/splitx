@@ -75,6 +75,14 @@ const openai = {
   userDailyCap: intEnv('AI_ITINERARY_USER_DAILY_CAP', 5),
   groupDailyCap: intEnv('AI_ITINERARY_GROUP_DAILY_CAP', 3),
   globalDailyCap: intEnv('AI_ITINERARY_GLOBAL_DAILY_CAP', 200),
+  // Tell Daizo and the bill scan (same key). gpt-6.1-terra and gpt-transcribe
+  // replace gpt-5-mini (off 11 Dec 2026) and gpt-4o-mini-transcribe (off 26
+  // Feb 2027), the models Rishi's spec named.
+  assistantModel: (process.env.OPENAI_ASSISTANT_MODEL || 'gpt-6.1-terra').trim(),
+  transcribeModel: (process.env.OPENAI_TRANSCRIBE_MODEL || 'gpt-transcribe').trim(),
+  // Tell Daizo commands per person per day before credits are needed (spec rule 6).
+  assistantFreePerDay: intEnv('ASSISTANT_FREE_PER_DAY', 50),
+  receiptScansPerDay: intEnv('RECEIPT_SCANS_PER_DAY', 30),
 };
 if (!openai.apiKey && isProduction) {
   console.warn('[ai] OPENAI_API_KEY is not set: AI itinerary planning answers "not configured"');
@@ -315,20 +323,6 @@ const msg91 = {
   testNumbers: (process.env.MSG91_TEST_NUMBERS || '').trim(),
 };
 
-// Tell Daizo (POST /assistant/*): Sarvam turns speech into text, Claude
-// understands it. Usually pasted in the admin panel (Third-Party APIs); these
-// are the fallback. Without them the assistant answers "not set up".
-const sarvam = {
-  apiKey: (process.env.SARVAM_API_KEY || '').trim(),
-  model: (process.env.SARVAM_MODEL || 'saaras:v4').trim(),
-};
-const anthropic = {
-  apiKey: (process.env.ANTHROPIC_API_KEY || '').trim(),
-  model: (process.env.ANTHROPIC_MODEL || 'claude-haiku-5-5').trim(),
-  // Commands per person per day before credits are needed (spec rule 6).
-  freePerDay: intEnv('ASSISTANT_FREE_PER_DAY', 50),
-};
-
 // Buying credits in the App Store and Google Play, through RevenueCat. Usually
 // set in the admin panel (Third-Party APIs, "RevenueCat"); these are the fallback.
 const revenuecat = {
@@ -344,8 +338,6 @@ module.exports = {
   apple,
   firebase,
   msg91,
-  sarvam,
-  anthropic,
   revenuecat,
   ios,
   stores,

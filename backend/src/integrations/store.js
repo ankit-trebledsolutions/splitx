@@ -182,8 +182,6 @@ const rekognition = () => valuesOf('rekognition');
 const appleSignIn = () => valuesOf('appleSignIn');
 
 // Tell Daizo's two keys (services/speech.service.js, services/assistantBrain.service.js).
-const sarvam = () => valuesOf('sarvam');
-const anthropic = () => valuesOf('anthropic');
 
 // Credit purchases (services/revenuecat.service.js).
 const revenuecat = () => valuesOf('revenuecat');
@@ -220,8 +218,6 @@ module.exports = {
   msg91,
   rekognition,
   appleSignIn,
-  sarvam,
-  anthropic,
   revenuecat,
   geoapify,
   googleClientIds,

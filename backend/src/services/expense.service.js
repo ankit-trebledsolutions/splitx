@@ -313,6 +313,90 @@ const listExpenses = async (groupId, userId, { limit, offset = 0 } = {}) => {
   return withTotals ? { expenses, hasMore: found.length > limit, totals } : { expenses, hasMore: found.length > limit };
 };
 
+// The money of an expense: who paid, how much, and each person's share.
+const moneyOf = (paidBy, amount, splits) =>
+  JSON.stringify({
+    paidBy: String(paidBy),
+    amount: round2(amount),
+    shares: splits
+      .map((s) => [String(s.user?._id ?? s.user), round2(s.amount)])
+      .sort(([a], [b]) => a.localeCompare(b)),
+  });
+
+/**
+ * Changes a group expense, with the same body that made it (PATCH
+ * /expenses/:expenseId). Only the person who added it or who paid may.
+ *
+ * Once someone other than the payer has paid their share, the money (amount,
+ * payer, shares) stays as it is: that payment was for those numbers. The
+ * description, category and date can still change. To change the money, the
+ * payment is undone first (POST /expenses/:id/reopen).
+ */
+const updateExpense = async (expenseId, userId, payload) => {
+  const expense = await Expense.findById(expenseId);
+  if (!expense) throw ApiError.notFound('Expense not found');
+  const group = await groupService.getGroupForMember(expense.group, userId);
+  if (!expense.createdBy.equals(userId) && !expense.paidBy.equals(userId)) {
+    throw ApiError.forbidden('Only the person who added this expense or who paid can change it');
+  }
+
+  const memberIds = new Set(group.members.map((m) => m._id.toString()));
+  const { description, amount, paidBy, splitType = 'equal', participants, splits, category, date } = payload;
+  if (!memberIds.has(paidBy)) throw ApiError.badRequest('Payer must be a group member');
+  const builtSplits = buildSplits(amount, splitType, participants, splits);
+  for (const split of builtSplits) {
+    if (!memberIds.has(split.user.toString())) {
+      throw ApiError.badRequest('All split participants must be group members');
+    }
+  }
+
+  const before = { sharers: sharersOf(expense), category: expense.category, description: expense.description };
+  const moneyChanged = moneyOf(expense.paidBy, expense.amount, expense.splits) !== moneyOf(paidBy, amount, builtSplits);
+  if (moneyChanged) {
+    const paid = expense.splits.some((s) => s.settled && !s.user.equals(expense.paidBy));
+    if (paid) {
+      throw new ApiError(
+        409,
+        'Someone has already paid their share, so the amount and the split cannot change. Mark it unpaid first, or add a new expense for the difference.',
+        { code: 'EXPENSE_HAS_PAYMENTS' }
+      );
+    }
+    expense.amount = round2(amount);
+    expense.paidBy = paidBy;
+    expense.splits = builtSplits;
+  }
+  expense.description = description;
+  if (category !== undefined) expense.category = category;
+  if (date !== undefined) expense.date = date;
+  await expense.save();
+
+  await expense.populate([
+    { path: 'paidBy', select: 'name email' },
+    { path: 'splits.user', select: 'name email' },
+  ]);
+
+  // Its chat card shows the new numbers, in open chats too.
+  await messageService.refreshForEntity('expense', expense._id, {
+    text: expense.description !== before.description ? expense.description : undefined,
+  });
+
+  if (moneyChanged) {
+    // Someone taken off it owes nothing on it now: "you owe" goes.
+    const after = new Set(sharersOf(expense));
+    const dropped = before.sharers.filter((id) => !after.has(id));
+    if (dropped.length) await notificationService.clearForExpense(expense._id, dropped);
+    await balanceService.reconcile(expense.group);
+  }
+
+  // Everyone with a share before or after: their My spending moved, and the
+  // new numbers may push someone over a budget.
+  const sharers = sharersOf(expense);
+  spendingService.changed([...new Set([...before.sharers, ...sharers])]);
+  await budgetService.checkMany(sharers, { categories: [expense.category], date: expense.date });
+
+  return expense;
+};
+
 const deleteExpense = async (expenseId, userId) => {
   const expense = await Expense.findById(expenseId);
   if (!expense) throw ApiError.notFound('Expense not found');
@@ -333,5 +417,6 @@ module.exports = {
   getExpenseForMember,
   settleSplit,
   reopenExpense,
+  updateExpense,
   deleteExpense,
 };

@@ -684,7 +684,7 @@ Fairness dashboard combining money (paid vs fair share) and effort (tasks done v
 
 ### `GET /groups/:groupId/expenses`
 
-List the group's expenses (`paidBy` and `splits[].user` populated). Response: `{ "data": { "expenses": [ ... ] } }`
+List the group's expenses (`paidBy` and `splits[].user` populated). Each expense also has `createdBy`: the id of the person who added it (for "My expenses"). Response: `{ "data": { "expenses": [ ... ] } }`
 
 ### `POST /groups/:groupId/expenses`
 
@@ -696,7 +696,7 @@ List the group's expenses (`paidBy` and `splits[].user` populated). Response: `{
 | `splitType` | enum | `equal` (default) \| `exact` |
 | `participants` | ObjectId[] | for `equal`: who shares the cost (defaults to all members) |
 | `splits` | `[{ user, amount }]` | for `exact`: per-member amounts, each 0 to 10,000,000 (must sum to `amount`) |
-| `category` | enum | `general` \| `food` \| `stay` \| `travel` \| `fun` \| `shopping` \| `transport` \| `housing` \| `entertainment` \| `utilities` \| `other` |
+| `category` | string | optional, default `general`. Any lower-case key; the app's are `food`, `shopping`, `travel`, `stay`, `fun`, `utilities`, `health`, `education`, `rent`, `general`, `other` |
 | `date` | date | optional |
 
 **Response `201`:** `{ "data": { "expense": { ..., "splits": [{ "user", "amount", "settled" }] } } }`
@@ -712,6 +712,30 @@ Mark a split as settled.
 | Body field | Type | Rules |
 | --- | --- | --- |
 | `userId` | ObjectId | optional — omit to settle **your own** share; the payer can pass another member's id |
+
+### `PATCH /expenses/:expenseId`
+
+Change an expense.
+
+- **Group expense** (Dec 2026): the **same body as `POST /groups/:groupId/expenses`** (`description`, `amount`, `paidBy` required; `splitType`, `participants` or `splits`, `category`, `date`), checked the same way. The shares are worked out again and balances follow. `category` and `date` left out stay as they were. Only the person who added it (`createdBy`) or who paid (`paidBy`) can: anyone else gets `403`.
+  - Once someone other than the payer has paid their share, the money (amount, payer, shares) cannot change: `409 { "code": "EXPENSE_HAS_PAYMENTS" }`. The description, category and date still can. To change the money, undo the payment first (`POST /expenses/:id/reopen`) or add a new expense for the difference.
+  - Its chat card updates (open chats get `message:updated`); someone taken off it loses their "you owe" notification.
+  - **Response `200`:** `{ "data": { "expense": { ..., "paidBy": { "_id", "name", "email" }, "splits": [{ "user": { "_id", "name", "email" }, "amount", "settled" }] } } }`
+- **Just me expense:** its own fields (`amount`, `description`, `category`, `date`, `paidWith`, `note`, `receipt`, `repeat`), all optional. Someone else's: `404`.
+
+### `POST /expenses/receipt/scan` (multipart) — bill scan
+
+Field `photo`: a photo of a bill (any image type, at most 10 MB). OpenAI reads it; the photo is **not stored** (held in memory, sent, dropped; OpenAI is asked not to keep it). Answer `200`:
+
+```json
+{ "success": true, "data": { "amount": 1180, "title": "Cafe Coffee Day", "date": "2026-12-08", "category": "food" } }
+```
+
+- `amount`: the grand total in rupees, a number. `null` when no total can be read, or when the bill is in another currency.
+- `title`: the shop name, at most 60 characters. `date`: `YYYY-MM-DD` (never in the future). `category`: one of `food`, `shopping`, `travel`, `utilities`, `fun`, `health`, `education`, `stay`, `general`.
+- Anything not found is `null`. A photo that is not a bill, or one OpenAI will not read, answers `200` with all four `null`: let the person type it in.
+- Errors: no photo, or a file that is not a picture: `400`. More than the scans of a day (default 30 per person in 24 hours, "Bill scans per person, per day" on the OpenAI card): `429 { "code": "SCAN_LIMIT", "limit": 30 }`. OpenAI not set up or not reachable: `503 { "code": "SCAN_UNAVAILABLE" }`.
+- Each scan is logged without the photo or what was read (person, time, read or not, time taken, cost), kept 30 days; `scripts/assistant-costs.js` prints the cost per scan.
 
 ### `DELETE /expenses/:expenseId`
 
@@ -1603,9 +1627,14 @@ Under `/admin/wallet`, behind the panel's session and the `wallet` permission mo
 
 ## Tell Daizo (voice commands, Dec 2026)
 
-Someone says or types one command ("Aman ko Sunday 10 baje rent yaad dilao"). `/voice` and `/text` only answer with **drafts**; nothing is saved until the app calls `/commit` ("Set it"). Sarvam AI turns speech into text (`saaras:v4`, language detected), Claude (`claude-haiku-5-5`) understands it. Both keys are set in the admin panel (Third-Party APIs: "Sarvam AI" and "Claude"); without them these routes answer `503 ASSISTANT_UNAVAILABLE`.
+Someone says or types one command ("Aman ko Sunday 10 baje rent yaad dilao"). `/voice` and `/text` only answer with **drafts**; nothing is saved until the app calls `/commit` ("Set it"). Everything runs on **OpenAI**, with the same key as the trip planner (admin panel, Third-Party APIs, "OpenAI"); without it these routes answer `503 ASSISTANT_UNAVAILABLE`.
 
-Limits: the first `freePerDay` commands of a day (default 50, set on the Claude card; the day is the person's own, from `tz`) are free. Every `/voice` and `/text` call counts; `/commit` does not. After that each command costs the Wallet price `tellDaizo` (credits); with no price set, or no credits, the answer is `402 { "code": "NEED_CREDITS" }`. A command that fails on our side is refunded.
+- Speech to text: `gpt-transcribe` (`/audio/transcriptions`). The group's member names (or the person's own name for Just me) go in `prompt`, so names are spelled as the group has them; the language is detected, not set.
+- Understanding: `gpt-6.1-terra` (Responses API, low reasoning effort) with Structured Outputs: a strict JSON schema, so the answer always has the same shape. It gets today's date and time in `tz`, the members with their ids and the group's lists. Both `/voice` and `/text`.
+- Both model names can be changed on the OpenAI card ("Tell Daizo and bill scan model", "Speech to text model"). The spec named `gpt-5-mini` and `gpt-4o-mini-transcribe`; OpenAI switches those off on 11 Dec 2026 and 26 Feb 2027 and names these two as their replacements.
+- Nothing is kept on OpenAI's side by our request (`store: false`). OpenAI may still hold API data up to 30 days for abuse checks and does not train on it.
+
+Limits: the first commands of a day (default 50, "Free Tell Daizo commands per person, per day" on the OpenAI card; the day is the person's own, from `tz`) are free. Every `/voice` and `/text` call counts; `/commit` does not. After that each command costs the Wallet price `tellDaizo` (credits); with no price set, or no credits, the answer is `402 { "code": "NEED_CREDITS" }`. A command that fails on our side is refunded.
 
 ### `POST /assistant/text`
 
@@ -1617,7 +1646,7 @@ Limits: the first `freePerDay` commands of a day (default 50, set on the Claude 
 
 ### `POST /assistant/voice` (multipart)
 
-Fields `audio` (m4a or webm, at most 2 MB and 30 seconds), `groupId`, `tz`, `source`. Over 2 MB or 30 seconds: `413` (`code: "AUDIO_TOO_LONG"` for length). The recording is held in memory only and dropped once Sarvam has read it. Silence answers `200` with no drafts and `spoken: "I didn't catch that. Please try again."`.
+Fields `audio` (m4a or webm, at most 2 MB and 30 seconds), `groupId`, `tz`, `source`. Over 2 MB or 30 seconds: `413` (`code: "AUDIO_TOO_LONG"` for length). The recording is held in memory only and dropped once OpenAI has turned it into text: it is never written to disk or storage. Silence answers `200` with no drafts and `spoken: "I didn't catch that. Please try again."`.
 
 ### Answer of both, `200`
 
@@ -1660,7 +1689,7 @@ Fields `audio` (m4a or webm, at most 2 MB and 30 seconds), `groupId`, `tz`, `sou
 - `expense`: `amount`, `description`, `category`; in a group also `paidBy` `{ _id, name }` (default the speaker) and `split` `{ type: "equal", participants: [ids] }` (default everyone). With no group it is a personal expense.
 - `timer`: `minutes`, and `taskId` when it names an open task, else `title` for a new one.
 - Times are worked out in `tz`. A reminder with no time is 9:00 AM; a time already past is moved to the next day. `remindAt` is ISO UTC.
-- `for`, `paidBy` and `participants` are only ever members of that group; ids Claude got wrong are dropped. When a name matches nobody or two people, `for` is empty and `question` says so ("Which Aman? Aman Gupta or Aman Shah").
+- `for`, `paidBy` and `participants` are only ever members of that group; ids the model got wrong are dropped. When a name matches nobody or two people, `for` is empty and `question` says so ("Which Aman? Aman Gupta or Aman Shah").
 - Drafts are kept for 10 minutes, for the person who asked only.
 
 ### `POST /assistant/commit`
@@ -1691,7 +1720,13 @@ Fields `audio` (m4a or webm, at most 2 MB and 30 seconds), `groupId`, `tz`, `sou
 
 ### Log and costs
 
-Each command is logged without audio or words (person, time, kinds, success, time taken, audio seconds, Sarvam and Claude cost), kept 30 days. On the server, `docker compose exec api node scripts/assistant-costs.js` prints the first 100 with their cost. To try one command as a real account without the app (drafts only, nothing saved): `docker compose exec api node scripts/try-tell-daizo.js <email or username> "<command>" ["<group name>"]`.
+Each command is logged without audio or words (person, time, kinds, success, time taken, audio seconds, speech-to-text and understanding cost in dollars), kept 30 days. On the server, `docker compose exec api node scripts/assistant-costs.js` prints the first 100 with their cost in rupees, and the average.
+
+To try it as a real account without the app (drafts only, nothing saved; each counts as one of that account's commands):
+
+- one typed command: `docker compose exec api node scripts/try-tell-daizo.js <email or username> "<command>" ["<group name>"]`
+- a recording: `docker compose cp ./command.m4a api:/tmp/command.m4a`, then `docker compose exec api node scripts/try-tell-daizo.js <email or username> --audio /tmp/command.m4a ["<group name>"]`
+- Rishi's four test commands with their cost: `docker compose exec api node scripts/try-tell-daizo.js <email or username> --rishi "<group name>"`
 
 ## Quick-start example
 

@@ -61,7 +61,7 @@ const commitSchema = {
 };
 
 // 30 seconds of compressed speech is far below 2 MB (spec 2.1). Held in memory
-// only, handed to Sarvam and dropped: never written to disk (spec rule 3).
+// only, handed to OpenAI and dropped: never written to disk (spec rule 3).
 const MAX_AUDIO_BYTES = 2 * 1024 * 1024;
 const AUDIO_TYPES = /^(audio\/|video\/mp4$|video\/webm$|application\/octet-stream$)/;
 const audioUpload = multer({

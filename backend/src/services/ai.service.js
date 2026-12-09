@@ -93,6 +93,7 @@ const usageOf = (usage) =>
   usage
     ? {
         inputTokens: usage.input_tokens ?? 0,
+        cachedTokens: usage.input_tokens_details?.cached_tokens ?? 0,
         outputTokens: usage.output_tokens ?? 0,
         reasoningTokens: usage.output_tokens_details?.reasoning_tokens ?? 0,
       }
@@ -218,4 +219,18 @@ const generateItinerary = async ({ facts, dayCount, userId }) => {
   }
 };
 
-module.exports = { isConfigured, isBreakerOpen, resetBreaker, generateItinerary, AiError };
+/**
+ * One call for the features a person waits on (Tell Daizo, the bill scan):
+ * no retry and no fallback model, since an answer after 20 seconds is no use
+ * to anyone, and the breaker is left to the planner. `body` is a whole
+ * Responses API request. Resolves to { data, usage, aiModel, billed: true };
+ * throws AiError.
+ */
+const respondOnce = async (body, { timeoutMs = 20 * 1000 } = {}) => {
+  const config = integrations.openai();
+  assertLocalInTests(config.baseUrl);
+  const json = await callOnce(body, timeoutMs, config);
+  return parseResponse(json, body.model);
+};
+
+module.exports = { isConfigured, isBreakerOpen, resetBreaker, generateItinerary, respondOnce, AiError };

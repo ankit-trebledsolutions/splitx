@@ -11,7 +11,7 @@ const { TIME_12H } = require('../utils/itineraryTime');
 const { INVITE_CODE_PATTERN } = require('../utils/inviteCode');
 const Group = require('../models/Group');
 const { listKey, listFields, timerAlert, subtasks, repeatField } = require('./taskFields');
-const { CATEGORY_KEY } = require('../utils/spendingRules');
+const { groupExpenseBody, moneyAmount } = require('./expenseFields');
 const groupController = require('../controllers/group.controller');
 const inviteController = require('../controllers/invite.controller');
 const expenseController = require('../controllers/expense.controller');
@@ -32,9 +32,8 @@ const objectId = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid id');
 // Amounts are stored as plain numbers rounded to the cent (expense.service.js
 // round2), and a group's balances are sums of them. Ten million per expense is
 // far beyond any shared bill and keeps every total exact to the cent. It also
-// stops 1e999 (JSON for Infinity) and numbers too long to show.
-const MAX_EXPENSE_AMOUNT = 10_000_000;
-const moneyAmount = z.number().max(MAX_EXPENSE_AMOUNT, 'Amount cannot be more than 10,000,000');
+// stops 1e999 (JSON for Infinity) and numbers too long to show (moneyAmount,
+// in expenseFields.js).
 
 const webLink = z.string().max(500).regex(/^https?:\/\//i, 'Links must start with http:// or https://');
 
@@ -143,19 +142,10 @@ const recordPaymentSchema = {
   }),
 };
 
+// The same body changes it: PATCH /expenses/:expenseId (expense.routes).
 const createExpenseSchema = {
   params: z.object({ groupId: objectId }),
-  body: z.object({
-    description: z.string().min(1, 'Description is required').max(200),
-    amount: moneyAmount.positive('Amount must be greater than 0'),
-    paidBy: objectId,
-    splitType: z.enum(['equal', 'exact']).default('equal'),
-    participants: z.array(objectId).optional(),
-    splits: z.array(z.object({ user: objectId, amount: moneyAmount.nonnegative() })).optional(),
-    // Any category key, so a new one needs no server release (spec 3.2).
-    category: z.string().trim().toLowerCase().regex(CATEGORY_KEY, 'Pick a category').optional(),
-    date: z.coerce.date().optional(),
-  }),
+  body: groupExpenseBody,
 };
 
 const sendMessageSchema = {

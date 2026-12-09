@@ -2,6 +2,7 @@ const asyncHandler = require('../utils/asyncHandler');
 const ApiError = require('../utils/ApiError');
 const expenseService = require('../services/expense.service');
 const personalExpenseService = require('../services/personalExpense.service');
+const receiptScanService = require('../services/receiptScan.service');
 const storage = require('../storage');
 
 const createExpense = asyncHandler(async (req, res) => {
@@ -36,6 +37,13 @@ const uploadReceipt = asyncHandler(async (req, res) => {
   res.status(201).json({ success: true, data: { url: stored.url } });
 });
 
+// POST /expenses/receipt/scan: { amount, title, date, category }, each null when unread.
+const scanReceipt = asyncHandler(async (req, res) => {
+  if (!req.file) throw ApiError.badRequest('Pick a photo of the bill');
+  const data = await receiptScanService.scan(req.user._id, req.file);
+  res.json({ success: true, data });
+});
+
 const listRepeating = asyncHandler(async (req, res) => {
   const expenses = await personalExpenseService.listRepeating(req.user._id);
   res.json({ success: true, data: { expenses } });
@@ -57,10 +65,12 @@ const getExpense = asyncHandler(async (req, res) => {
   res.json({ success: true, data: { expense } });
 });
 
-// Only personal expenses are changed here; group expenses keep their own flow.
+// A personal expense takes the Just me fields; a group one the body that
+// made it (only its creator or payer may change it).
 const updateExpense = asyncHandler(async (req, res) => {
-  if (!(await personalExpenseService.anyWithId(req.params.expenseId))) throw ApiError.notFound('Expense not found');
-  const expense = await personalExpenseService.updateExpense(req.params.expenseId, req.user._id, req.body, req.query.tz);
+  const expense = (await personalExpenseService.anyWithId(req.params.expenseId))
+    ? await personalExpenseService.updateExpense(req.params.expenseId, req.user._id, req.body, req.query.tz)
+    : await expenseService.updateExpense(req.params.expenseId, req.user._id, req.body);
   res.json({ success: true, data: { expense } });
 });
 
@@ -94,6 +104,7 @@ module.exports = {
   listMine,
   listRepeating,
   uploadReceipt,
+  scanReceipt,
   getExpense,
   updateExpense,
   settleExpense,

@@ -1,18 +1,26 @@
 const env = require('../config/env');
 const integrations = require('../integrations/store');
+const { audioCostUsd } = require('../utils/openaiPrices');
 
 /**
- * Speech to text for Tell Daizo, with Sarvam AI (POST /speech-to-text). The
- * recording is only ever in memory: it is sent to Sarvam and dropped, never
- * written to disk or storage (spec rule 3).
+ * Speech to text for Tell Daizo, with OpenAI (POST /audio/transcriptions),
+ * on the same key as the trip planner. The recording is only ever in memory:
+ * it is sent to OpenAI and dropped, never written to disk or storage (spec
+ * rule 3).
+ *
+ * Model: gpt-transcribe by default (admin panel, OpenAI card). Rishi's spec
+ * named gpt-4o-mini-transcribe, which OpenAI shuts down on 26 Feb 2027 and
+ * names gpt-transcribe as its replacement; gpt-transcribe also says which
+ * language it heard.
  */
 
-const SARVAM_URL = 'https://api.sarvam.ai/speech-to-text';
 const TIMEOUT_MS = 15 * 1000;
-// Sarvam's quick endpoint takes up to 30 seconds (spec rule 6 is the same).
+// Spec rule 6: a command is at most 30 seconds.
 const MAX_SECONDS = 30;
-// Rs 0.49 a minute (Sarvam's pay-as-you-go price, Dec 2026), for the cost log.
-const INR_PER_SECOND = 0.49 / 60;
+const DEFAULT_MODEL = 'gpt-transcribe';
+// The names hint: enough for a big group, short enough to stay a hint.
+const MAX_NAMES = 60;
+const MAX_PROMPT = 600;
 
 const refuseInTests = () => {
   throw new Error('No outside calls in tests: mock speech.service outside.post');
@@ -23,10 +31,10 @@ const outside = {
   post:
     env.nodeEnv === 'test'
       ? refuseInTests
-      : async (form, apiKey) => {
-          const res = await fetch(SARVAM_URL, {
+      : async (form, { apiKey, baseUrl }) => {
+          const res = await fetch(`${baseUrl}/audio/transcriptions`, {
             method: 'POST',
-            headers: { 'api-subscription-key': apiKey },
+            headers: { Authorization: `Bearer ${apiKey}` },
             body: form,
             signal: AbortSignal.timeout(TIMEOUT_MS),
           });
@@ -35,7 +43,10 @@ const outside = {
         },
 };
 
-const config = () => integrations.sarvam();
+const config = () => {
+  const openai = integrations.openai();
+  return { apiKey: openai.apiKey, baseUrl: openai.baseUrl, model: openai.transcribeModel || DEFAULT_MODEL };
+};
 const isConfigured = () => Boolean(config().apiKey);
 
 class SpeechError extends Error {
@@ -69,53 +80,67 @@ const mp4Seconds = (buffer) => {
   }
 };
 
+// "Aman Gupta, Priya Shah, Rishi": the names people may say, so they are
+// spelled the way the group has them. Nothing else, so it does not push the
+// transcript towards one language.
+const promptOf = (names = []) => {
+  const unique = [...new Set(names.map((name) => String(name ?? '').trim()).filter(Boolean))].slice(0, MAX_NAMES);
+  return unique.join(', ').slice(0, MAX_PROMPT);
+};
+
 /**
- * Turns a recording into text. Resolves to { transcript, language, seconds,
- * costInr }. Throws SpeechError: TOO_LONG for over 30 seconds, UNAVAILABLE
- * when Sarvam cannot be used, EMPTY when nothing was understood.
+ * Turns a recording into text. `names`: the group's members, or the person's
+ * own name for "Just me". Resolves to { transcript, language, seconds,
+ * costUsd, model }. Throws SpeechError: TOO_LONG for over 30 seconds,
+ * BAD_AUDIO for a file OpenAI cannot read, UNAVAILABLE when OpenAI cannot be
+ * used, EMPTY when nothing was understood.
  */
-const transcribe = async ({ buffer, mimetype, filename }) => {
-  const { apiKey, model } = config();
-  if (!apiKey) throw new SpeechError('UNAVAILABLE', 'Speech to text is not set up');
+const transcribe = async ({ buffer, mimetype, filename, names }) => {
+  const settings = config();
+  if (!settings.apiKey) throw new SpeechError('UNAVAILABLE', 'Speech to text is not set up');
 
   const known = mp4Seconds(buffer);
   if (known !== null && known > MAX_SECONDS + 0.5) throw new SpeechError('TOO_LONG', 'Recordings can be 30 seconds at most');
 
   const form = new FormData();
   form.append('file', new Blob([buffer], { type: mimetype || 'audio/mp4' }), filename || 'command.m4a');
-  form.append('model', model || 'saaras:v4');
-  form.append('mode', 'transcribe');
-  form.append('language_code', 'unknown');
-  // Segment times tell us how long a webm recording was, for the cost log.
-  form.append('timestamp_granularity', 'segment');
+  form.append('model', settings.model);
+  form.append('response_format', 'json');
+  const prompt = promptOf(names);
+  if (prompt) form.append('prompt', prompt);
+  // No language: OpenAI works it out, so English, Hindi and Hinglish all work.
 
   let answer;
   try {
-    answer = await outside.post(form, apiKey);
+    answer = await outside.post(form, settings);
   } catch (err) {
-    console.error('[speech] Sarvam could not be reached:', err.message);
+    console.error('[speech] OpenAI could not be reached:', err.message);
     throw new SpeechError('UNAVAILABLE', 'Speech to text is not reachable right now');
   }
 
   const { status, body } = answer;
   if (status !== 200) {
     const message = String(body?.error?.message ?? '');
-    console.error(`[speech] Sarvam answered ${status} (${body?.error?.code ?? 'no code'}):`, message.slice(0, 200));
-    if (/duration|too long|30 ?s/i.test(message)) throw new SpeechError('TOO_LONG', 'Recordings can be 30 seconds at most');
-    if (status === 400 || status === 422) throw new SpeechError('BAD_AUDIO', 'That recording could not be read');
+    console.error(`[speech] OpenAI answered ${status} (${body?.error?.code ?? 'no code'}):`, message.slice(0, 200));
+    if (/duration|too long|longer than/i.test(message)) throw new SpeechError('TOO_LONG', 'Recordings can be 30 seconds at most');
+    if (status === 400 || status === 415 || status === 422) {
+      throw new SpeechError('BAD_AUDIO', 'That recording could not be read');
+    }
     throw new SpeechError('UNAVAILABLE', 'Speech to text is not available right now');
   }
 
-  const transcript = String(body?.transcript ?? '').trim();
-  const lastEnd = Array.isArray(body?.segments) && body.segments.length ? Number(body.segments.at(-1).end) : null;
-  const seconds = known ?? (Number.isFinite(lastEnd) ? lastEnd : null);
+  const transcript = String(body?.text ?? '').trim();
+  const reported = Number(body?.usage?.seconds ?? body?.duration);
+  const seconds = known ?? (Number.isFinite(reported) && reported > 0 ? reported : null);
   if (!transcript) throw new SpeechError('EMPTY', "I didn't catch that");
+  const language = Array.isArray(body?.languages) && body.languages[0]?.code ? String(body.languages[0].code) : null;
   return {
     transcript,
-    language: body?.language_code ?? null,
+    language,
     seconds,
-    costInr: seconds === null ? null : Math.round(seconds * INR_PER_SECOND * 10000) / 10000,
+    costUsd: audioCostUsd(settings.model, seconds),
+    model: settings.model,
   };
 };
 
-module.exports = { outside, isConfigured, transcribe, mp4Seconds, SpeechError, MAX_SECONDS, INR_PER_SECOND };
+module.exports = { outside, isConfigured, transcribe, mp4Seconds, promptOf, SpeechError, MAX_SECONDS };

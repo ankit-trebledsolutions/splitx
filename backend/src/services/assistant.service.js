@@ -96,7 +96,7 @@ const reminderTime = (when, zone, now = new Date()) => {
   return at;
 };
 
-// ---- Context for Claude ---------------------------------------------------------
+// ---- Context for OpenAI ---------------------------------------------------------
 
 const membersOf = (group) => (group.members ?? []).map((m) => ({ id: idOf(m), name: m.name ?? '' }));
 const listsOf = (group) => (group.lists?.length ? [...group.lists] : ['todo']);
@@ -138,7 +138,7 @@ const contextFor = ({ user, scope, zone, openTasks }) => ({
   openTasks: openTasks.map((task) => ({ id: idOf(task), title: task.title })),
 });
 
-// ---- Checking what Claude said ----------------------------------------------------
+// ---- Checking what OpenAI said ----------------------------------------------------
 
 /**
  * One draft as the app sees it, built only from what the database allows:
@@ -280,7 +280,7 @@ const todaySpoken = async (user, zone, language) => {
  * Resolves to the log row this command is counted on.
  */
 const admit = async ({ user, zone, input, via, groupId }) => {
-  const free = Number(integrations.anthropic().freePerDay ?? 50);
+  const free = Number(integrations.openai().assistantFreePerDay ?? 50);
   const { start } = dayBounds(zone);
   const used = await AssistantLog.countDocuments({ user: user._id, createdAt: { $gte: start } });
   const log = new AssistantLog({ user: user._id, group: groupId ?? null, input, via });
@@ -337,11 +337,13 @@ const ask = async ({ user, text, audio, groupId, tz, source }) => {
           buffer: audio.buffer,
           mimetype: audio.mimetype,
           filename: audio.originalname,
+          // The names people may say, spelled as the group has them (spec).
+          names: scope.group ? membersOf(scope.group).map((m) => m.name) : [user.name],
         });
         transcript = heard.transcript;
         heardLanguage = heard.language;
         log.audioSeconds = heard.seconds;
-        log.sarvamInr = heard.costInr;
+        log.speechUsd = heard.costUsd;
       } catch (err) {
         if (!(err instanceof speech.SpeechError)) throw err;
         if (err.kind === 'EMPTY') {
@@ -369,7 +371,7 @@ const ask = async ({ user, text, audio, groupId, tz, source }) => {
       throw unavailable();
     }
     Object.assign(log, {
-      claudeUsd: thought.costUsd,
+      brainUsd: thought.costUsd,
       inputTokens: thought.inputTokens,
       outputTokens: thought.outputTokens,
       model: thought.model,
@@ -405,8 +407,8 @@ const ask = async ({ user, text, audio, groupId, tz, source }) => {
     await log.save().catch((err) => console.error('[assistant] log not saved:', err.message));
     console.log(
       `[assistant] ${log.input} ${log.ok ? 'ok' : `failed (${log.error ?? 'error'})`} ${log.ms} ms` +
-        ` kinds=${log.kinds.join(',') || '-'} audio=${log.audioSeconds ?? '-'}s sarvam=₹${log.sarvamInr ?? 0}` +
-        ` claude=$${log.claudeUsd ?? 0} tokens=${log.inputTokens ?? 0}/${log.outputTokens ?? 0}`
+        ` kinds=${log.kinds.join(',') || '-'} audio=${log.audioSeconds ?? '-'}s speech=${log.speechUsd ?? 0}` +
+        ` understanding=${log.brainUsd ?? 0} tokens=${log.inputTokens ?? 0}/${log.outputTokens ?? 0}`
     );
   }
 };

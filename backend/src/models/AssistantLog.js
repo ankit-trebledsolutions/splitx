@@ -21,8 +21,9 @@ const assistantLogSchema = new mongoose.Schema(
     charged: { type: Boolean, default: false },
     ms: { type: Number, default: null },
     audioSeconds: { type: Number, default: null },
-    sarvamInr: { type: Number, default: null },
-    claudeUsd: { type: Number, default: null },
+    // OpenAI, in US dollars (utils/openaiPrices): speech to text, understanding.
+    speechUsd: { type: Number, default: null },
+    brainUsd: { type: Number, default: null },
     inputTokens: { type: Number, default: null },
     outputTokens: { type: Number, default: null },
     model: { type: String, default: null },

@@ -4,10 +4,10 @@ require('../testkit/safeEnv');
  * Tell Daizo: POST /assistant/text, /voice and /commit (spec "Tell Daizo
  * voice spec - Dec 2026").
  *
- * Sarvam and Claude are replaced by fakes: the fake Claude answers each
- * command with a scripted make_drafts call, so these tests check everything
- * the server does around it (checking ids, times, limits, saving), not how
- * well Claude understands Hinglish. Nothing leaves this machine. The database
+ * OpenAI is replaced by fakes: the fake answers each command with a scripted
+ * make_drafts answer, so these tests check everything the server does around
+ * it (checking ids, times, limits, saving), not how well the model
+ * understands Hinglish. Nothing leaves this machine. The database
  * tests use a local MongoDB in their own database and are skipped without one.
  */
 const test = require('node:test');
@@ -21,7 +21,6 @@ const brain = require('../src/services/assistantBrain.service');
 const speech = require('../src/services/speech.service');
 const assistant = require('../src/services/assistant.service');
 const testers = require('../src/integrations/testers');
-const sdk = require('@anthropic-ai/sdk');
 const app = require('../src/app');
 const User = require('../src/models/User');
 const Group = require('../src/models/Group');
@@ -33,8 +32,6 @@ const Message = require('../src/models/Message');
 const Notification = require('../src/models/Notification');
 const AssistantLog = require('../src/models/AssistantLog');
 const WalletSettings = require('../src/models/WalletSettings');
-
-const Anthropic = sdk.default ?? sdk;
 
 // --- Fakes ---------------------------------------------------------------------
 
@@ -55,37 +52,43 @@ const blank = {
   taskId: '',
 };
 
-// What the fake Claude says for each command. A function gets the context.
+// What the fake OpenAI says for each command. A function gets the context.
 let script = {};
-const claudeCalls = [];
-brain.outside.create = async (_apiKey, body) => {
-  const message = body.messages[0].content;
+const brainCalls = [];
+brain.outside.respond = async (body) => {
+  const message = body.input[0].content;
   const context = JSON.parse(/Context:\n([\s\S]*)\n\nCommand:/.exec(message)[1]);
   const command = /Command:\n([\s\S]*)$/.exec(message)[1];
-  claudeCalls.push({ body, context, command });
+  brainCalls.push({ body, context, command });
   const scripted = script[command];
-  const input = typeof scripted === 'function' ? scripted(context) : scripted;
-  if (!input) return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Hmm' }], usage: { input_tokens: 10, output_tokens: 2 } };
+  const data = typeof scripted === 'function' ? scripted(context) : scripted;
   return {
-    stop_reason: 'tool_use',
-    content: [{ type: 'tool_use', id: 'tu_1', name: 'make_drafts', input }],
-    usage: { input_tokens: 1200, output_tokens: 150 },
+    data: data ?? null,
+    usage: { inputTokens: 1200, cachedTokens: 0, outputTokens: 150 },
+    aiModel: body.model,
+    billed: true,
   };
 };
 
-let heard = { transcript: '', language_code: 'hi-IN', segments: [] };
-speech.outside.post = async () => ({ status: 200, body: heard });
+// What the fake speech to text hears, and the forms it was sent.
+let heard = { text: '', languages: [] };
+const speechForms = [];
+speech.outside.post = async (form) => {
+  speechForms.push(form);
+  return { status: 200, body: heard };
+};
 
+const originalKey = env.openai.apiKey;
 const withKeys = () => {
-  env.anthropic.apiKey = 'sk-ant-test-0123456789abcdef';
-  env.sarvam.apiKey = 'sarvam-test-0123456789';
-  env.anthropic.freePerDay = 50;
+  env.openai.apiKey = 'sk-test-0123456789abcdef';
+  env.openai.assistantFreePerDay = 50;
 };
 const withoutKeys = () => {
-  env.anthropic.apiKey = '';
-  env.sarvam.apiKey = '';
+  env.openai.apiKey = '';
 };
-test.after(withoutKeys);
+test.after(() => {
+  env.openai.apiKey = originalKey;
+});
 
 // An m4a file is enough for the server's length check: an "mvhd" box.
 const fakeM4a = (seconds) => {
@@ -117,27 +120,41 @@ test('the length of an m4a recording is read from the file', () => {
   assert.equal(speech.mp4Seconds(Buffer.from('webm data')), null);
 });
 
-test('the Claude tool is strict and every field is required', () => {
-  assert.equal(brain.TOOL.strict, true);
-  const draft = brain.TOOL.input_schema.properties.drafts.items;
+test('the answer format is strict JSON and every field is required', () => {
+  assert.equal(brain.FORMAT.type, 'json_schema');
+  assert.equal(brain.FORMAT.strict, true);
+  const draft = brain.FORMAT.schema.properties.drafts.items;
   assert.deepEqual([...draft.required].sort(), Object.keys(draft.properties).sort());
   assert.equal(draft.additionalProperties, false);
+  assert.deepEqual([...brain.FORMAT.schema.required].sort(), ['drafts', 'language', 'question', 'spoken']);
 });
 
-test('the panel test for the Claude key: accepted, refused, unknown model', async () => {
-  const real = testers.outside.anthropicModel;
-  testers.outside.anthropicModel = async () => ({ id: 'claude-haiku-5-5' });
-  assert.equal((await testers.anthropic({ apiKey: 'sk-ant-x', model: 'claude-haiku-5-5' })).ok, true);
-  testers.outside.anthropicModel = async () => {
-    throw Object.create(Anthropic.AuthenticationError.prototype);
-  };
-  assert.match((await testers.anthropic({ apiKey: 'sk-ant-x' })).message, /did not accept/);
-  testers.outside.anthropicModel = async () => {
-    throw Object.create(Anthropic.NotFoundError.prototype);
-  };
-  assert.match((await testers.anthropic({ apiKey: 'sk-ant-x', model: 'claude-nope' })).message, /does not know/);
-  testers.outside.anthropicModel = real;
-  assert.equal((await testers.anthropic({})).ok, false);
+test('the OpenAI request: Structured Outputs, nothing stored, the default model', () => {
+  const body = brain.requestFor('Add milk to groceries', { me: { name: 'Rishi' } }, 'gpt-6.1-terra');
+  assert.equal(body.model, 'gpt-6.1-terra');
+  assert.equal(body.store, false);
+  assert.equal(body.text.format, brain.FORMAT);
+  assert.equal(body.instructions, brain.SYSTEM);
+  assert.match(body.input[0].content, /^Context:\n\{"me":\{"name":"Rishi"\}\}\n\nCommand:\nAdd milk to groceries$/);
+  assert.equal(env.openai.assistantModel, 'gpt-6.1-terra');
+  assert.equal(env.openai.transcribeModel, 'gpt-transcribe');
+});
+
+test('the speech hint is the names alone, each once', () => {
+  assert.equal(speech.promptOf(['Aman Gupta', 'Priya', 'Aman Gupta', '', null]), 'Aman Gupta, Priya');
+  assert.equal(speech.promptOf([]), '');
+});
+
+test('the panel test for the OpenAI key says when the Tell Daizo models are out of reach', async () => {
+  const real = testers.outside.fetch;
+  testers.outside.fetch = async (url) => ({ status: /gpt-nope/.test(url) ? 404 : 200 });
+  const fine = await testers.openai({ apiKey: 'sk-x', model: 'gpt-5.6-luna', assistantModel: 'gpt-6.1-terra', transcribeModel: 'gpt-transcribe', baseUrl: 'http://127.0.0.1:9/v1' });
+  assert.equal(fine.ok, true);
+  assert.equal(fine.note, undefined);
+  const missing = await testers.openai({ apiKey: 'sk-x', model: 'gpt-5.6-luna', assistantModel: 'gpt-nope', transcribeModel: 'gpt-transcribe', baseUrl: 'http://127.0.0.1:9/v1' });
+  assert.equal(missing.ok, true);
+  assert.match(missing.note, /"gpt-nope"/);
+  testers.outside.fetch = real;
 });
 
 // --- Through the API -------------------------------------------------------------
@@ -177,7 +194,8 @@ const withDb = (name, run) =>
     }
     withKeys();
     script = {};
-    claudeCalls.length = 0;
+    brainCalls.length = 0;
+    speechForms.length = 0;
     assistant._drafts.clear();
     await AssistantLog.deleteMany({});
     await run(t);
@@ -297,11 +315,11 @@ withDb('a reminder for Aman: a draft first, nothing saved until "Set it"', async
   assert.equal(log.ok, true);
   assert.equal(log.committed, 1);
   assert.equal(log.via, 'watch');
-  assert.ok(log.claudeUsd > 0);
+  assert.ok(log.brainUsd > 0);
   assert.equal('transcript' in log, false);
 });
 
-withDb('people and groups Claude names are checked: strangers are dropped, other groups refused', async () => {
+withDb('people and groups the model names are checked: strangers are dropped, other groups refused', async () => {
   const { rishi, aman, group } = await flat();
   const stranger = await person('Aman Outsider');
   const other = await Group.create({ name: 'Theirs', members: [stranger._id], createdBy: stranger._id, admin: stranger._id });
@@ -450,9 +468,9 @@ withDb('"Aaj kya karna hai?" reads today out and makes no draft', async () => {
   assert.match(res.data.spoken, /^Aaj 1 kaam: Pay credit card/);
 });
 
-withDb('voice: Sarvam hears it, the recording is checked for length, and the cost is logged', async () => {
+withDb('voice: OpenAI hears it with the group\'s names, the length is checked, the cost is logged', async () => {
   const { rishi, group } = await flat();
-  heard = { transcript: '25 minute ka timer, kitchen saaf karna', language_code: 'hi-IN', segments: [{ end: 3.2 }] };
+  heard = { text: '25 minute ka timer, kitchen saaf karna', languages: [{ code: 'hi' }], usage: { type: 'duration', seconds: 3.2 } };
   script['25 minute ka timer, kitchen saaf karna'] = {
     language: 'hi-en',
     question: '',
@@ -471,7 +489,14 @@ withDb('voice: Sarvam hears it, the recording is checked for length, and the cos
   const log = await AssistantLog.findOne({ user: rishi._id }).lean();
   assert.equal(log.input, 'voice');
   assert.equal(log.audioSeconds, 4);
-  assert.ok(log.sarvamInr > 0);
+  assert.ok(log.speechUsd > 0);
+  assert.ok(log.brainUsd > 0);
+  // Sent: the recording, the model, and the members' names as the hint; no language.
+  const sent = speechForms[0];
+  assert.equal(sent.get('model'), 'gpt-transcribe');
+  assert.equal(sent.get('prompt'), 'Rishi Mehta, Aman Gupta, Meera Rao');
+  assert.equal(sent.get('language'), null);
+  assert.ok(sent.get('file') instanceof Blob);
 
   const long = new FormData();
   long.append('audio', new Blob([fakeM4a(45)], { type: 'audio/m4a' }), 'long.m4a');
@@ -483,7 +508,7 @@ withDb('voice: Sarvam hears it, the recording is checked for length, and the cos
   big.append('audio', new Blob([Buffer.alloc(2 * 1024 * 1024 + 10)], { type: 'audio/m4a' }), 'big.m4a');
   assert.equal((await call('POST', '/assistant/voice', { as: rishi, form: big })).status, 413);
 
-  heard = { transcript: '', language_code: null };
+  heard = { text: '', languages: [] };
   const silence = new FormData();
   silence.append('audio', new Blob([fakeM4a(2)], { type: 'audio/m4a' }), 'quiet.m4a');
   const quiet = await call('POST', '/assistant/voice', { as: rishi, form: silence });
@@ -493,7 +518,7 @@ withDb('voice: Sarvam hears it, the recording is checked for length, and the cos
 
 withDb('the free commands of a day, then 402 NEED_CREDITS; credits pay when there is a price', async () => {
   const rishi = await person('Rishi Counter');
-  env.anthropic.freePerDay = 2;
+  env.openai.assistantFreePerDay = 2;
   script.hello = { language: 'en', question: '', spoken: 'Try: remind Aman to pay rent on Sunday.', drafts: [] };
   for (let i = 0; i < 2; i += 1) {
     assert.equal((await call('POST', '/assistant/text', { as: rishi, body: { text: 'hello' } })).status, 200);
@@ -501,7 +526,7 @@ withDb('the free commands of a day, then 402 NEED_CREDITS; credits pay when ther
   const third = await call('POST', '/assistant/text', { as: rishi, body: { text: 'hello' } });
   assert.equal(third.status, 402);
   assert.equal(third.body.code, 'NEED_CREDITS');
-  assert.equal(claudeCalls.length, 2);
+  assert.equal(brainCalls.length, 2);
 
   // With a price set, a credit pays for the extra command.
   await WalletSettings.updateOne({ key: 'wallet' }, { $set: { 'prices.tellDaizo': 1 } }, { upsert: true });

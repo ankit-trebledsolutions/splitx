@@ -10,31 +10,35 @@ Rishi's folder: `Downloads\Daizo for Rajeev - 7 Dec 2026 (v2, merged)`
 
 ---
 
-## Open right now (8 Dec) — the short list
+## Open right now (9 Dec) — the short list
 
-Live on the server already: Tell Daizo, buying credits (RevenueCat), MSG91 phone login, delete account, Sign in with Apple. Each one stays switched off until its keys are in the admin panel.
+Live on the server already: Tell Daizo (old Sarvam/Claude version), buying credits (RevenueCat), MSG91 phone login, delete account, Sign in with Apple. Each one stays switched off until its keys are in the admin panel.
+Built 9 Dec, not committed yet: Tell Daizo on OpenAI, bill scan, editing group expenses (Step 15).
 
 **You, now**
-- [ ] Send Rishi the short message (KYC, template ID, Sarvam/Claude, credit packs, Apple keys) + `MESSAGE-TO-RISHI-2.md` + `MESSAGE-TO-RISHI-3.md`
-- [ ] Tell Daizo: Claude key + Sarvam key in the admin panel, press Test, run `try-tell-daizo.js`, send me the screenshot
+- [ ] OK to commit and push Step 15, then put it on the server: `git pull` + `docker compose up -d --build` (also brings Rekognition and Rishi's phone names live)
+- [ ] After that update: run `docker compose exec api node scripts/try-tell-daizo.js <your username> --rishi "<a group with an Aman>"` and send me what it prints (Rishi's 4 commands + cost)
+- [ ] Send Rishi `MESSAGE-TO-RISHI-4.md` (and 2 + 3 if not sent yet)
 - [ ] MSG91: copy the AuthKey into the admin panel card "MSG91 (phone sign-in SMS)", add test number +919999999999=123456
 - [ ] Apple: try our .p8 in "Sign in with Apple (account deletion)"; fill "Apple push (iPhone calls)"
-- [ ] Face scan with Amazon Rekognition: AWS account + access key (Step 14)
+- [ ] Face scan: AWS account is made (9 Dec). Next: a user that may only use Rekognition, its access key in the admin panel card "Amazon Rekognition (face scan)", the AWS AI opt-out (Step 14)
 - [ ] GitHub: make the repo private
 - [ ] Server setting ANDROID_CERT_SHA256 (invite links open the Android app); before the APK
 
 **Waiting on Rishi**
 - [ ] MSG91: finish KYC, send the DLT-approved OTP template ID, add funds before launch
-- [ ] Tell Daizo: who makes and pays for the Sarvam and Claude accounts
 - [ ] Credits: pack product IDs + credits each, RevenueCat access, `Purchases.logIn(user._id)` in the app, price of a voice command after 50 free
+- [ ] Daizo Plus: subscription product IDs, what Plus unlocks, the free limits (he will send)
 - [ ] Apple: is "Sign in with Apple" ticked on key 5QJMAWT5T2; is his push key the same; send `authorizationCode` on Apple sign-in
-- [ ] Build the phone screens (send-code + code) and point Tell Daizo at the server
+- [ ] Build the phone screens (send + verify), bill scan and expense edit screens; point Tell Daizo at the server
+- [ ] Privacy policy lines: OpenAI keeps API data up to 30 days for abuse checks (Tell Daizo, bill scan); face data with AWS
 - [ ] Answers to `MESSAGE-TO-RISHI-1.md`
 
 **Me, as soon as I can**
-- [ ] Check Tell Daizo live (after the Claude key), send Rishi real answers + cost per command
+- [ ] Send Rishi real Tell Daizo answers + cost per command and per bill scan (from your try-script run)
 - [ ] Check phone login live with your number (after the MSG91 template ID)
 - [x] Build Amazon Rekognition face scan (built 8 Dec; switches on when the AWS key is in)
+- [x] Rishi's 9 Dec asks (Step 15)
 - [ ] Android app build (Step 12), then hand everything back (Step 13)
 
 ---
@@ -149,9 +153,10 @@ Waits for: Rishi sending the .p8 key, Key ID and Team ID.
 - [ ] You: admin panel, Third-Party APIs, "Apple push (iPhone calls)": fill it in, Environment = production, press Test
 
 ### Step 9. Tell Daizo (voice commands) on the server
+**9 Dec: moved to OpenAI only (Rishi's ask, Step 15). The Sarvam and Claude cards and keys are gone; it uses the OpenAI key that is already in the admin panel.**
 Waits for: Sarvam AI key, Anthropic (Claude) key, Step 1 answers (questions 1 to 3).
 - [x] Me: admin panel cards "Sarvam AI (Tell Daizo speech)" and "Claude (Tell Daizo understanding)", with a Test button (7 Dec)
-- [ ] You: put the Sarvam and Claude keys in those cards (admin panel, Third-Party APIs), not in chat; press Test
+- [x] ~~You: put the Sarvam and Claude keys in those cards~~ not needed any more (OpenAI, 9 Dec)
 - [x] Me: `POST /assistant/text` (7 Dec)
 - [x] Me: `POST /assistant/voice` (Sarvam Saaras v4 turns speech into text; audio kept in memory only)
 - [x] Me: `POST /assistant/commit` (saves the draft only when the user taps "Set it")
@@ -220,10 +225,27 @@ Today's face scan (our own OpenCV service) is not accurate enough. It keeps work
 - [x] Me: old photos are scanned again with Rekognition once it is switched on (costs about $1 per 1,000 photos)
 - [x] Me: 732 server tests pass (8 new ones with a stand-in AWS; real AWS never called); admin panel builds
 - [x] Commit (your OK, 8 Dec)
-- [ ] Push (your OK)
-- [ ] You / Rishi: AWS account (company card), Mumbai region, an access key for a user that may only use Rekognition (I give the exact permissions); key goes in the admin panel only
+- [x] Push (your OK, 8 Dec)
+- [~] You / Rishi: AWS account (made, 9 Dec), Mumbai region, an access key for a user that may only use Rekognition (I give the exact permissions); key goes in the admin panel only
 - [ ] You / Rishi: AWS "AI services opt-out" so AWS does not keep our photos to improve its service; privacy policy line about face data
 - [ ] Put it on the server, test with real group photos
+
+### Step 15. Rishi's 9 Dec asks (built 9 Dec)
+- [x] Me: Tell Daizo on OpenAI only: speech with `gpt-transcribe` (members' names as the hint, language detected), understanding with `gpt-6.1-terra` and Structured Outputs; same endpoints, fields, errors and limits. Rishi's `gpt-5-mini` is switched off by OpenAI on 11 Dec, `gpt-4o-mini-transcribe` on 26 Feb 2027, so we use their named replacements (changeable on the OpenAI card)
+- [x] Me: Sarvam and Claude cards, settings and the Claude package removed; the free commands per day are now on the OpenAI card
+- [x] Me: audio never written to disk or storage (in memory, sent to OpenAI, dropped); `store: false` on every OpenAI call
+- [x] Me: cost per command logged in dollars; `assistant-costs.js` prints it in rupees, with the average; `try-tell-daizo.js` can send a recording (`--audio`) or run Rishi's 4 commands (`--rishi`)
+- [x] Me: bill scan `POST /expenses/receipt/scan`: amount, title, date, category (null when unread, foreign bill = no amount), photo not stored, 30 a day per person (OpenAI card), cost logged
+- [x] Me: `PATCH /expenses/:id` for group expenses with the create body; creator or payer only; balances, chat card and "you owe" follow; money locked once someone paid (409 EXPENSE_HAS_PAYMENTS, flagged to Rishi)
+- [x] Me: `createdBy` is already in `GET /groups/:id/expenses` (nothing to build)
+- [x] Me: 743 of 744 server tests pass (11 new; OpenAI is a stand-in, never called for real). The one failure is the My Day test, which fails after 10 PM India time because it puts a task "2 hours from now" (tomorrow); nothing to do with this work
+- [x] Me: API.md and `MESSAGE-TO-RISHI-4.md` written
+- [ ] Commit and push (your OK)
+- [ ] You: put it on the server: `git pull` + `docker compose up -d --build`
+- [ ] You: OpenAI card in the admin panel: press Test (it now also checks the Tell Daizo and speech model names)
+- [ ] You: run the `--rishi` try script and one bill scan from the app (or Postman); send me the output
+- [ ] Me: send Rishi the 4 real answers, the average cost per command and the cost per scan
+- [ ] Rishi: confirm the "money locked after a payment" rule
 
 ---
 
@@ -251,8 +273,8 @@ Today's face scan (our own OpenCV service) is not accurate enough. It keeps work
 
 | # | What | For which step | Received? |
 |---|------|----------------|-----------|
-| 1 | Sarvam AI key | Step 9 (voice) | No |
-| 2 | Anthropic (Claude) key | Step 9 (voice) | No |
+| 1 | ~~Sarvam AI key~~ | Step 9 (voice) | Not needed: OpenAI only (9 Dec) |
+| 2 | ~~Anthropic (Claude) key~~ | Step 9 (voice) | Not needed: OpenAI only (9 Dec) |
 | 3 | Apple .p8 key, Key ID, Team ID | Steps 5d and 8 | We have one (5QJMAWT5T2, team QRLU236DNK); asked Rishi if it is the same |
 | 4 | Firebase paid plan (Blaze) upgrade with the company card | Step 5a | No, Rishi does it |
 | 5 | RevenueCat access + credit packs and prices in both stores | Step 10 | No |

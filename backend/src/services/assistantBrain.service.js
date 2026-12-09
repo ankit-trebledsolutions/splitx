@@ -1,42 +1,39 @@
-const sdk = require('@anthropic-ai/sdk');
 const env = require('../config/env');
 const integrations = require('../integrations/store');
-
-const Anthropic = sdk.default ?? sdk;
+const ai = require('./ai.service');
+const { textCostUsd } = require('../utils/openaiPrices');
 
 /**
- * The part of Tell Daizo that understands a command: one Claude call with a
- * strict tool, so the answer is always the same JSON shape (spec 4). What it
- * returns is only a suggestion: assistant.service checks every id, time and
- * amount against the database before anything is shown, and nothing is saved
- * until the person taps "Set it".
+ * The part of Tell Daizo that understands a command: one OpenAI call
+ * (Responses API) with Structured Outputs, so the answer is always the same
+ * JSON shape (spec 4). Same key as the trip planner. What it returns is only a
+ * suggestion: assistant.service checks every id, time and amount against the
+ * database before anything is shown, and nothing is saved until the person
+ * taps "Set it".
+ *
+ * Model: gpt-6.1-terra by default (admin panel, OpenAI card, "Tell Daizo and
+ * bill scan model"). Rishi's spec named gpt-5-mini, which OpenAI shuts down
+ * on 11 Dec 2026 and names gpt-6.1-terra as its replacement.
  */
 
 const TIMEOUT_MS = 20 * 1000;
-// Claude Haiku 5.5, Dec 2026: $0.10 / $0.50 per million tokens in / out.
-const USD_PER_INPUT_TOKEN = 0.1 / 1e6;
-const USD_PER_OUTPUT_TOKEN = 0.5 / 1e6;
+const DEFAULT_MODEL = 'gpt-6.1-terra';
 
 const KINDS = ['reminder', 'task', 'list_items', 'expense', 'timer', 'today', 'unknown'];
 
 const refuseInTests = () => {
-  throw new Error('No outside calls in tests: mock assistantBrain.service outside.create');
-};
-
-let cached = { apiKey: null, client: null };
-const clientFor = (apiKey) => {
-  if (cached.apiKey !== apiKey) {
-    cached = { apiKey, client: new Anthropic({ apiKey, timeout: TIMEOUT_MS, maxRetries: 1 }) };
-  }
-  return cached.client;
+  throw new Error('No outside calls in tests: mock assistantBrain.service outside.respond');
 };
 
 // Every call that leaves the server goes through here, so tests replace it.
 const outside = {
-  create: env.nodeEnv === 'test' ? refuseInTests : (apiKey, body) => clientFor(apiKey).messages.create(body),
+  respond: env.nodeEnv === 'test' ? refuseInTests : (body) => ai.respondOnce(body, { timeoutMs: TIMEOUT_MS }),
 };
 
-const config = () => integrations.anthropic();
+const config = () => {
+  const openai = integrations.openai();
+  return { apiKey: openai.apiKey, model: openai.assistantModel || DEFAULT_MODEL };
+};
 const isConfigured = () => Boolean(config().apiKey);
 
 class BrainError extends Error {
@@ -46,7 +43,7 @@ class BrainError extends Error {
   }
 }
 
-const SYSTEM = `You are Daizo's voice assistant, "Tell Daizo". People in India speak or type one short command in English, Hindi or Hinglish (often Hindi written in Roman letters). Turn it into drafts by calling the make_drafts tool exactly once. Never answer in plain text.
+const SYSTEM = `You are Daizo's voice assistant, "Tell Daizo". People in India speak or type one short command in English, Hindi or Hinglish (often Hindi written in Roman letters). Turn it into drafts: answer only with the JSON the format asks for.
 
 What each kind means:
 - reminder: remind someone at a time ("yaad dilao", "remind me", "uthana" = wake me up). Rings as an alarm.
@@ -121,36 +118,20 @@ const draftSchema = {
   additionalProperties: false,
 };
 
-const TOOL = {
-  name: 'make_drafts',
-  description: 'Return what the command asks for, as drafts the person will confirm. Call this exactly once.',
-  strict: true,
-  input_schema: {
-    type: 'object',
-    properties: {
-      language: { type: 'string' },
-      drafts: { type: 'array', items: draftSchema },
-      question: { type: 'string' },
-      spoken: { type: 'string' },
-    },
-    required: ['language', 'drafts', 'question', 'spoken'],
-    additionalProperties: false,
+const ANSWER_SCHEMA = {
+  type: 'object',
+  properties: {
+    language: { type: 'string' },
+    drafts: { type: 'array', items: draftSchema },
+    question: { type: 'string' },
+    spoken: { type: 'string' },
   },
+  required: ['language', 'drafts', 'question', 'spoken'],
+  additionalProperties: false,
 };
 
-const costOf = (usage) => {
-  if (!usage) return { inputTokens: 0, outputTokens: 0, costUsd: 0 };
-  const input =
-    (usage.input_tokens ?? 0) +
-    (usage.cache_creation_input_tokens ?? 0) * 1.25 +
-    (usage.cache_read_input_tokens ?? 0) * 0.1;
-  const output = usage.output_tokens ?? 0;
-  return {
-    inputTokens: (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0),
-    outputTokens: output,
-    costUsd: Math.round((input * USD_PER_INPUT_TOKEN + output * USD_PER_OUTPUT_TOKEN) * 1e6) / 1e6,
-  };
-};
+// OpenAI Structured Outputs: the answer must match ANSWER_SCHEMA.
+const FORMAT = { type: 'json_schema', name: 'make_drafts', strict: true, schema: ANSWER_SCHEMA };
 
 const UNKNOWN = (spoken) => ({
   language: 'en',
@@ -159,55 +140,51 @@ const UNKNOWN = (spoken) => ({
   spoken: spoken || 'Try: remind Aman to pay rent on Sunday.',
 });
 
+const requestFor = (text, context, model) => ({
+  model,
+  instructions: SYSTEM,
+  input: [{ role: 'user', content: `Context:\n${JSON.stringify(context)}\n\nCommand:\n${text}` }],
+  // Low effort keeps the answer inside the 3 second target (spec rule 5).
+  reasoning: { effort: 'low' },
+  text: { verbosity: 'low', format: FORMAT },
+  max_output_tokens: 4000,
+  // Nothing about the command is kept on OpenAI's side after the answer.
+  store: false,
+});
+
 /**
- * Asks Claude what `text` means, given `context` (see assistant.service
+ * Asks OpenAI what `text` means, given `context` (see assistant.service
  * contextFor). Resolves to { answer, inputTokens, outputTokens, costUsd,
- * model }, where answer has the make_drafts shape. Throws BrainError.
+ * model }, where answer has the ANSWER_SCHEMA shape. Throws BrainError.
  */
 const understand = async (text, context) => {
   const { apiKey, model } = config();
   if (!apiKey) throw new BrainError('UNAVAILABLE', 'Tell Daizo is not set up yet');
-  const usedModel = model || 'claude-haiku-5-5';
 
-  let response;
+  let result;
   try {
-    response = await outside.create(apiKey, {
-      model: usedModel,
-      max_tokens: 4096,
-      // Low effort keeps the answer inside the 3 second target (spec rule 5).
-      output_config: { effort: 'low' },
-      system: [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }],
-      tools: [TOOL],
-      tool_choice: { type: 'auto' },
-      messages: [
-        {
-          role: 'user',
-          content: `Context:\n${JSON.stringify(context)}\n\nCommand:\n${text}`,
-        },
-      ],
-    });
+    result = await outside.respond(requestFor(text, context, model));
   } catch (err) {
-    const status = err?.status ?? null;
-    if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
-      console.error(`[assistant] Claude refused the key (${status}):`, err.message);
-    } else if (err instanceof Anthropic.RateLimitError) {
-      console.error('[assistant] Claude rate limit:', err.message);
-    } else if (err instanceof Anthropic.APIConnectionError) {
-      console.error('[assistant] Claude could not be reached:', err.message);
-    } else {
-      console.error(`[assistant] Claude call failed (${status ?? 'no status'}):`, err?.message);
+    if (!(err instanceof ai.AiError)) throw err;
+    const cost = { inputTokens: err.usage?.inputTokens ?? 0, outputTokens: err.usage?.outputTokens ?? 0, model };
+    // Refused or cut short: a command it could not make sense of, not an outage.
+    if (err.kind === 'REFUSED' || err.kind === 'TRUNCATED' || err.kind === 'BAD_OUTPUT' || err.kind === 'EMPTY') {
+      return { answer: UNKNOWN(), ...cost, costUsd: textCostUsd(model, err.usage) };
     }
+    console.error(`[assistant] OpenAI call failed (${err.kind})`);
     throw new BrainError('UNAVAILABLE', 'Tell Daizo is not available right now');
   }
 
-  const cost = { ...costOf(response.usage), model: usedModel };
-  if (response.stop_reason === 'refusal') return { answer: UNKNOWN(), ...cost };
-  const call = (response.content ?? []).find((block) => block.type === 'tool_use' && block.name === TOOL.name);
-  if (!call || typeof call.input !== 'object' || !Array.isArray(call.input?.drafts)) {
-    const said = (response.content ?? []).find((block) => block.type === 'text')?.text;
-    return { answer: UNKNOWN(said?.slice(0, 200)), ...cost };
-  }
-  return { answer: call.input, ...cost };
+  const usedModel = result.aiModel || model;
+  const cost = {
+    inputTokens: result.usage?.inputTokens ?? 0,
+    outputTokens: result.usage?.outputTokens ?? 0,
+    costUsd: textCostUsd(model, result.usage),
+    model: usedModel,
+  };
+  const answer = result.data;
+  if (!answer || typeof answer !== 'object' || !Array.isArray(answer.drafts)) return { answer: UNKNOWN(), ...cost };
+  return { answer, ...cost };
 };
 
-module.exports = { outside, isConfigured, understand, BrainError, KINDS, TOOL, SYSTEM, costOf };
+module.exports = { outside, isConfigured, understand, requestFor, BrainError, KINDS, FORMAT, SYSTEM };

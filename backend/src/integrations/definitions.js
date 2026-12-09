@@ -73,7 +73,8 @@ const INTEGRATIONS = [
   {
     key: 'openai',
     name: 'OpenAI',
-    purpose: 'Writes the AI trip plans. Without a key the rest of the app keeps working and the planner says it is unavailable.',
+    purpose:
+      'Writes the AI trip plans, understands Tell Daizo voice and typed commands, and reads bill photos (bill scan). Without a key the rest of the app keeps working and these three say they are unavailable.',
     steps: [
       {
         title: 'Create an OpenAI platform account',
@@ -92,7 +93,7 @@ const INTEGRATIONS = [
       },
       {
         title: 'Paste the key here and set the limits',
-        body: 'The limits decide how many paid plans can be made in 24 hours. They are your protection against a surprise bill.',
+        body: 'The limits decide how many paid plans, Tell Daizo commands and bill scans can be made in a day. They are your protection against a surprise bill.',
       },
     ],
     fields: [
@@ -148,6 +149,43 @@ const INTEGRATIONS = [
         min: 0,
         max: 100000,
         fromEnv: () => env.openai.globalDailyCap,
+      },
+      {
+        key: 'assistantModel',
+        label: 'Tell Daizo and bill scan model',
+        type: 'text',
+        placeholder: 'gpt-6.1-terra',
+        pattern: /^[A-Za-z0-9][A-Za-z0-9._:-]{1,79}$/,
+        patternHint: 'Use the model name exactly as OpenAI writes it',
+        help: 'Understands Tell Daizo commands and reads bill photos.',
+        fromEnv: () => env.openai.assistantModel,
+      },
+      {
+        key: 'transcribeModel',
+        label: 'Speech to text model',
+        type: 'text',
+        placeholder: 'gpt-transcribe',
+        pattern: /^[A-Za-z0-9][A-Za-z0-9._:-]{1,79}$/,
+        patternHint: 'Use the model name exactly as OpenAI writes it',
+        help: 'Turns Tell Daizo recordings into text.',
+        fromEnv: () => env.openai.transcribeModel,
+      },
+      {
+        key: 'assistantFreePerDay',
+        label: 'Free Tell Daizo commands per person, per day',
+        type: 'number',
+        min: 0,
+        max: 10000,
+        help: 'After these, a command costs credits (Wallet price "Tell Daizo"), or is refused when that price is 0.',
+        fromEnv: () => env.openai.assistantFreePerDay,
+      },
+      {
+        key: 'receiptScansPerDay',
+        label: 'Bill scans per person, per day',
+        type: 'number',
+        min: 0,
+        max: 1000,
+        fromEnv: () => env.openai.receiptScansPerDay,
       },
     ],
   },
@@ -589,100 +627,6 @@ const INTEGRATIONS = [
         help: 'No SMS is sent to these numbers; they always take their code. For App Store review and testing. Use numbers nobody owns.',
         optional: true,
         fromEnv: () => env.msg91.testNumbers,
-      },
-    ],
-  },
-  {
-    key: 'sarvam',
-    name: 'Sarvam AI (Tell Daizo speech)',
-    purpose:
-      'Turns what people say to Tell Daizo into text, in English, Hindi and Hinglish. Without it, spoken commands say they are not set up; typed ones still work if Claude is set up.',
-    steps: [
-      {
-        title: 'Create a Sarvam AI account',
-        body: 'Sign up on the Sarvam AI dashboard and add credit. Speech to text costs about Rs 0.49 for each minute of recording.',
-        link: { label: 'Open Sarvam AI', url: 'https://dashboard.sarvam.ai/' },
-      },
-      {
-        title: 'Create an API key',
-        body: 'Open API Keys in the dashboard and create a key. Copy it straight away.',
-        link: { label: 'Open API Keys', url: 'https://dashboard.sarvam.ai/key-management' },
-      },
-      {
-        title: 'Paste the key here',
-        body: 'Save: the server sends Sarvam a one-second silent recording to check the key.',
-      },
-    ],
-    fields: [
-      {
-        key: 'apiKey',
-        label: 'API key',
-        type: 'secret',
-        placeholder: 'sk_...',
-        pattern: /^[A-Za-z0-9_-]{16,200}$/,
-        patternHint: 'Paste the key exactly as Sarvam shows it',
-        fromEnv: () => env.sarvam.apiKey,
-      },
-      {
-        key: 'model',
-        label: 'Model',
-        type: 'text',
-        placeholder: 'saaras:v4',
-        pattern: /^[a-z][a-z0-9._:-]{1,39}$/,
-        patternHint: 'Use the model name exactly as Sarvam writes it, for example saaras:v4',
-        help: 'The speech-to-text model.',
-        fromEnv: () => env.sarvam.model,
-      },
-    ],
-  },
-  {
-    key: 'anthropic',
-    name: 'Claude (Tell Daizo understanding)',
-    purpose:
-      'Understands Tell Daizo commands and turns them into reminders, tasks, list items and expenses for people to confirm. Without it, Tell Daizo says it is not set up and everything else keeps working.',
-    steps: [
-      {
-        title: 'Create a Claude Console account',
-        body: 'This is the developer platform, separate from a Claude subscription. Add credit under Billing and set a monthly limit while you are there.',
-        link: { label: 'Open Claude Console', url: 'https://platform.claude.com/' },
-      },
-      {
-        title: 'Create an API key',
-        body: 'Open API keys and create a key named after this server. Copy it straight away: it is shown once. It starts with sk-ant-.',
-        link: { label: 'Open API keys', url: 'https://platform.claude.com/settings/keys' },
-      },
-      {
-        title: 'Paste the key here and set the daily limit',
-        body: 'After the free commands of a day, people need credits (Wallet price "Tell Daizo").',
-      },
-    ],
-    fields: [
-      {
-        key: 'apiKey',
-        label: 'API key',
-        type: 'secret',
-        placeholder: 'sk-ant-...',
-        pattern: /^sk-ant-[A-Za-z0-9_-]{16,}$/,
-        patternHint: 'A Claude API key starts with sk-ant-',
-        fromEnv: () => env.anthropic.apiKey,
-      },
-      {
-        key: 'model',
-        label: 'Model',
-        type: 'text',
-        placeholder: 'claude-haiku-5-5',
-        pattern: /^claude-[a-z0-9.-]{2,60}$/,
-        patternHint: 'Use the model name exactly as Anthropic writes it, for example claude-haiku-5-5',
-        help: 'The model that understands the commands.',
-        fromEnv: () => env.anthropic.model,
-      },
-      {
-        key: 'freePerDay',
-        label: 'Free commands per person, per day',
-        type: 'number',
-        min: 0,
-        max: 10000,
-        fromEnv: () => env.anthropic.freePerDay,
       },
     ],
   },

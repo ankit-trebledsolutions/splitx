@@ -5,12 +5,10 @@ const r2Storage = require('../storage/r2.storage');
 const apnsClient = require('../services/apns.client');
 const firebaseAuth = require('../services/firebaseAuth.service');
 const appleRevoke = require('../services/appleRevoke.service');
-const anthropicSdk = require('@anthropic-ai/sdk');
 const { packsOf: revenuecatPacks } = require('../services/revenuecat.service');
 const { testNumbersOf: msg91TestNumbers } = require('../services/msg91.service');
 const rekognitionClient = require('../services/rekognition.client');
 
-const Anthropic = anthropicSdk.default ?? anthropicSdk;
 
 /**
  * Asks each provider whether it accepts a set of keys, before they are saved.
@@ -58,11 +56,6 @@ const outside = {
             client.destroy();
           }
         },
-  // Looks the model up: free, and proves the key and the model name together.
-  anthropicModel:
-    env.nodeEnv === 'test'
-      ? refuseInTests('anthropicModel')
-      : (apiKey, model) => new Anthropic({ apiKey, timeout: TIMEOUT_MS, maxRetries: 0 }).models.retrieve(model),
 };
 
 const ok = (message, note) => ({ ok: true, message, ...(note ? { note } : {}) });
@@ -124,7 +117,7 @@ const resend = async ({ apiKey, from }) => {
   return ok(`Resend accepted the key, and ${domain} is verified.`);
 };
 
-const openai = async ({ apiKey, model, fallbackModel, baseUrl = env.openai.baseUrl }) => {
+const openai = async ({ apiKey, model, fallbackModel, assistantModel, transcribeModel, baseUrl = env.openai.baseUrl }) => {
   if (!apiKey) return failed('Enter the API key.');
 
   const lookUp = async (name) => {
@@ -132,6 +125,19 @@ const openai = async ({ apiKey, model, fallbackModel, baseUrl = env.openai.baseU
       headers: { Authorization: `Bearer ${apiKey}` },
     });
     return res.status;
+  };
+
+  // Tell Daizo and the bill scan have no fallback: a name the key cannot use
+  // is said on save, not found out by the first person who tries them.
+  const missingOthers = async () => {
+    const names = [...new Set([assistantModel, transcribeModel].filter(Boolean))];
+    const missing = [];
+    for (const name of names) {
+      if ((await lookUp(name).catch(() => 0)) === 404) missing.push(`"${name}"`);
+    }
+    return missing.length
+      ? `It has no access to ${missing.join(' or ')}, so Tell Daizo or the bill scan will not work until the name is changed.`
+      : '';
   };
 
   let status;
@@ -159,14 +165,18 @@ const openai = async ({ apiKey, model, fallbackModel, baseUrl = env.openai.baseU
         `OpenAI accepted the key, but it has no access to the model "${model}" or to the fallback "${fallbackModel}". Check the names on OpenAI's models page.`
       );
     }
+    const others = await missingOthers();
     return ok(
       'OpenAI accepted the key.',
-      `It has no access to the model "${model}", so plans will be written by the fallback "${fallbackModel}".`
+      [`It has no access to the model "${model}", so plans will be written by the fallback "${fallbackModel}".`, others]
+        .filter(Boolean)
+        .join(' ')
     );
   }
   if (status !== 200) return failed(`OpenAI answered with an error (${status}). Try again in a moment.`);
 
-  return ok(`OpenAI accepted the key, and it can use the model "${model}".`);
+  const others = await missingOthers();
+  return ok(`OpenAI accepted the key, and it can use the model "${model}".`, others || undefined);
 };
 
 const R2_REFUSED = new Set(['InvalidAccessKeyId', 'SignatureDoesNotMatch', 'AccessDenied', 'Unauthorized']);
@@ -330,73 +340,6 @@ const appleSignIn = async (values) => {
   }
 };
 
-// One second of silence as a WAV file: what Sarvam is sent to check a key.
-const silentWav = () => {
-  const rate = 16000;
-  const data = rate * 2;
-  const wav = Buffer.alloc(44 + data);
-  wav.write('RIFF', 0);
-  wav.writeUInt32LE(36 + data, 4);
-  wav.write('WAVE', 8);
-  wav.write('fmt ', 12);
-  wav.writeUInt32LE(16, 16);
-  wav.writeUInt16LE(1, 20);
-  wav.writeUInt16LE(1, 22);
-  wav.writeUInt32LE(rate, 24);
-  wav.writeUInt32LE(rate * 2, 28);
-  wav.writeUInt16LE(2, 32);
-  wav.writeUInt16LE(16, 34);
-  wav.write('data', 36);
-  wav.writeUInt32LE(data, 40);
-  return wav;
-};
-
-// Sarvam has no "who am I": a one-second silent recording (about Rs 0.01).
-const sarvam = async ({ apiKey, model }) => {
-  if (!apiKey) return failed('Enter the API key.');
-  const form = new FormData();
-  form.append('file', new Blob([silentWav()], { type: 'audio/wav' }), 'silence.wav');
-  form.append('model', model || 'saaras:v4');
-  form.append('language_code', 'unknown');
-  let res;
-  try {
-    res = await outside.fetch('https://api.sarvam.ai/speech-to-text', {
-      method: 'POST',
-      headers: { 'api-subscription-key': apiKey },
-      body: form,
-    });
-  } catch {
-    return unreachable('Sarvam AI');
-  }
-  if (res.ok) return ok(`Sarvam AI accepted the key and the model ${model || 'saaras:v4'}.`);
-  const body = await res.json().catch(() => null);
-  const code = body?.error?.code ?? '';
-  if (res.status === 401 || res.status === 403 || /api_key|authentication/.test(code)) {
-    return failed('Sarvam AI did not accept this key. Copy it again from the Sarvam dashboard.');
-  }
-  if (/insufficient_quota/.test(code)) return failed('Sarvam AI accepted the key, but the account has no credit left.');
-  if (res.status === 400 && /model/i.test(body?.error?.message ?? '')) {
-    return failed(`Sarvam AI does not know the model "${model}". Try saaras:v4.`);
-  }
-  return failed(`Sarvam AI answered ${res.status}${code ? ` (${code})` : ''}. Try again in a minute.`);
-};
-
-const anthropic = async ({ apiKey, model }) => {
-  if (!apiKey) return failed('Enter the API key.');
-  const name = model || 'claude-haiku-5-5';
-  try {
-    await outside.anthropicModel(apiKey, name);
-    return ok(`Claude accepted the key and the model ${name}.`);
-  } catch (err) {
-    if (err instanceof Anthropic.AuthenticationError) {
-      return failed('Claude did not accept this key. Copy it again from Claude Console > API keys.');
-    }
-    if (err instanceof Anthropic.PermissionDeniedError) return failed('This key is not allowed to use Claude.');
-    if (err instanceof Anthropic.NotFoundError) return failed(`Claude does not know the model "${name}". Try claude-haiku-5-5.`);
-    return unreachable('Claude');
-  }
-};
-
 // RevenueCat only ever calls us, so there is nothing to ask it: the packs are
 // read back to show what each product will add.
 const revenuecat = async ({ webhookAuth, packs }) => {
@@ -448,4 +391,4 @@ const rekognition = async ({ accessKeyId, secretAccessKey, region }) => {
   return ok(`Connected to Amazon Rekognition in ${where}. Face Scan uses it from now on.`);
 };
 
-module.exports = { outside, resend, openai, r2, stream, geoapify, apns, google, firebase, msg91, appleSignIn, sarvam, anthropic, revenuecat, rekognition };
+module.exports = { outside, resend, openai, r2, stream, geoapify, apns, google, firebase, msg91, appleSignIn, revenuecat, rekognition };

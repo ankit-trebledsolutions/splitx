@@ -53,7 +53,7 @@ test('a reasoning item comes first: the plan is still read, with usage and the m
   assert.equal(result.data.days.length, 2);
   assert.equal(result.billed, true);
   assert.equal(result.aiModel, env.openai.model);
-  assert.deepEqual(result.usage, { inputTokens: 900, outputTokens: 3200, reasoningTokens: 600 });
+  assert.deepEqual(result.usage, { inputTokens: 900, cachedTokens: 0, outputTokens: 3200, reasoningTokens: 600 });
 });
 
 test('isConfigured follows the key', () => {
@@ -72,7 +72,7 @@ for (const [scenario, kind] of [
     const err = await failure(scenario);
     assert.equal(err.kind, kind);
     assert.equal(err.billed, true);
-    assert.deepEqual(err.usage, { inputTokens: 900, outputTokens: 3200, reasoningTokens: 600 });
+    assert.deepEqual(err.usage, { inputTokens: 900, cachedTokens: 0, outputTokens: 3200, reasoningTokens: 600 });
     assert.equal(err.aiModel, env.openai.model);
     assert.equal(fake.requests.length, 1);
     assert.equal(ai.isBreakerOpen(), false);

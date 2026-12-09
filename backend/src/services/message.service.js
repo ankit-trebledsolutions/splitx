@@ -391,6 +391,18 @@ const removeCards = async (filter) => {
 const deleteForEntity = (field, entityId) => removeCards({ [field]: entityId });
 
 /**
+ * The thing a card shows was changed (an expense edited): its cards take the
+ * new `text`, when given, and open chats swap them for the new copy.
+ */
+const refreshForEntity = async (field, entityId, { text } = {}) => {
+  const filter = { [field]: entityId };
+  if (text !== undefined) await Message.updateMany(filter, { $set: { text } });
+  const cards = await Message.find(filter).populate(POPULATE);
+  cards.forEach(publishUpdate);
+  return cards.length;
+};
+
+/**
  * Gallery photos or videos were deleted: they come off the cards that showed
  * them, and a card left with nothing on it goes.
  */
@@ -418,6 +430,7 @@ module.exports = {
   addToGalleryCard,
   removeCards,
   deleteForEntity,
+  refreshForEntity,
   dropFromGalleryCards,
   POPULATE,
 };

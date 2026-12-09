@@ -4,6 +4,9 @@ const validate = require('../middleware/validate');
 const { protect } = require('../middleware/auth');
 const { photoUpload } = require('../middleware/upload');
 const controller = require('../controllers/expense.controller');
+const personalExpenseService = require('../services/personalExpense.service');
+const asyncHandler = require('../utils/asyncHandler');
+const { groupExpenseBody } = require('./expenseFields');
 const { CATEGORY_KEY, PAID_WITH, MONTH_KEY } = require('../utils/spendingRules');
 
 const router = Router();
@@ -57,6 +60,24 @@ const updatePersonalSchema = {
   }),
 };
 
+// A group expense is changed with the body that made it (expenseFields.js).
+const updateGroupSchema = {
+  params: z.object({ expenseId: objectId }),
+  body: groupExpenseBody,
+};
+
+// One route, two kinds: the id decides which body is expected, since each
+// kind's rules drop the other's fields.
+const checkPersonal = validate(updatePersonalSchema);
+const checkGroup = validate(updateGroupSchema);
+const validateUpdate = [
+  validate(expenseParams),
+  asyncHandler(async (req, res, next) => {
+    const personal = await personalExpenseService.anyWithId(req.params.expenseId);
+    (personal ? checkPersonal : checkGroup)(req, res, next);
+  }),
+];
+
 const listMineSchema = {
   query: z.object({
     month: z.string().regex(MONTH_KEY, 'Month is YYYY-MM').optional(),
@@ -70,12 +91,15 @@ router.post('/', validate(createPersonalSchema), controller.createPersonal);
 // A receipt photo for a personal expense: stored like a gallery photo, and the
 // link it gets back goes in the expense's `receipt`.
 router.post('/receipt', photoUpload.single('photo'), controller.uploadReceipt);
+// Bill scan: reads the amount, title, date and category off a bill photo. The
+// photo is not stored (services/receiptScan.service).
+router.post('/receipt/scan', photoUpload.single('photo'), controller.scanReceipt);
 // Before /:expenseId, or "mine" would be read as an id.
 router.get('/mine', validate(listMineSchema), controller.listMine);
 router.get('/repeating', controller.listRepeating);
 
 router.get('/:expenseId', validate(expenseParams), controller.getExpense);
-router.patch('/:expenseId', validate(updatePersonalSchema), controller.updateExpense);
+router.patch('/:expenseId', validateUpdate, controller.updateExpense);
 router.post('/:expenseId/settle', validate(settleSchema), controller.settleExpense);
 // "Paid" by mistake: the shares owe again (see expense.service reopenExpense).
 router.post('/:expenseId/reopen', validate(expenseParams), controller.reopenExpense);
