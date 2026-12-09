@@ -735,7 +735,7 @@ Field `photo`: a photo of a bill (any image type, at most 10 MB). OpenAI reads i
 - `title`: the shop name, at most 60 characters. `date`: `YYYY-MM-DD` (never in the future). `category`: one of `food`, `shopping`, `travel`, `utilities`, `fun`, `health`, `education`, `stay`, `general`.
 - Anything not found is `null`. A photo that is not a bill, or one OpenAI will not read, answers `200` with all four `null`: let the person type it in.
 - Errors: no photo, or a file that is not a picture: `400`. More than the scans of a day (default 30 per person in 24 hours, "Bill scans per person, per day" on the OpenAI card): `429 { "code": "SCAN_LIMIT", "limit": 30 }`. OpenAI not set up or not reachable: `503 { "code": "SCAN_UNAVAILABLE" }`.
-- Each scan is logged without the photo or what was read (person, time, read or not, time taken, cost), kept 30 days; `scripts/assistant-costs.js` prints the cost per scan.
+- Each scan is logged without the photo or what was read (person, time, read or not, time taken, cost), kept 30 days; `scripts/assistant-costs.js` prints the cost per scan. To try one as a real account without the app: `docker compose exec api node scripts/try-bill-scan.js <email or username> [photo file in the container or https link]` (no photo: the newest receipt photo saved on that account).
 
 ### `DELETE /expenses/:expenseId`
 

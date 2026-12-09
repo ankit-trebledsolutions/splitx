@@ -12,13 +12,13 @@ Rishi's folder: `Downloads\Daizo for Rajeev - 7 Dec 2026 (v2, merged)`
 
 ## Open right now (9 Dec) — the short list
 
-Live on the server already: Tell Daizo (old Sarvam/Claude version), buying credits (RevenueCat), MSG91 phone login, delete account, Sign in with Apple. Each one stays switched off until its keys are in the admin panel.
-Built 9 Dec, not committed yet: Tell Daizo on OpenAI, bill scan, editing group expenses (Step 15).
+Live on the server (updated 9 Dec, 2dbcb12): Tell Daizo on OpenAI (works, checked live), bill scan, editing group expenses, Rishi's phone-login names, Rekognition face scan code, buying credits (RevenueCat), MSG91 phone login, delete account, Sign in with Apple. Face scan, MSG91, RevenueCat and Apple stay switched off until their keys are in the admin panel.
 
 **You, now**
-- [ ] OK to commit and push Step 15, then put it on the server: `git pull` + `docker compose up -d --build` (also brings Rekognition and Rishi's phone names live)
-- [ ] After that update: run `docker compose exec api node scripts/try-tell-daizo.js <your username> --rishi "<a group with an Aman>"` and send me what it prints (Rishi's 4 commands + cost)
-- [ ] Send Rishi `MESSAGE-TO-RISHI-4.md` (and 2 + 3 if not sent yet)
+- [x] Commit, push and put Step 15 on the server (9 Dec)
+- [x] Run Rishi's 4 commands live (9 Dec): all right, about Rs 0.14 each
+- [ ] Send Rishi `MESSAGE-TO-RISHI-4.md` + the live results (and 2 + 3 if not sent yet)
+- [ ] One bill scan on the server for the cost per scan: `scripts/try-bill-scan.js` (see Step 15)
 - [ ] MSG91: copy the AuthKey into the admin panel card "MSG91 (phone sign-in SMS)", add test number +919999999999=123456
 - [ ] Apple: try our .p8 in "Sign in with Apple (account deletion)"; fill "Apple push (iPhone calls)"
 - [ ] Face scan: AWS account is made (9 Dec). Next: a user that may only use Rekognition, its access key in the admin panel card "Amazon Rekognition (face scan)", the AWS AI opt-out (Step 14)
@@ -35,7 +35,8 @@ Built 9 Dec, not committed yet: Tell Daizo on OpenAI, bill scan, editing group e
 - [ ] Answers to `MESSAGE-TO-RISHI-1.md`
 
 **Me, as soon as I can**
-- [ ] Send Rishi real Tell Daizo answers + cost per command and per bill scan (from your try-script run)
+- [x] Real Tell Daizo answers + cost per command (9 Dec, text for Rishi given in chat)
+- [ ] **Later (you said 9 Dec, "remind me later"): speed up Tell Daizo.** Live it takes 3 to 9 seconds, Rishi wants about 3. The model barely thinks (130 to 160 output tokens), so measure first: log OpenAI's own time, run the test 2 to 3 times. Then a "Tell Daizo thinking" none / low switch on the OpenAI card (switch back any time), and give the model the coming week as a list so dates stay right without thinking. Compare the same commands plus harder ones before choosing.
 - [ ] Check phone login live with your number (after the MSG91 template ID)
 - [x] Build Amazon Rekognition face scan (built 8 Dec; switches on when the AWS key is in)
 - [x] Rishi's 9 Dec asks (Step 15)
@@ -140,7 +141,7 @@ The app sends the number, our server has MSG91 text a code, the app sends the co
 - [x] You: put it on the server: `git pull` + `docker compose up -d --build` (live 7 Dec; answers 503 until the MSG91 keys are in)
 - [x] Me: Rishi's spec (8 Dec): also `POST /auth/phone/send` and `POST /auth/phone/verify`, `resendAfter` in the answer, empty name for a new number, his error wording; old names still work; 733 tests pass
 - [x] Commit and push (your OK, 8 Dec)
-- [ ] You: put it on the server again: `git pull` + `docker compose up -d --build`
+- [x] You: put it on the server again (9 Dec, with Step 15)
 - [ ] You: in MSG91, make an OTP template with ##OTP## (DLT-approved for India, Daizo's sender ID)
 - [ ] You: admin panel, "MSG91 (phone sign-in SMS)": Auth Key, template ID, a test number (e.g. +919999999999=123456)
 - [ ] Me: check it live with your number (you get the SMS and read me nothing: you type the code into the test)
@@ -228,7 +229,8 @@ Today's face scan (our own OpenCV service) is not accurate enough. It keeps work
 - [x] Push (your OK, 8 Dec)
 - [~] You / Rishi: AWS account (made, 9 Dec), Mumbai region, an access key for a user that may only use Rekognition (I give the exact permissions); key goes in the admin panel only
 - [ ] You / Rishi: AWS "AI services opt-out" so AWS does not keep our photos to improve its service; privacy policy line about face data
-- [ ] Put it on the server, test with real group photos
+- [x] Code on the server (9 Dec, with Step 15); switched off until the key is in
+- [ ] Test with real group photos (after the key)
 
 ### Step 15. Rishi's 9 Dec asks (built 9 Dec)
 - [x] Me: Tell Daizo on OpenAI only: speech with `gpt-transcribe` (members' names as the hint, language detected), understanding with `gpt-6.1-terra` and Structured Outputs; same endpoints, fields, errors and limits. Rishi's `gpt-5-mini` is switched off by OpenAI on 11 Dec, `gpt-4o-mini-transcribe` on 26 Feb 2027, so we use their named replacements (changeable on the OpenAI card)
@@ -240,10 +242,12 @@ Today's face scan (our own OpenCV service) is not accurate enough. It keeps work
 - [x] Me: `createdBy` is already in `GET /groups/:id/expenses` (nothing to build)
 - [x] Me: 743 of 744 server tests pass (11 new; OpenAI is a stand-in, never called for real). The one failure is the My Day test, which fails after 10 PM India time because it puts a task "2 hours from now" (tomorrow); nothing to do with this work
 - [x] Me: API.md and `MESSAGE-TO-RISHI-4.md` written
-- [ ] Commit and push (your OK)
-- [ ] You: put it on the server: `git pull` + `docker compose up -d --build`
+- [x] Commit and push (your OK, 9 Dec, 2dbcb12)
+- [x] You: put it on the server (9 Dec)
 - [ ] You: OpenAI card in the admin panel: press Test (it now also checks the Tell Daizo and speech model names)
-- [ ] You: run the `--rishi` try script and one bill scan from the app (or Postman); send me the output
+- [ ] You: one bill scan on the server for its cost: `docker compose cp ./bill.jpg api:/tmp/bill.jpg`, then `docker compose exec api node scripts/try-bill-scan.js <email> /tmp/bill.jpg`; or with no file, it reads the newest receipt photo saved on that account
+- [x] You: ran the `--rishi` try script live (9 Dec, group Goa Trip): all 4 understood correctly; cost Rs 0.10 to 0.19 each (about Rs 0.14 average, text only); time 3.3 to 8.9 s (spec wants about 3 s)
+- [ ] One bill scan and one voice recording live (cost per scan, speech cost)
 - [ ] Me: send Rishi the 4 real answers, the average cost per command and the cost per scan
 - [ ] Rishi: confirm the "money locked after a payment" rule
 
