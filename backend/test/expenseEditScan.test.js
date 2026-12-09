@@ -59,7 +59,7 @@ test('what is read is checked: rupees only, a real past date, a known category, 
   const now = new Date('2026-12-09T10:00:00Z');
   assert.deepEqual(
     scanner.shape({ amount: 1180.456, currency: 'INR', title: '  Cafe   Coffee Day ', date: '2026-12-08', category: 'food' }, now),
-    { amount: 1180.46, title: 'Cafe Coffee Day', date: '2026-12-08', category: 'food' }
+    { amount: 1180.46, title: 'Cafe Coffee Day', date: '2026-12-08', category: 'food', amountSource: 'total' }
   );
   // No currency shown: taken as rupees. Another currency: no amount.
   assert.equal(scanner.shape({ amount: 250, currency: null }, now).amount, 250);
@@ -74,7 +74,35 @@ test('what is read is checked: rupees only, a real past date, a known category, 
   assert.equal(scanner.dateOf('2026-12-10', now), '2026-12-10');
   assert.equal(scanner.shape({ category: 'rent' }, now).category, null);
   assert.equal(scanner.shape({ title: 'x'.repeat(100) }, now).title.length, 60);
-  assert.deepEqual(scanner.shape(null, now), { amount: null, title: null, date: null, category: null });
+  assert.deepEqual(scanner.shape(null, now), { amount: null, title: null, date: null, category: null, amountSource: null });
+});
+
+test('no grand total in the photo: the amount is added up from the bill', () => {
+  const now = new Date('2026-12-09T10:00:00Z');
+  const read = (fields) => scanner.shape({ amount: null, subtotal: null, items: [], charges: [], discounts: [], currency: 'INR', ...fields }, now);
+  // Subtotal + CGST + SGST + round-off.
+  let out = read({ subtotal: 1000, items: [400, 600], charges: [25, 25, -0.4] });
+  assert.equal(out.amount, 1049.6);
+  assert.equal(out.amountSource, 'added');
+  // No subtotal: the item lines, plus tax, minus a discount (sent as a positive number).
+  out = read({ items: [100, 250.5], charges: [17.53], discounts: [50] });
+  assert.equal(out.amount, 318.03);
+  assert.equal(typeof out.amount, 'number');
+  // A discount sent with a minus sign is still taken off once.
+  assert.equal(read({ subtotal: 500, discounts: [-100] }).amount, 400);
+  // A printed total always wins over the sum.
+  out = scanner.shape({ amount: 1180, subtotal: 1000, items: [1000], charges: [100], discounts: [], currency: 'INR' }, now);
+  assert.equal(out.amount, 1180);
+  assert.equal(out.amountSource, 'total');
+  // Only taxes, nothing to add them to: no amount.
+  assert.equal(read({ charges: [18] }).amount, null);
+  assert.equal(read({ charges: [18] }).amountSource, null);
+  // Another currency, added up or not: no amount.
+  assert.equal(read({ subtotal: 500, currency: 'USD' }).amount, null);
+  // A total that was read but refused (0) is not replaced by a sum.
+  assert.equal(scanner.shape({ amount: 0, subtotal: 500, items: [], charges: [], discounts: [], currency: 'INR' }, now).amount, null);
+  // Discounts larger than the bill: nothing sensible to fill in.
+  assert.equal(read({ subtotal: 100, discounts: [150] }).amount, null);
 });
 
 test('the OpenAI request: the photo inline, strict JSON, nothing stored, no user id sent', () => {
@@ -182,7 +210,8 @@ withDb('bill scan: the photo is read, nothing is stored, the cost is logged', as
   });
   const res = await call('POST', '/expenses/receipt/scan', { as: rishi, form: await scanForm() });
   assert.equal(res.status, 200, JSON.stringify(res.body));
-  assert.deepEqual(res.data, { amount: 1180, title: 'Cafe Coffee Day', date: '2026-12-08', category: 'food' });
+  assert.deepEqual(res.data, { amount: 1180, title: 'Cafe Coffee Day', date: '2026-12-08', category: 'food', amountSource: 'total' });
+  assert.equal(typeof res.data.amount, 'number');
   assert.equal(upload.mock.callCount(), 0);
   assert.equal(scanCalls.length, 1);
   assert.equal(scanCalls[0].model, 'gpt-6.1-terra');
@@ -200,19 +229,19 @@ withDb('bill scan: a foreign bill has no amount; an unreadable one is all null; 
   reply = () => ({ amount: 42.5, currency: 'EUR', title: 'Cafe de Flore', date: '2026-12-01', category: 'food' });
   const foreign = await call('POST', '/expenses/receipt/scan', { as: rishi, form: await scanForm() });
   assert.equal(foreign.status, 200);
-  assert.deepEqual(foreign.data, { amount: null, title: 'Cafe de Flore', date: '2026-12-01', category: 'food' });
+  assert.deepEqual(foreign.data, { amount: null, title: 'Cafe de Flore', date: '2026-12-01', category: 'food', amountSource: null });
 
   reply = () => ({ amount: null, currency: null, title: null, date: null, category: null });
   const blank = await call('POST', '/expenses/receipt/scan', { as: rishi, form: await scanForm() });
   assert.equal(blank.status, 200);
-  assert.deepEqual(blank.data, { amount: null, title: null, date: null, category: null });
+  assert.deepEqual(blank.data, { amount: null, title: null, date: null, category: null, amountSource: null });
 
   reply = () => {
     throw new AiError('REFUSED');
   };
   const refused = await call('POST', '/expenses/receipt/scan', { as: rishi, form: await scanForm() });
   assert.equal(refused.status, 200);
-  assert.deepEqual(refused.data, { amount: null, title: null, date: null, category: null });
+  assert.deepEqual(refused.data, { amount: null, title: null, date: null, category: null, amountSource: null });
 
   reply = () => {
     throw new AiError('SERVER', { retryable: true });
@@ -220,6 +249,33 @@ withDb('bill scan: a foreign bill has no amount; an unreadable one is all null; 
   const down = await call('POST', '/expenses/receipt/scan', { as: rishi, form: await scanForm() });
   assert.equal(down.status, 503);
   assert.equal(down.body.code, 'SCAN_UNAVAILABLE');
+  reply = () => ({ amount: 1180, currency: 'INR', title: 'Cafe Coffee Day', date: '2026-12-08', category: 'food' });
+});
+
+withDb('bill scan: total cut off, so the amount is added up and the scan is charged', async () => {
+  const { rishi } = await flat();
+  reply = () => ({
+    amount: null,
+    subtotal: null,
+    items: [220, 180, 90],
+    charges: [12.25, 12.25, 0.5],
+    discounts: [],
+    currency: 'INR',
+    title: 'Hotel Saravana Bhavan',
+    date: '2026-12-08',
+    category: 'food',
+  });
+  const res = await call('POST', '/expenses/receipt/scan', { as: rishi, form: await scanForm() });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.deepEqual(res.data, {
+    amount: 515,
+    title: 'Hotel Saravana Bhavan',
+    date: '2026-12-08',
+    category: 'food',
+    amountSource: 'added',
+  });
+  const log = await ReceiptScanLog.findOne({ user: rishi._id }).sort({ createdAt: -1 }).lean();
+  assert.equal(log.ok, true);
   reply = () => ({ amount: 1180, currency: 'INR', title: 'Cafe Coffee Day', date: '2026-12-08', category: 'food' });
 });
 

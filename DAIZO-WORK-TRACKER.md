@@ -261,10 +261,13 @@ No RevenueCat and no Daizo Plus for now: the app launches free, on the monthly f
 - [x] Me: `prices` in `GET /wallet` has `tellDaizo`, `billScan`, `faceScan`; admin panel Wallet page has Bill scan and Face Scan prices
 - [x] Me: raising the monthly credits mid-month gives everyone the difference straight away (existing accounts get 100 tonight, not on 1 Jan)
 - [x] Me: 749 of 749 server tests pass; admin panel builds; API.md updated
-- [ ] Commit + push (your OK), then put it on the server
+- [x] Commit + push (92a787a); the live server has it (10 Dec: its admin panel shows the Bill scan and Face Scan prices, which only that commit has)
 - [ ] You, after the update: admin panel, Wallet: check the numbers above are there (an older save keeps its old numbers); OpenAI card: "Free Tell Daizo commands per day" empty or 0
 - [ ] Send Rishabh the reply with the numbers (in chat 10 Dec)
-- [ ] Email code login (`/auth/email/send-code`, `/auth/email/code`): never built, first time we hear of it; needs a real email sender (verified domain) first
+- [x] Email code login (`/auth/email/send-code`, `/auth/email/code`): not built, not needed. You chose (10 Dec) the existing email sign-up instead: register, code by email, verify-email; email + password login; forgot password. MSG91 phone login is on hold (MSG91 problem), stays off while its card is empty
+- [x] Me (10 Dec, Rishabh's bill scan test): `amount` was already a plain number; now, when the grand total is not in the photo, the server adds it up (subtotal or item lines, plus taxes and charges, minus discounts) and says so with `amountSource`: "total" or "added". 751 of 751 tests pass
+- [ ] Commit + push that (your OK), then `git pull; docker compose up -d --build` on the server
+- [ ] **You, before the launch: a real email sender.** Resend, Domains, add `daizo.app`, put its DNS records where daizo.app is registered, Verify; then admin panel, Resend card: sender `Daizo <no-reply@daizo.app>`, Send test email. Until then real people get no codes, and the sign-up code shows in the app (anyone can sign up with someone else's email)
 
 ---
 
@@ -311,6 +314,7 @@ No RevenueCat and no Daizo Plus for now: the app launches free, on the monthly f
 
 ## Cancelled / changed by Rishi
 
+- Phone login with MSG91: on hold (a problem with MSG91, 10 Dec); sign-in by email (existing sign-up with code), Google and Apple. Server code stays, switched off.
 - RevenueCat and Daizo Plus: not for launch; next update, after Rishi's App Store payment setup (Rishabh, 9 Dec night).
 - MSG91, Twilio, DLT registration and the Android "app hash": not needed any more. Firebase does the SMS (Rishi, 7 Dec).
 - Phone-only accounts need no email (Rishi, 7 Dec).

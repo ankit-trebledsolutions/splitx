@@ -728,12 +728,13 @@ Change an expense.
 Field `photo`: a photo of a bill (any image type, at most 10 MB). OpenAI reads it; the photo is **not stored** (held in memory, sent, dropped; OpenAI is asked not to keep it). Answer `200`:
 
 ```json
-{ "success": true, "data": { "amount": 1180, "title": "Cafe Coffee Day", "date": "2026-12-08", "category": "food" } }
+{ "success": true, "data": { "amount": 1180, "title": "Cafe Coffee Day", "date": "2026-12-08", "category": "food", "amountSource": "total" } }
 ```
 
-- `amount`: the grand total in rupees, a number. `null` when no total can be read, or when the bill is in another currency.
+- `amount`: the grand total in rupees, always a plain JSON number (`1180`, `1049.6`), never a string. When the grand total is not in the photo (cut off, folded, blurred), the server adds it up from the bill instead: the subtotal, or else the item lines, plus taxes and charges (GST, service charge, round-off...), minus discounts. OpenAI only copies the printed numbers; the sum is done on the server. `null` when there is nothing to add up, or when the bill is in another currency.
+- `amountSource`: `"total"` (the printed grand total), `"added"` (added up as above: worth showing "Added up from the bill, please check"), or `null` when `amount` is `null`.
 - `title`: the shop name, at most 60 characters. `date`: `YYYY-MM-DD` (never in the future). `category`: one of `food`, `shopping`, `travel`, `utilities`, `fun`, `health`, `education`, `stay`, `general`.
-- Anything not found is `null`. A photo that is not a bill, or one OpenAI will not read, answers `200` with all four `null`: let the person type it in.
+- Anything not found is `null`. A photo that is not a bill, or one OpenAI will not read, answers `200` with every field `null`: let the person type it in.
 - Errors: no photo, or a file that is not a picture: `400`. More than the scans of a day (default 30 per person in 24 hours, "Bill scans per person, per day" on the OpenAI card): `429 { "code": "SCAN_LIMIT", "limit": 30 }`. OpenAI not set up or not reachable: `503 { "code": "SCAN_UNAVAILABLE" }`. Too few credits for the Wallet price `billScan` (3 at launch): `402 { "code": "NO_CREDITS", "needed", "balance", "feature": "bill_scan" }`, before the photo is sent. A scan that reads nothing, or fails, is given back.
 - Each scan is logged without the photo or what was read (person, time, read or not, time taken, cost), kept 30 days; `scripts/assistant-costs.js` prints the cost per scan. To try one as a real account without the app: `docker compose exec api node scripts/try-bill-scan.js <email or username> [photo file in the container or https link]` (no photo: the newest receipt photo saved on that account).
 

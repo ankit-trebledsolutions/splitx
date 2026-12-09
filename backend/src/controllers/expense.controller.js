@@ -37,7 +37,7 @@ const uploadReceipt = asyncHandler(async (req, res) => {
   res.status(201).json({ success: true, data: { url: stored.url } });
 });
 
-// POST /expenses/receipt/scan: { amount, title, date, category }, each null when unread.
+// POST /expenses/receipt/scan: { amount, title, date, category, amountSource }, each null when unread.
 const scanReceipt = asyncHandler(async (req, res) => {
   if (!req.file) throw ApiError.badRequest('Pick a photo of the bill');
   const data = await receiptScanService.scan(req.user._id, req.file);

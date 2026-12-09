@@ -20,6 +20,13 @@ const { textCostUsd } = require('../utils/openaiPrices');
  * Anything it cannot read is null, so a blurry photo or one that is not a bill
  * answers 200 with nulls and the app lets the person type it in. A bill in
  * another currency also gives amount null: an expense is in rupees.
+ *
+ * When the grand total is cut off or unreadable, the amount is added up here
+ * from what OpenAI copied off the bill: the subtotal (or else the item lines),
+ * plus taxes and charges, minus discounts. OpenAI only copies the numbers; the
+ * sum is done in code, where it can't be got wrong. amountSource tells the app
+ * which it was ("total" or "added"), so it can ask the person to check an
+ * added-up one.
  */
 
 const TIMEOUT_MS = 25 * 1000;
@@ -34,23 +41,34 @@ const MAX_TITLE = 60;
 const CATEGORIES = ['food', 'shopping', 'travel', 'utilities', 'fun', 'health', 'education', 'stay', 'general'];
 
 const nullable = (type) => ({ type: [type, 'null'] });
+const numbers = { type: 'array', items: { type: 'number' } };
 const SCHEMA = {
   type: 'object',
   properties: {
     amount: nullable('number'),
+    subtotal: nullable('number'),
+    items: numbers,
+    charges: numbers,
+    discounts: numbers,
     currency: nullable('string'),
     title: nullable('string'),
     date: nullable('string'),
     category: { type: ['string', 'null'], enum: [...CATEGORIES, null] },
   },
-  required: ['amount', 'currency', 'title', 'date', 'category'],
+  required: ['amount', 'subtotal', 'items', 'charges', 'discounts', 'currency', 'title', 'date', 'category'],
   additionalProperties: false,
 };
 const FORMAT = { type: 'json_schema', name: 'bill', strict: true, schema: SCHEMA };
 
 const INSTRUCTIONS = `You read one photo of a bill or receipt, usually from India, and fill in what it says. Use null for anything the photo does not show clearly. Never guess.
 
-- amount: the grand total that was paid, after taxes, service charge, discounts and round-off, as a plain number without currency signs or commas (1,180.00 is 1180). If there are several totals, the final amount payable. Null if no total can be read.
+All amounts are plain numbers without currency signs or commas (1,180.00 is 1180), copied exactly as printed. Do not add anything up yourself.
+
+- amount: the grand total that was paid, after taxes, service charge, discounts and round-off. If there are several totals, the final amount payable. Null if the grand total is not in the photo or cannot be read (cut off, folded, blurred).
+- subtotal: the subtotal printed before taxes and charges. Null if there is none or it cannot be read.
+- items: the amount of each item line, in order: the line amount (price times quantity), not the unit price. Empty if there are no item lines, or if the amount of any of them cannot be read (never only some of them).
+- charges: each amount printed below the items that is added on top of them to reach the total: GST, CGST, SGST, IGST, VAT, cess, service charge, delivery, packing, tip, and round-off with its sign (-0.40 when it is taken off). The amount, never the percentage. Leave out tax that is already inside the item prices and only shown for information ("inclusive of GST", a tax summary table). Empty if none.
+- discounts: each discount or saving taken off, as a positive number. Empty if none.
 - currency: the ISO code of the currency the total is in: INR for ₹, Rs, Rs. or INR; USD for $; and so on. Null if the bill shows no currency.
 - title: the shop, restaurant or service, short, as people would say it ("Starbucks", "Apollo Pharmacy", "Uber"), at most 40 characters. Not the address or the GST number. Null if no name is shown.
 - date: the date of the bill as YYYY-MM-DD. Indian bills write the day first: 08/12/2026 is 2026-12-08. Null if there is no date or it cannot be read.
@@ -143,22 +161,45 @@ const dateOf = (raw, now = new Date()) => {
 
 const categoryOf = (raw) => (CATEGORIES.includes(raw) ? raw : null);
 
-// What OpenAI read, checked: only values the app can put in an expense.
-const shape = (data, now) => ({
-  amount: amountOf(data?.amount, data?.currency),
-  title: titleOf(data?.title),
-  date: dateOf(data?.date, now),
-  category: categoryOf(data?.category),
-});
+const listOf = (raw) => (Array.isArray(raw) ? raw.map(Number).filter(Number.isFinite) : []);
+const sum = (list) => list.reduce((total, n) => total + n, 0);
 
-const NOTHING = { amount: null, title: null, date: null, category: null };
+// No grand total in the photo: subtotal (or the item lines) + taxes and
+// charges - discounts. Null when there is nothing to start from.
+const addedUp = (data) => {
+  const subtotal = Number(data?.subtotal);
+  const items = listOf(data?.items);
+  let base = null;
+  if (data?.subtotal != null && Number.isFinite(subtotal) && subtotal > 0) base = subtotal;
+  else if (items.length) base = sum(items);
+  if (base === null) return null;
+  return base + sum(listOf(data?.charges)) - sum(listOf(data?.discounts).map(Math.abs));
+};
+
+// What OpenAI read, checked: only values the app can put in an expense.
+const shape = (data, now) => {
+  const printed = amountOf(data?.amount ?? null, data?.currency);
+  // Added up only when no total was printed at all: a total that was read but
+  // refused (another currency, 0, absurdly large) is not replaced by a sum.
+  const added = printed === null && data?.amount == null ? amountOf(addedUp(data), data?.currency) : null;
+  const amount = printed ?? added;
+  return {
+    amount,
+    title: titleOf(data?.title),
+    date: dateOf(data?.date, now),
+    category: categoryOf(data?.category),
+    amountSource: amount === null ? null : printed !== null ? 'total' : 'added',
+  };
+};
+
+const NOTHING = { amount: null, title: null, date: null, category: null, amountSource: null };
 
 const countToday = (userId) =>
   ReceiptScanLog.countDocuments({ user: userId, createdAt: { $gte: new Date(Date.now() - 24 * 60 * 60 * 1000) } });
 
 /**
  * Reads one bill photo ({ buffer }) for `userId`. Resolves to { amount,
- * title, date, category }. Throws ApiError: 503 SCAN_UNAVAILABLE when OpenAI
+ * title, date, category, amountSource }. Throws ApiError: 503 SCAN_UNAVAILABLE when OpenAI
  * is not set up or cannot be reached, 429 SCAN_LIMIT after the scans of a
  * day, 400 for a file that is not a photo, 402 NO_CREDITS when the person
  * cannot pay the Wallet price "Bill scan" (nothing is sent to OpenAI then).
