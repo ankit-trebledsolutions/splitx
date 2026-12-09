@@ -266,8 +266,16 @@ No RevenueCat and no Daizo Plus for now: the app launches free, on the monthly f
 - [ ] Send Rishabh the reply with the numbers (in chat 10 Dec)
 - [x] Email code login (`/auth/email/send-code`, `/auth/email/code`): not built, not needed. You chose (10 Dec) the existing email sign-up instead: register, code by email, verify-email; email + password login; forgot password. MSG91 phone login is on hold (MSG91 problem), stays off while its card is empty
 - [x] Me (10 Dec, Rishabh's bill scan test): `amount` was already a plain number; now, when the grand total is not in the photo, the server adds it up (subtotal or item lines, plus taxes and charges, minus discounts) and says so with `amountSource`: "total" or "added". 751 of 751 tests pass
-- [ ] Commit + push that (your OK), then `git pull; docker compose up -d --build` on the server
+- [x] Committed + pushed (c8545f7); on the server after `git pull; docker compose up -d --build`
 - [ ] **You, before the launch: a real email sender.** Resend, Domains, add `daizo.app`, put its DNS records where daizo.app is registered, Verify; then admin panel, Resend card: sender `Daizo <no-reply@daizo.app>`, Send test email. Until then real people get no codes, and the sign-up code shows in the app (anyone can sign up with someone else's email)
+
+### Step 17. Rishi's build 25 for Android (10 Dec)
+Rishi sent the whole app as one zip (build 24, then build 25 = build 24 + the new My Tasks screen). Build it as it is: no screen, text or colour changes.
+- [ ] Me: APK + AAB from build 25, package com.splity.app (his handover: keep it until the switch below is done), versionCode 4 (build 24/25 and our last build were 3), signed with our release key. Built in C:\daizo-b25\daizo, outside the repo
+- [x] Me: group expenses save and return `receipt` (the bill photo link); `createdBy` was already returned. Uncommitted
+- [x] Me: assetlinks.json lists both com.splity.app and com.daizo.app (ANDROID_PACKAGE takes several), so the package switch needs no server change later. Uncommitted. **Check the VPS backend/.env:** if it has `ANDROID_PACKAGE=com.splity.app`, change it to `com.splity.app,com.daizo.app` or delete the line
+- [x] Me: Face Scan turns iPhone HEIC into JPEG first (new library heic-decode, your OK 10 Dec; runs in a worker thread), for both engines; HEIC gallery photos that failed before are scanned again once at start-up. Tried on a real iPhone photo here (4032 x 3024, 3 s). 756 of 756 tests pass. Uncommitted
+- [ ] You: package switch to com.daizo.app (Rishi's handover): Firebase Android app + google-services.json, Google sign-in client, Play Console app. Only if com.splity.app is NOT already public on Play with real users
 
 ---
 

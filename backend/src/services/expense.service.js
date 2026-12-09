@@ -77,6 +77,7 @@ const createExpense = async (userId, groupId, payload) => {
     category,
     date,
     createdBy: userId,
+    receipt: payload.receipt ?? null,
     via: payload.via ?? null,
   });
 
@@ -249,6 +250,7 @@ const withPeople = (expense, people) => {
     ...expense,
     category: expense.category ?? 'general',
     date: expense.date ?? new Date(),
+    receipt: expense.receipt ?? null,
     paidBy: person(expense.paidBy),
     splits: (expense.splits ?? []).map((s) => ({
       ...s,
@@ -368,6 +370,8 @@ const updateExpense = async (expenseId, userId, payload) => {
   expense.description = description;
   if (category !== undefined) expense.category = category;
   if (date !== undefined) expense.date = date;
+  // The bill photo can change even when the money is locked.
+  if (payload.receipt !== undefined) expense.receipt = payload.receipt;
   await expense.save();
 
   await expense.populate([

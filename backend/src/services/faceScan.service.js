@@ -8,6 +8,7 @@ const storage = require('../storage');
 const faceService = require('./faceService.client');
 const rekognition = require('./rekognition.client');
 const walletService = require('./wallet.service');
+const heic = require('../utils/heic');
 
 /**
  * Face Scan: "find the photos this person is in".
@@ -64,6 +65,16 @@ const similarity = (a, b) => {
 
 const isIndexable = (photo) => photo.mediaType !== 'video' && Boolean(photo.storageKey);
 
+// An iPhone HEIC picture as JPEG, which both engines read (utils/heic.js).
+// One that cannot be decoded is unreadable, like any other broken picture.
+const readable = async (buffer, mimeType) => {
+  try {
+    return await heic.asJpegIfHeic(buffer, mimeType);
+  } catch (err) {
+    throw new faceService.FaceServiceError(`This HEIC photo could not be turned into JPEG: ${err.message}`, 'unreadable');
+  }
+};
+
 // The engine Face Scan uses right now: 'rekognition', 'opencv' or null (off).
 const engine = () => {
   if (rekognition.isConfigured()) return 'rekognition';
@@ -83,7 +94,7 @@ const forgetInAws = async (filter) => {
  * and plain errors from storage; the worker decides what each means.
  */
 const indexPhoto = async (photo) => {
-  const bytes = await storage.read(photo.storageKey, photo.storageProvider);
+  const { buffer: bytes } = await readable(await storage.read(photo.storageKey, photo.storageProvider));
   if (engine() === 'rekognition') {
     const before = await Face.find({ photo: photo._id, awsFaceId: { $exists: true } }).select('group awsFaceId').lean();
     const { model, faces } = await rekognition.indexPhoto({
@@ -224,13 +235,14 @@ const search = async (groupId, userId, picture) => {
   }
 };
 
-const searchPaid = async (groupId, { buffer, mimeType }) => {
+const searchPaid = async (groupId, sent) => {
   let found;
   try {
+    const picture = await readable(sent.buffer, sent.mimeType);
     found =
       engine() === 'rekognition'
-        ? await searchWithRekognition(groupId, { buffer })
-        : await searchWithFaceService(groupId, { buffer, mimeType });
+        ? await searchWithRekognition(groupId, { buffer: picture.buffer })
+        : await searchWithFaceService(groupId, picture);
   } catch (err) {
     if (!(err instanceof faceService.FaceServiceError)) throw err;
     if (err.reason === 'unreadable') {

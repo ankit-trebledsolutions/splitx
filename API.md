@@ -531,7 +531,7 @@ A group's invite link is `https://<host>/join/<code>`, where `<host>` is the API
 | Address | Does |
 | --- | --- |
 | `GET /join/<code>` | An HTML page: the group, who invited them, how many are in, an **Open in Daizo** button (Android: an `intent://` link that opens the app on its Join screen when installed; iPhone: `splix://join/<code>`), App Store and Google Play buttons for whichever of `APP_STORE_URL` / `PLAY_STORE_URL` is set (Android falls back to the APK link from App Updates), and the code to type into the app. A tap on a download button first copies the invite link, for "Paste to join". `404` page for an unknown code. Rate limited per address. |
-| `GET /.well-known/assetlinks.json` | Android App Links: names the app's package and the SHA-256 of its signing certificate (`ANDROID_PACKAGE`, `ANDROID_CERT_SHA256`), so a phone with the app opens the link in the app without asking. |
+| `GET /.well-known/assetlinks.json` | Android App Links: names the app's packages and the SHA-256 of its signing certificate (`ANDROID_PACKAGE`, `ANDROID_CERT_SHA256`), so a phone with the app opens the link in the app without asking. `ANDROID_PACKAGE` takes several names, comma-separated; the default lists `com.splity.app` and `com.daizo.app` (Android is moving to the iPhone app's name), and the first is the one the invite page's "Open in Daizo" button opens. |
 | `GET /.well-known/apple-app-site-association` | iPhone Universal Links: names the apps (`IOS_APP_IDS`, `QRLU236DNK.com.daizo.app` by default) that open `/join/*` links directly. JSON, no redirect. |
 
 On a phone with the app installed, Android opens the link straight in the app (`mobile/app.json` `intentFilters`, `scheme: "splix"`); the app also accepts `splix://join/<code>`. Signed out, the code is kept until the person signs in or registers, and the Join screen opens then. Once the app is on the Play Store, the page's fallback becomes the store listing (`TODO(store launch)` in `backend/src/views/joinPage.js`).
@@ -684,7 +684,7 @@ Fairness dashboard combining money (paid vs fair share) and effort (tasks done v
 
 ### `GET /groups/:groupId/expenses`
 
-List the group's expenses (`paidBy` and `splits[].user` populated). Each expense also has `createdBy`: the id of the person who added it (for "My expenses"). Response: `{ "data": { "expenses": [ ... ] } }`
+List the group's expenses (`paidBy` and `splits[].user` populated). Each expense also has `createdBy`: the id of the person who added it (for "My expenses"), and `receipt`: the bill photo's link, or `null`. Response: `{ "data": { "expenses": [ ... ] } }`
 
 ### `POST /groups/:groupId/expenses`
 
@@ -698,12 +698,13 @@ List the group's expenses (`paidBy` and `splits[].user` populated). Each expense
 | `splits` | `[{ user, amount }]` | for `exact`: per-member amounts, each 0 to 10,000,000 (must sum to `amount`) |
 | `category` | string | optional, default `general`. Any lower-case key; the app's are `food`, `shopping`, `travel`, `stay`, `fun`, `utilities`, `health`, `education`, `rent`, `general`, `other` |
 | `date` | date | optional |
+| `receipt` | string or null | optional: the bill photo, as the link `POST /expenses/receipt` gave back (`https://...` or `/uploads/...`). Shown to every member |
 
-**Response `201`:** `{ "data": { "expense": { ..., "splits": [{ "user", "amount", "settled" }] } } }`
+**Response `201`:** `{ "data": { "expense": { ..., "createdBy": "<user id>", "receipt": "<link or null>", "splits": [{ "user", "amount", "settled" }] } } }`
 
 ### `GET /expenses/:expenseId`
 
-Single expense detail.
+Single expense detail, with `receipt` and `createdBy` (here populated: `{ _id, name, email }`).
 
 ### `POST /expenses/:expenseId/settle`
 
@@ -717,8 +718,8 @@ Mark a split as settled.
 
 Change an expense.
 
-- **Group expense** (Dec 2026): the **same body as `POST /groups/:groupId/expenses`** (`description`, `amount`, `paidBy` required; `splitType`, `participants` or `splits`, `category`, `date`), checked the same way. The shares are worked out again and balances follow. `category` and `date` left out stay as they were. Only the person who added it (`createdBy`) or who paid (`paidBy`) can: anyone else gets `403`.
-  - Once someone other than the payer has paid their share, the money (amount, payer, shares) cannot change: `409 { "code": "EXPENSE_HAS_PAYMENTS" }`. The description, category and date still can. To change the money, undo the payment first (`POST /expenses/:id/reopen`) or add a new expense for the difference.
+- **Group expense** (Dec 2026): the **same body as `POST /groups/:groupId/expenses`** (`description`, `amount`, `paidBy` required; `splitType`, `participants` or `splits`, `category`, `date`), checked the same way. The shares are worked out again and balances follow. `category`, `date` and `receipt` left out stay as they were; `receipt: null` removes the photo. Only the person who added it (`createdBy`) or who paid (`paidBy`) can: anyone else gets `403`.
+  - Once someone other than the payer has paid their share, the money (amount, payer, shares) cannot change: `409 { "code": "EXPENSE_HAS_PAYMENTS" }`. The description, category, date and bill photo still can. To change the money, undo the payment first (`POST /expenses/:id/reopen`) or add a new expense for the difference.
   - Its chat card updates (open chats get `message:updated`); someone taken off it loses their "you owe" notification.
   - **Response `200`:** `{ "data": { "expense": { ..., "paidBy": { "_id", "name", "email" }, "splits": [{ "user": { "_id", "name", "email" }, "amount", "settled" }] } } }`
 - **Just me expense:** its own fields (`amount`, `description`, `category`, `date`, `paidWith`, `note`, `receipt`, `repeat`), all optional. Someone else's: `404`.
@@ -1307,7 +1308,7 @@ Response: `{ "data": { "width", "height", "faces": [ ... ], "pending", "threshol
 | `pending` | photos of the group the worker has not scanned yet (see below). The app polls the status and scans again once it reaches 0 |
 | `threshold` | the similarity a match needed, 0..1: the admin panel's match level / 100 with Amazon Rekognition (default 0.9), `FACE_MATCH_THRESHOLD` with our own service |
 
-Errors: `422` `FACE_NOT_FOUND` (nobody in the picture), `422` `FACE_SCAN_UNREADABLE` (the service could not read the file), `503` `FACE_SCAN_UNAVAILABLE` (no face engine set up, or it cannot be reached), `402` `NO_CREDITS` with `needed`, `balance`, `feature: "face_scan"` (too few credits for the Wallet price `faceScan`, 5 at launch; checked before the picture is sent anywhere). A scan that fails or finds no face is given back. The app sees the same answers whichever engine is on.
+Errors: `422` `FACE_NOT_FOUND` (nobody in the picture), `422` `FACE_SCAN_UNREADABLE` (the service could not read the file), `503` `FACE_SCAN_UNAVAILABLE` (no face engine set up, or it cannot be reached), `402` `NO_CREDITS` with `needed`, `balance`, `feature: "face_scan"` (too few credits for the Wallet price `faceScan`, 5 at launch; checked before the picture is sent anywhere). A scan that fails or finds no face is given back. The app sees the same answers whichever engine is on. iPhone HEIC pictures are fine: the server turns HEIC into JPEG before either engine sees it (gallery photos too, and HEIC gallery photos that failed before are scanned again once at start-up).
 
 ### `GET /groups/:groupId/face-scan`
 

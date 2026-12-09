@@ -33,6 +33,7 @@ const WalletSettings = require('../src/models/WalletSettings');
 const walletService = require('../src/services/wallet.service');
 const faceScanWorker = require('../src/services/faceScan.worker');
 const fakeFace = require('../scripts/fake-face');
+const heic = require('../src/utils/heic');
 
 const BASE = '/api/v1/groups';
 
@@ -361,6 +362,78 @@ withDb('the worker gives an unreachable service time, and gives up on a photo it
     assert.match(photo.faceScan.error, /415/);
   }
   assert.equal(await faceScanWorker.runOnce(), 'idle');
+});
+
+// The start of an iPhone HEIC file: a box size, "ftyp", the "heic" brand.
+const HEIC_START = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypheic'), Buffer.alloc(12)]);
+
+test('HEIC is told apart by its first bytes', () => {
+  assert.equal(heic.isHeic(HEIC_START), true);
+  assert.equal(heic.isHeic(Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypmif1'), Buffer.alloc(12)])), true);
+  // AVIF (sharp reads it), a JPEG, a short or empty buffer: left alone.
+  assert.equal(heic.isHeic(Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypavif'), Buffer.alloc(12)])), false);
+  assert.equal(heic.isHeic(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1])), false);
+  assert.equal(heic.isHeic(Buffer.from('ftyp')), false);
+  assert.equal(heic.isHeic(null), false);
+});
+
+withDb('an iPhone HEIC picture is turned into JPEG before the engine sees it', async (t) => {
+  const turned = [];
+  // The real decoder needs a real HEIC photo; here it hands the fake service
+  // a "JPEG" holding Alice's face, and records that it was asked.
+  t.mock.method(heic, 'asJpegIfHeic', async (buffer, mimeType) => {
+    if (!heic.isHeic(buffer)) return { buffer, mimeType };
+    turned.push(mimeType);
+    return { buffer: Buffer.from(JSON.stringify({ faces: [{ embedding: ALICE }] })), mimeType: 'image/jpeg' };
+  });
+  const form = new FormData();
+  form.append('photo', new Blob([HEIC_START], { type: 'image/heic' }), 'IMG_0001.HEIC');
+  const res = await call(`/${group._id}/face-scan`, { method: 'POST', body: form, as: alice });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.deepEqual(turned, ['image/heic']);
+  assert.equal(res.body.data.faces.length, 1);
+  assert.ok(ids(res.body.data.faces[0].matches).has(String(photos.dinner._id)));
+});
+
+withDb('a HEIC picture that cannot be decoded is unreadable, not an outage', async () => {
+  const form = new FormData();
+  form.append('photo', new Blob([HEIC_START], { type: 'image/heic' }), 'IMG_0002.HEIC');
+  const res = await call(`/${group._id}/face-scan`, { method: 'POST', body: form, as: alice });
+  assert.equal(res.status, 422);
+  assert.equal(res.body.code, 'FACE_SCAN_UNREADABLE');
+});
+
+withDb('HEIC photos the engine refused before are scanned again, once', async (t) => {
+  const refused = 'The face service answered 415: {"detail":"not an image this service can read"}';
+  const failed = (key, error) =>
+    addPhoto(key, { faceScan: { status: 'failed', attempts: 3, faces: 0, error } });
+  const oldHeic = await failed('IMG_0003.HEIC', refused);
+  const brokenJpeg = await failed('broken.jpg', refused);
+  const triedAgain = await failed('IMG_0004.heic', 'This HEIC photo could not be turned into JPEG: HEIF image not found');
+
+  const { modifiedCount } = await faceScanWorker.requeueHeic();
+  assert.equal(modifiedCount, 1);
+  const statusOf = async (photo) => (await Photo.findById(photo._id)).faceScan.status;
+  assert.equal(await statusOf(oldHeic), 'pending');
+  assert.equal(await statusOf(brokenJpeg), 'failed');
+  assert.equal(await statusOf(triedAgain), 'failed');
+
+  // The worker reads it as JPEG now and keeps its face.
+  t.mock.method(storage, 'read', async () => HEIC_START);
+  t.mock.method(heic, 'asJpegIfHeic', async (buffer, mimeType) =>
+    heic.isHeic(buffer)
+      ? { buffer: Buffer.from(JSON.stringify({ faces: [{ embedding: BOB }] })), mimeType: 'image/jpeg' }
+      : { buffer, mimeType }
+  );
+  assert.equal(await faceScanWorker.runOnce(), 'next');
+  const scanned = await Photo.findById(oldHeic._id);
+  assert.equal(scanned.faceScan.status, 'done');
+  assert.equal(scanned.faceScan.faces, 1);
+  assert.equal(await Face.countDocuments({ photo: oldHeic._id }), 1);
+  // Nothing left for a second round.
+  assert.equal((await faceScanWorker.requeueHeic()).modifiedCount, 0);
+  await Photo.deleteMany({ _id: { $in: [oldHeic._id, brokenJpeg._id, triedAgain._id] } });
+  await Face.deleteMany({ photo: oldHeic._id });
 });
 
 withDb('deleting a photo takes its faces with it', async () => {

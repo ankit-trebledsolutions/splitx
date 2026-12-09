@@ -82,6 +82,21 @@ const adoptOld = async () => {
   );
 };
 
+// iPhone HEIC photos that neither engine could read before the server
+// turned HEIC into JPEG (10 Dec 2026): queued once more. Only those that
+// failed with an engine's refusal; one that fails again now keeps another
+// message, so this happens once per photo.
+const requeueHeic = () =>
+  Photo.updateMany(
+    {
+      'faceScan.status': 'failed',
+      storageKey: /\.(heic|heif)$/i,
+      'faceScan.error': /answered 415|InvalidImageFormat|The picture could not be read/i,
+    },
+    { $set: { 'faceScan.status': 'pending', 'faceScan.attempts': 0, 'faceScan.error': null } },
+    { timestamps: false }
+  );
+
 // Whatever was in hand when the previous process died.
 const requeueRunning = () =>
   Photo.updateMany(
@@ -179,6 +194,8 @@ const start = async () => {
   try {
     await adoptOld();
     await requeueRunning();
+    const { modifiedCount } = await requeueHeic();
+    if (modifiedCount) console.log(`[face-scan] ${modifiedCount} HEIC photos queued again, now read as JPEG`);
   } catch (err) {
     console.error('[face-scan] could not prepare the queue:', err.message);
   }
@@ -197,4 +214,4 @@ const stop = () => {
   timer = null;
 };
 
-module.exports = { start, stop, kick, runOnce, enabled, adoptOld, requeueRunning, requeueForEngine, MAX_ATTEMPTS };
+module.exports = { start, stop, kick, runOnce, enabled, adoptOld, requeueRunning, requeueForEngine, requeueHeic, MAX_ATTEMPTS };

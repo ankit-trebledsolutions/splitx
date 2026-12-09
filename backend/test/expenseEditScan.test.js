@@ -510,6 +510,47 @@ withDb('once someone has paid their share, the money stays; the name and categor
   assert.equal((await Expense.findById(id).lean()).amount, 600);
 });
 
+withDb('a group expense keeps its bill photo and says who added it', async () => {
+  const { rishi, aman, group } = await flat();
+  const photo = '/uploads/splix/receipts/bill-1.jpg';
+  const body = {
+    description: 'Groceries',
+    amount: 600,
+    paidBy: String(rishi._id),
+    participants: [String(rishi._id), String(aman._id)],
+    category: 'food',
+  };
+  const made = await addExpense(rishi, group, { ...body, receipt: photo });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const id = made.data.expense._id;
+  assert.equal(made.data.expense.receipt, photo);
+  assert.equal(String(made.data.expense.createdBy), String(rishi._id));
+
+  // The other member sees it in the list and on its own page.
+  const list = await call('GET', `/groups/${group._id}/expenses`, { as: aman });
+  const row = list.data.expenses.find((e) => String(e._id) === String(id));
+  assert.equal(row.receipt, photo);
+  assert.equal(String(row.createdBy), String(rishi._id));
+  const one = await call('GET', `/expenses/${id}`, { as: aman });
+  assert.equal(one.data.expense.receipt, photo);
+  assert.equal(String(one.data.expense.createdBy._id), String(rishi._id));
+
+  // An edit without it keeps it; a new link replaces it; null removes it.
+  let edited = await call('PATCH', `/expenses/${id}`, { as: rishi, body: { ...body, description: 'Big Basket' } });
+  assert.equal(edited.status, 200, JSON.stringify(edited.body));
+  assert.equal(edited.data.expense.receipt, photo);
+  edited = await call('PATCH', `/expenses/${id}`, { as: rishi, body: { ...body, receipt: 'https://cdn.example.com/bill-2.jpg' } });
+  assert.equal(edited.data.expense.receipt, 'https://cdn.example.com/bill-2.jpg');
+  edited = await call('PATCH', `/expenses/${id}`, { as: rishi, body: { ...body, receipt: null } });
+  assert.equal(edited.data.expense.receipt, null);
+
+  // Not a link: refused. An expense without one answers null.
+  const bad = await addExpense(rishi, group, { ...body, receipt: 'bill.jpg' });
+  assert.equal(bad.status, 400);
+  const plain = await addExpense(rishi, group, body);
+  assert.equal(plain.data.expense.receipt, null);
+});
+
 withDb('a Just me expense is still edited with its own fields', async () => {
   const { rishi, aman } = await flat();
   const made = await call('POST', '/expenses', { as: rishi, body: { amount: 250, description: 'Lunch', category: 'food' } });

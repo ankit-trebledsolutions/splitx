@@ -6,7 +6,7 @@ const { photoUpload } = require('../middleware/upload');
 const controller = require('../controllers/expense.controller');
 const personalExpenseService = require('../services/personalExpense.service');
 const asyncHandler = require('../utils/asyncHandler');
-const { groupExpenseBody } = require('./expenseFields');
+const { groupExpenseBody, receiptLink } = require('./expenseFields');
 const { CATEGORY_KEY, PAID_WITH, MONTH_KEY } = require('../utils/spendingRules');
 
 const router = Router();
@@ -27,7 +27,7 @@ const amount = z
   .positive('Amount must be greater than 0')
   .max(10_000_000, 'Amount cannot be more than 10,000,000');
 const category = z.string().trim().toLowerCase().regex(CATEGORY_KEY, 'Pick a category');
-const receipt = z.string().trim().max(1000).regex(/^(https?:\/\/|\/)/i, 'A receipt is a link to the photo');
+const receipt = receiptLink;
 const repeat = z
   .object({
     every: z.literal('month').default('month'),

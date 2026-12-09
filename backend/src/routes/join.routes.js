@@ -86,16 +86,17 @@ router.get(
 
 // What Android reads to verify the links. Plain JSON, no redirect, from the
 // same host as the links: all three are requirements of the check.
-const assetLinks = () => [
-  {
+// One entry per package name (com.splity.app and com.daizo.app while Android
+// moves to the iPhone app's name).
+const assetLinks = () =>
+  env.android.packages.map((packageName) => ({
     relation: ['delegate_permission/common.handle_all_urls'],
     target: {
       namespace: 'android_app',
-      package_name: env.android.package,
+      package_name: packageName,
       sha256_cert_fingerprints: env.android.certFingerprints,
     },
-  },
-];
+  }));
 
 router.get('/.well-known/assetlinks.json', (_req, res) => {
   res.set('Cache-Control', 'public, max-age=3600').type('application/json').send(JSON.stringify(assetLinks()));

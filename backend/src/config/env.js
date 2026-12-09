@@ -249,8 +249,19 @@ const publicUrl = (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '');
 // through its "Open in Splix" button).
 const DEBUG_KEYSTORE_SHA256 =
   'FA:C6:17:45:DC:09:03:78:6F:B9:ED:E6:2A:96:2B:39:9F:73:48:F0:BB:6F:89:9B:83:32:66:75:91:03:3B:9C';
+// ANDROID_PACKAGE: the app's package names, comma-separated. All of them are
+// listed in assetlinks.json; the first is the one the invite page's "Open in
+// Daizo" button asks for. Android is moving from com.splity.app (what testers
+// have) to com.daizo.app (the iPhone app's name) before the Play release, so
+// both are listed until the old one is gone. The signing fingerprints below
+// still decide which APKs count, whatever the name.
+const androidPackages = (process.env.ANDROID_PACKAGE || 'com.splity.app,com.daizo.app')
+  .split(',')
+  .map((value) => value.trim())
+  .filter(Boolean);
 const android = {
-  package: (process.env.ANDROID_PACKAGE || 'com.splity.app').trim(),
+  package: androidPackages[0],
+  packages: androidPackages,
   certFingerprints: (process.env.ANDROID_CERT_SHA256 || DEBUG_KEYSTORE_SHA256)
     .split(',')
     .map((value) => value.trim().toUpperCase())

@@ -244,16 +244,18 @@ test('assetlinks.json names the app and the signing certificate, as plain JSON',
     const res = await call('/.well-known/assetlinks.json', { auth: false });
     assert.equal(res.status, 200);
     assert.match(res.type, /^application\/json/);
-    assert.deepEqual(res.body, [
-      {
-        relation: ['delegate_permission/common.handle_all_urls'],
-        target: {
-          namespace: 'android_app',
-          package_name: 'com.splity.app',
-          sha256_cert_fingerprints: env.android.certFingerprints,
-        },
+    // Both names while Android moves from com.splity.app to com.daizo.app.
+    const entry = (packageName) => ({
+      relation: ['delegate_permission/common.handle_all_urls'],
+      target: {
+        namespace: 'android_app',
+        package_name: packageName,
+        sha256_cert_fingerprints: env.android.certFingerprints,
       },
-    ]);
+    });
+    assert.deepEqual(res.body, [entry('com.splity.app'), entry('com.daizo.app')]);
+    // The invite page's "Open in Daizo" asks for the first, the one testers have.
+    assert.equal(env.android.package, 'com.splity.app');
     // Unset in tests, so this is the stock debug keystore local builds sign with.
     assert.equal(env.android.certFingerprints.length, 1);
     assert.match(env.android.certFingerprints[0], /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
