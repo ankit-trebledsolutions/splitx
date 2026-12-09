@@ -11,6 +11,9 @@
  *     docker compose exec api node scripts/try-bill-scan.js <email or username> https://...
  *   No photo given: the newest receipt photo saved on that account's Just me
  *   expenses is used.
+ *
+ * Photos stored by this server are read straight from storage: from inside
+ * the container, the server's own public address may not be reachable.
  */
 require('dotenv').config();
 const fs = require('fs');
@@ -18,27 +21,51 @@ const path = require('path');
 const mongoose = require('mongoose');
 const jwt = require('jsonwebtoken');
 const env = require('../src/config/env');
+const integrations = require('../src/integrations/store');
+const storage = require('../src/storage');
 const User = require('../src/models/User');
 const PersonalExpense = require('../src/models/PersonalExpense');
 const ReceiptScanLog = require('../src/models/ReceiptScanLog');
 
 const USD_TO_INR = Number(process.env.USD_TO_INR || 85);
 const TYPES = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.heic': 'image/heic' };
+const typeOf = (name) => TYPES[path.extname(name).toLowerCase()] ?? 'image/jpeg';
+
+// A link this server made: R2 files are "<MEDIA_BASE_URL or /media>/<key>",
+// local ones ".../uploads/<file>". Null for anything else.
+const ownFile = (link) => {
+  const base = env.mediaBaseUrl || '/media';
+  if (link.startsWith(`${base}/`)) return { provider: 'r2', key: decodeURIComponent(link.slice(base.length + 1)) };
+  const media = /\/media\/(.+)$/.exec(link);
+  if (media) return { provider: 'r2', key: decodeURIComponent(media[1]) };
+  const local = /\/uploads\/([^/?#]+)/.exec(link);
+  if (local) return { provider: 'local', key: decodeURIComponent(local[1]) };
+  return null;
+};
+
+const download = async (link) => {
+  let res;
+  try {
+    res = await fetch(link, { signal: AbortSignal.timeout(20 * 1000) });
+  } catch (err) {
+    const why = err.cause?.code || err.cause?.message || err.message;
+    throw new Error(`Could not reach ${new URL(link).host} to download the photo (${why})`);
+  }
+  if (!res.ok) throw new Error(`Could not download the photo (HTTP ${res.status})`);
+  const type = (res.headers.get('content-type') || 'image/jpeg').split(';')[0];
+  if (!type.startsWith('image/')) throw new Error(`That link is not a picture (${type})`);
+  return { bytes: Buffer.from(await res.arrayBuffer()), type, name: 'bill.jpg' };
+};
 
 const photoFrom = async (where) => {
-  if (/^https:\/\//i.test(where)) {
-    const res = await fetch(where, { signal: AbortSignal.timeout(20 * 1000) });
-    if (!res.ok) throw new Error(`Could not download the photo (HTTP ${res.status})`);
-    const type = (res.headers.get('content-type') || 'image/jpeg').split(';')[0];
-    if (!type.startsWith('image/')) throw new Error(`That link is not a picture (${type})`);
-    return { bytes: Buffer.from(await res.arrayBuffer()), type, name: 'bill.jpg' };
+  const own = ownFile(where);
+  if (own) {
+    const bytes = await storage.read(own.key, own.provider);
+    return { bytes, type: typeOf(own.key), name: path.basename(own.key) };
   }
+  if (/^https:\/\//i.test(where)) return download(where);
   if (!fs.existsSync(where)) throw new Error(`No file at ${where}. Copy it into the container with docker compose cp first.`);
-  return {
-    bytes: fs.readFileSync(where),
-    type: TYPES[path.extname(where).toLowerCase()] ?? 'image/jpeg',
-    name: path.basename(where),
-  };
+  return { bytes: fs.readFileSync(where), type: typeOf(where), name: path.basename(where) };
 };
 
 (async () => {
@@ -49,6 +76,9 @@ const photoFrom = async (where) => {
   }
   await mongoose.connect(env.mongoUri);
   try {
+    // The storage keys saved in the admin panel.
+    await integrations.refresh();
+
     const login = who.trim().toLowerCase();
     const user = await User.findOne({ $or: [{ email: login }, { username: login }], deletedAt: { $exists: false } })
       .select('_id name')
@@ -58,7 +88,7 @@ const photoFrom = async (where) => {
 
     let source = where;
     if (!source) {
-      const latest = await PersonalExpense.findOne({ owner: user._id, receipt: /^https:\/\//i })
+      const latest = await PersonalExpense.findOne({ owner: user._id, receipt: { $type: 'string', $ne: '' } })
         .sort({ createdAt: -1 })
         .select('receipt description')
         .lean();
