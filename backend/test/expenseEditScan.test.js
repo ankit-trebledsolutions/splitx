@@ -31,6 +31,9 @@ const Message = require('../src/models/Message');
 const Notification = require('../src/models/Notification');
 const PersonalExpense = require('../src/models/PersonalExpense');
 const ReceiptScanLog = require('../src/models/ReceiptScanLog');
+const WalletSettings = require('../src/models/WalletSettings');
+const Wallet = require('../src/models/Wallet');
+const walletService = require('../src/services/wallet.service');
 
 // --- Fakes ---------------------------------------------------------------------
 
@@ -242,6 +245,86 @@ withDb('bill scan: no photo, not a photo, not set up, and the daily limit', asyn
   const off = await call('POST', '/expenses/receipt/scan', { as: rishi, form: await scanForm() });
   assert.equal(off.status, 503);
   assert.equal(off.body.code, 'SCAN_UNAVAILABLE');
+});
+
+withDb('bill scan: paid from credits, given back when nothing is read or it fails, 402 NO_CREDITS before OpenAI', async () => {
+  const { rishi } = await flat();
+  await WalletSettings.updateOne({ key: 'wallet' }, { $set: { 'prices.billScan': 3 } }, { upsert: true });
+  try {
+    const start = await walletService.balanceOf(rishi._id);
+    assert.equal((await call('POST', '/expenses/receipt/scan', { as: rishi, form: await scanForm() })).status, 200);
+    assert.equal(await walletService.balanceOf(rishi._id), start - 3);
+
+    reply = () => ({ amount: null, currency: null, title: null, date: null, category: null });
+    assert.equal((await call('POST', '/expenses/receipt/scan', { as: rishi, form: await scanForm() })).status, 200);
+    reply = () => {
+      throw new AiError('SERVER', { retryable: true });
+    };
+    assert.equal((await call('POST', '/expenses/receipt/scan', { as: rishi, form: await scanForm() })).status, 503);
+    assert.equal(await walletService.balanceOf(rishi._id), start - 3);
+    reply = () => ({ amount: 1180, currency: 'INR', title: 'Cafe Coffee Day', date: '2026-12-08', category: 'food' });
+
+    const wallet = await call('GET', '/wallet', { as: rishi });
+    assert.equal(wallet.data.wallet.prices.billScan, 3);
+    assert.ok('tellDaizo' in wallet.data.wallet.prices && 'faceScan' in wallet.data.wallet.prices);
+
+    await WalletSettings.updateOne({ key: 'wallet' }, { $set: { 'prices.billScan': 100000 } });
+    const before = scanCalls.length;
+    const broke = await call('POST', '/expenses/receipt/scan', { as: rishi, form: await scanForm() });
+    assert.equal(broke.status, 402);
+    assert.equal(broke.body.code, 'NO_CREDITS');
+    assert.equal(broke.body.needed, 100000);
+    assert.equal(broke.body.balance, start - 3);
+    assert.equal(broke.body.feature, 'bill_scan');
+    assert.equal(scanCalls.length, before);
+  } finally {
+    await WalletSettings.deleteMany({});
+  }
+});
+
+withDb('raising the monthly free credits during the month adds the difference now, once', async () => {
+  await WalletSettings.updateOne(
+    { key: 'wallet' },
+    { $set: { monthlyFree: 20, signupBonus: 0, 'prices.billScan': 3 } },
+    { upsert: true }
+  );
+  try {
+    const { rishi } = await flat();
+    assert.equal(await walletService.balanceOf(rishi._id), 20);
+    await walletService.charge(rishi._id, { feature: 'bill_scan', key: `test-scan:${rishi._id}` });
+    assert.equal(await walletService.balanceOf(rishi._id), 17);
+
+    await WalletSettings.updateOne({ key: 'wallet' }, { $set: { monthlyFree: 100 } });
+    assert.equal(await walletService.balanceOf(rishi._id), 97);
+    assert.equal(await walletService.balanceOf(rishi._id), 97);
+
+    // Lowering it takes nothing back this month.
+    await WalletSettings.updateOne({ key: 'wallet' }, { $set: { monthlyFree: 50 } });
+    assert.equal(await walletService.balanceOf(rishi._id), 97);
+
+    // A wallet from before the amount was kept counts what it holds as given.
+    await Wallet.updateOne({ user: rishi._id }, { $set: { freeGranted: null } });
+    await WalletSettings.updateOne({ key: 'wallet' }, { $set: { monthlyFree: 120 } });
+    assert.equal(await walletService.balanceOf(rishi._id), 120);
+    const wallet = await call('GET', '/wallet', { as: rishi });
+    assert.equal(wallet.data.wallet.monthlyFree, 120);
+  } finally {
+    await WalletSettings.deleteMany({});
+  }
+});
+
+withDb('the admin panel saves the bill scan and Face Scan prices; an older panel leaves them as they are', async () => {
+  const { rishi } = await flat();
+  const body = (prices) => ({ prices, callBlockMinutes: 10, signupBonus: 50, monthlyFree: 100, coAdminGrantCap: 500 });
+  try {
+    const saved = await walletService.updateSettings(body({ aiItinerary: 20, callBlock: 5, tellDaizo: 2, billScan: 4, faceScan: 6 }), rishi);
+    assert.deepEqual(saved.prices, { aiItinerary: 20, callBlock: 5, tellDaizo: 2, billScan: 4, faceScan: 6 });
+    const older = await walletService.updateSettings(body({ aiItinerary: 20, callBlock: 5 }), rishi);
+    assert.equal(older.prices.billScan, 4);
+    assert.equal(older.prices.faceScan, 6);
+  } finally {
+    await WalletSettings.deleteMany({});
+  }
 });
 
 // --- Editing a group expense -----------------------------------------------------

@@ -18,7 +18,8 @@ Live on the server (updated 9 Dec, 2dbcb12): Tell Daizo on OpenAI (works, checke
 - [x] Commit, push and put Step 15 on the server (9 Dec)
 - [x] Run Rishi's 4 commands live (9 Dec): all right, about Rs 0.14 each
 - [ ] Send Rishi `MESSAGE-TO-RISHI-4.md` + the live results (and 2 + 3 if not sent yet)
-- [ ] One bill scan on the server for the cost per scan: `scripts/try-bill-scan.js` (see Step 15)
+- [x] One bill scan on the server (9 Dec): about Rs 0.31 per scan ($0.0036, 3,392 / 44 tokens, mostly the picture), 5.4 s. That photo (the Tea receipt) was not read as a bill, so every field came back empty, as it should
+- [ ] One scan of a real bill, to see the amount, shop, date and category come out right (add a bill photo to a Just me expense in the app, then run the same command again)
 - [ ] MSG91: copy the AuthKey into the admin panel card "MSG91 (phone sign-in SMS)", add test number +919999999999=123456
 - [ ] Apple: try our .p8 in "Sign in with Apple (account deletion)"; fill "Apple push (iPhone calls)"
 - [ ] Face scan: AWS account is made (9 Dec). Next: a user that may only use Rekognition, its access key in the admin panel card "Amazon Rekognition (face scan)", the AWS AI opt-out (Step 14)
@@ -245,11 +246,25 @@ Today's face scan (our own OpenCV service) is not accurate enough. It keeps work
 - [x] Commit and push (your OK, 9 Dec, 2dbcb12)
 - [x] You: put it on the server (9 Dec)
 - [ ] You: OpenAI card in the admin panel: press Test (it now also checks the Tell Daizo and speech model names)
-- [ ] You: one bill scan on the server for its cost: `docker compose cp ./bill.jpg api:/tmp/bill.jpg`, then `docker compose exec api node scripts/try-bill-scan.js <email> /tmp/bill.jpg`; or with no file, it reads the newest receipt photo saved on that account
+- [x] You: one bill scan on the server for its cost (9 Dec: Rs 0.31, 5.4 s): `docker compose cp ./bill.jpg api:/tmp/bill.jpg`, then `docker compose exec api node scripts/try-bill-scan.js <email> /tmp/bill.jpg`; or with no file, it reads the newest receipt photo saved on that account
 - [x] You: ran the `--rishi` try script live (9 Dec, group Goa Trip): all 4 understood correctly; cost Rs 0.10 to 0.19 each (about Rs 0.14 average, text only); time 3.3 to 8.9 s (spec wants about 3 s)
-- [ ] One bill scan and one voice recording live (cost per scan, speech cost)
+- [x] One bill scan live (9 Dec: Rs 0.31 a scan)
+- [ ] One voice recording live (speech cost) and one real bill (right answers)
 - [ ] Me: send Rishi the 4 real answers, the average cost per command and the cost per scan
 - [ ] Rishi: confirm the "money locked after a payment" rule
+
+### Step 16. Launch night: credits for Tell Daizo, bill scan, Face Scan (Rishabh, 9 Dec 11:42 PM)
+No RevenueCat and no Daizo Plus for now: the app launches free, on the monthly free credits. RevenueCat + Plus come in the next update.
+- [x] Me: launch numbers are the defaults (editable in admin panel, Wallet): 100 free credits a month, 50 welcome credits (never expire), AI itinerary 20, group call 5 per 10 minutes, Tell Daizo 2 per command, bill scan 3, Face Scan 5
+- [x] Me: Tell Daizo, bill scan, Face Scan charged from the wallet (features `tell_daizo`, `bill_scan`, `face_scan`) before OpenAI or AWS is asked; too few credits = `402 NO_CREDITS { needed, balance, feature }` and nothing is sent; given back when it fails or does nothing (nothing heard or to set, nothing read from the bill, no face in the picture). Bill scan keeps its 30 a day
+- [x] Me: Tell Daizo's 50 free a day is now 0 (every command paid); `NEED_CREDITS` is gone, it is `NO_CREDITS` like the rest
+- [x] Me: `prices` in `GET /wallet` has `tellDaizo`, `billScan`, `faceScan`; admin panel Wallet page has Bill scan and Face Scan prices
+- [x] Me: raising the monthly credits mid-month gives everyone the difference straight away (existing accounts get 100 tonight, not on 1 Jan)
+- [x] Me: 749 of 749 server tests pass; admin panel builds; API.md updated
+- [ ] Commit + push (your OK), then put it on the server
+- [ ] You, after the update: admin panel, Wallet: check the numbers above are there (an older save keeps its old numbers); OpenAI card: "Free Tell Daizo commands per day" empty or 0
+- [ ] Send Rishabh the reply with the numbers (in chat 10 Dec)
+- [ ] Email code login (`/auth/email/send-code`, `/auth/email/code`): never built, first time we hear of it; needs a real email sender (verified domain) first
 
 ---
 
@@ -296,6 +311,7 @@ Today's face scan (our own OpenCV service) is not accurate enough. It keeps work
 
 ## Cancelled / changed by Rishi
 
+- RevenueCat and Daizo Plus: not for launch; next update, after Rishi's App Store payment setup (Rishabh, 9 Dec night).
 - MSG91, Twilio, DLT registration and the Android "app hash": not needed any more. Firebase does the SMS (Rishi, 7 Dec).
 - Phone-only accounts need no email (Rishi, 7 Dec).
 

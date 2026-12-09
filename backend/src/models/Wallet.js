@@ -44,6 +44,10 @@ const walletSchema = new mongoose.Schema(
     paid: { type: Number, default: 0 },
     // "2026-10": the month `free` was last topped up for (UTC).
     freeMonth: { type: String, default: null },
+    // The free credits given for `freeMonth`, so that raising the monthly amount
+    // adds the difference straight away instead of next month. Null on wallets
+    // from before it was kept.
+    freeGranted: { type: Number, default: null },
     version: { type: Number, default: 0 },
     pending: { type: [pendingSchema], default: [] },
   },

@@ -71,7 +71,27 @@ const SECTIONS = [
         max: 10000,
         price: true,
         help: () =>
-          'Charged for each Tell Daizo voice or typed command after the free ones of the day (Third-Party APIs > Claude). A command that fails is refunded. 0 = only the free ones.',
+          'Charged for each Tell Daizo voice or typed command (after the free ones of the day, if Third-Party APIs > OpenAI gives any). A command that fails or does nothing is refunded. 0 = free.',
+      },
+      {
+        name: 'billScan',
+        label: 'Bill scan',
+        unit: 'credits',
+        min: 0,
+        max: 10000,
+        price: true,
+        help: () =>
+          'Charged for each bill photo read. A scan that reads nothing or fails is refunded. The daily scan limit is on Third-Party APIs > OpenAI. 0 = free.',
+      },
+      {
+        name: 'faceScan',
+        label: 'Face Scan',
+        unit: 'credits',
+        min: 0,
+        max: 10000,
+        price: true,
+        help: () =>
+          'Charged for each Face Scan search in a group gallery. A scan that finds no face in the picture or fails is refunded. 0 = free.',
       },
       {
         name: 'callBlock',
@@ -142,6 +162,8 @@ const toFormValues = (settings) => ({
   aiItinerary: String(settings?.prices?.aiItinerary ?? 0),
   callBlock: String(settings?.prices?.callBlock ?? 0),
   tellDaizo: String(settings?.prices?.tellDaizo ?? 0),
+  billScan: String(settings?.prices?.billScan ?? 0),
+  faceScan: String(settings?.prices?.faceScan ?? 0),
   callBlockMinutes: String(settings?.callBlockMinutes ?? 10),
   signupBonus: String(settings?.signupBonus ?? 0),
   monthlyFree: String(settings?.monthlyFree ?? 0),
@@ -153,6 +175,8 @@ const toBody = (values) => ({
     aiItinerary: Number(values.aiItinerary),
     callBlock: Number(values.callBlock),
     tellDaizo: Number(values.tellDaizo),
+    billScan: Number(values.billScan),
+    faceScan: Number(values.faceScan),
   },
   callBlockMinutes: Number(values.callBlockMinutes),
   signupBonus: Number(values.signupBonus),
@@ -229,7 +253,9 @@ const ReadOnlyView = ({ values }) => (
           {section.key === 'prices' &&
           Number(values.aiItinerary) === 0 &&
           Number(values.callBlock) === 0 &&
-          Number(values.tellDaizo) === 0 ? (
+          Number(values.tellDaizo) === 0 &&
+          Number(values.billScan) === 0 &&
+          Number(values.faceScan) === 0 ? (
             <ChargingOff />
           ) : null}
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
@@ -378,7 +404,9 @@ export default function WalletSettingsCard() {
                     {section.key === 'prices' &&
                     Number(saved.aiItinerary) === 0 &&
                     Number(saved.callBlock) === 0 &&
-                    Number(saved.tellDaizo) === 0 ? (
+                    Number(saved.tellDaizo) === 0 &&
+                    Number(saved.billScan) === 0 &&
+                    Number(saved.faceScan) === 0 ? (
                       <ChargingOff />
                     ) : null}
                     <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-3">

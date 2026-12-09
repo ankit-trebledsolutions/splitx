@@ -81,7 +81,7 @@ const openai = {
   assistantModel: (process.env.OPENAI_ASSISTANT_MODEL || 'gpt-6.1-terra').trim(),
   transcribeModel: (process.env.OPENAI_TRANSCRIBE_MODEL || 'gpt-transcribe').trim(),
   // Tell Daizo commands per person per day before credits are needed (spec rule 6).
-  assistantFreePerDay: intEnv('ASSISTANT_FREE_PER_DAY', 50),
+  assistantFreePerDay: intEnv('ASSISTANT_FREE_PER_DAY', 0),
   receiptScansPerDay: intEnv('RECEIPT_SCANS_PER_DAY', 30),
 };
 if (!openai.apiKey && isProduction) {

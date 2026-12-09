@@ -21,7 +21,7 @@ const { ObjectId } = mongoose.Schema.Types;
 const TYPES = ['bonus', 'monthly', 'spend', 'refund', 'grant', 'deduct', 'purchase', 'store_refund'];
 
 // What a spend paid for. The price of each lives in WalletSettings.
-const FEATURES = ['ai_itinerary', 'call', 'tell_daizo'];
+const FEATURES = ['ai_itinerary', 'call', 'tell_daizo', 'bill_scan', 'face_scan'];
 
 const creditTransactionSchema = new mongoose.Schema(
   {

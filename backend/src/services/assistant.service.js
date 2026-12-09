@@ -275,39 +275,40 @@ const todaySpoken = async (user, zone, language) => {
 // ---- Limits ------------------------------------------------------------------------
 
 /**
- * Spec rule 6: the first commands of each day (where the person is) are free;
- * after that each one costs a credit, and with none to pay: 402 NEED_CREDITS.
+ * Each command costs the Wallet price "Tell Daizo" in credits (feature
+ * tell_daizo), after the free ones of the day where the person is (OpenAI card,
+ * 0 by default). Charged here, before anything is sent to OpenAI; with too few
+ * credits: 402 NO_CREDITS { needed, balance, feature }, the same as calls and AI
+ * plans. A command that ends up doing nothing is given back (giveBack).
  * Resolves to the log row this command is counted on.
  */
 const admit = async ({ user, zone, input, via, groupId }) => {
-  const free = Number(integrations.openai().assistantFreePerDay ?? 50);
-  const { start } = dayBounds(zone);
-  const used = await AssistantLog.countDocuments({ user: user._id, createdAt: { $gte: start } });
+  const free = Number(integrations.openai().assistantFreePerDay ?? 0);
   const log = new AssistantLog({ user: user._id, group: groupId ?? null, input, via });
 
+  let used = 0;
+  if (free > 0) {
+    const { start } = dayBounds(zone);
+    used = await AssistantLog.countDocuments({ user: user._id, createdAt: { $gte: start } });
+  }
   if (used >= free) {
-    const settings = await walletService.getSettings();
-    const needCredits = new ApiError(402, `You've used your ${free} free Tell Daizo commands for today.`, {
-      code: 'NEED_CREDITS',
-    });
-    if (!(settings.prices.tellDaizo > 0)) throw needCredits;
-    try {
-      await walletService.charge(user._id, { feature: 'tell_daizo', key: `tell:${log._id}`, ref: log._id });
-    } catch (err) {
-      if (err?.statusCode === 402) throw needCredits;
-      throw err;
-    }
-    log.charged = true;
+    // Null when the price is 0: free for now.
+    const charged = await walletService.charge(user._id, { feature: 'tell_daizo', key: `tell:${log._id}`, ref: log._id });
+    log.charged = Boolean(charged);
   }
   await log.save();
   return log;
 };
 
+// Only commands that did something are paid for (Rishabh, 9 Dec).
 const giveBack = async (log) => {
   if (!log.charged) return;
-  await walletService.refund(`tell:${log._id}`).catch((err) => {
+  try {
+    await walletService.refund(`tell:${log._id}`);
+    log.charged = false;
+  } catch (err) {
     console.error(`[assistant] refund of tell:${log._id} failed:`, err.message);
-  });
+  }
 };
 
 // ---- /voice and /text ---------------------------------------------------------------
@@ -349,6 +350,7 @@ const ask = async ({ user, text, audio, groupId, tz, source }) => {
         if (err.kind === 'EMPTY') {
           log.ok = true;
           log.kinds = ['unknown'];
+          await giveBack(log);
           return { transcript: '', language: null, drafts: [], question: null, spoken: "I didn't catch that. Please try again." };
         }
         log.error = err.kind;
@@ -388,6 +390,9 @@ const ask = async ({ user, text, audio, groupId, tz, source }) => {
       drafts.set(draftId, { userId: idOf(user), draft, zone, via, logId: log._id, expiresAt });
       return { draftId, ...draft, remindAt: draft.remindAt ? draft.remindAt.toISOString() : null };
     });
+
+    // Nothing to set and nothing read out: not paid for.
+    if (!out.length && !kinds.includes('today')) await giveBack(log);
 
     let spoken = clip(answer.spoken, 300);
     if (kinds.includes('today')) spoken = await todaySpoken(user, zone, language);

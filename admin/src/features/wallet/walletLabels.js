@@ -22,6 +22,8 @@ export const FEATURES = [
   { key: 'ai_itinerary', label: 'AI itinerary plan' },
   { key: 'call', label: 'Group call' },
   { key: 'tell_daizo', label: 'Tell Daizo command' },
+  { key: 'bill_scan', label: 'Bill scan' },
+  { key: 'face_scan', label: 'Face Scan' },
 ];
 
 export const typeOf = (key) =>

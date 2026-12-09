@@ -176,7 +176,7 @@ const INTEGRATIONS = [
         type: 'number',
         min: 0,
         max: 10000,
-        help: 'After these, a command costs credits (Wallet price "Tell Daizo"), or is refused when that price is 0.',
+        help: 'Free before credits are charged (Wallet price "Tell Daizo"). 0 = every command is paid from the monthly credits. When the Wallet price is 0, every command is free.',
         fromEnv: () => env.openai.assistantFreePerDay,
       },
       {

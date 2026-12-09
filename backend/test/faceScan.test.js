@@ -29,6 +29,8 @@ const Message = require('../src/models/Message');
 const storage = require('../src/storage');
 const photoService = require('../src/services/photo.service');
 const faceScanService = require('../src/services/faceScan.service');
+const WalletSettings = require('../src/models/WalletSettings');
+const walletService = require('../src/services/wallet.service');
 const faceScanWorker = require('../src/services/faceScan.worker');
 const fakeFace = require('../scripts/fake-face');
 
@@ -304,6 +306,32 @@ withDb('refusals: nobody in the picture, an unreadable one, an outsider, the ser
     assert.equal(down.body.code, 'FACE_SCAN_UNAVAILABLE');
   } finally {
     env.faceScan.serviceUrl = was;
+  }
+});
+
+withDb('Face Scan is paid from credits, given back when no face is found, 402 NO_CREDITS before the picture leaves', async () => {
+  await WalletSettings.updateOne({ key: 'wallet' }, { $set: { 'prices.faceScan': 5 } }, { upsert: true });
+  try {
+    const start = await walletService.balanceOf(alice._id);
+    const found = await call(`/${group._id}/face-scan`, { method: 'POST', body: pictureOf([{ embedding: ALICE }]), as: alice });
+    assert.equal(found.status, 200, JSON.stringify(found.body));
+    assert.equal(await walletService.balanceOf(alice._id), start - 5);
+
+    const nobody = await call(`/${group._id}/face-scan`, { method: 'POST', body: pictureOf([]), as: alice });
+    assert.equal(nobody.status, 422);
+    assert.equal(await walletService.balanceOf(alice._id), start - 5);
+
+    await WalletSettings.updateOne({ key: 'wallet' }, { $set: { 'prices.faceScan': 100000 } });
+    fake.requests.length = 0;
+    const broke = await call(`/${group._id}/face-scan`, { method: 'POST', body: pictureOf([{ embedding: ALICE }]), as: alice });
+    assert.equal(broke.status, 402);
+    assert.equal(broke.body.code, 'NO_CREDITS');
+    assert.equal(broke.body.needed, 100000);
+    assert.equal(broke.body.balance, start - 5);
+    assert.equal(broke.body.feature, 'face_scan');
+    assert.equal(fake.requests.length, 0);
+  } finally {
+    await WalletSettings.deleteMany({});
   }
 });
 

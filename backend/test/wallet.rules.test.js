@@ -57,6 +57,18 @@ test('prices are read per feature, and an unknown feature is a programming error
   assert.equal(wallet.priceOf(settings, 'ai_itinerary'), 10);
   assert.equal(wallet.priceOf(settings, 'call'), 5);
   assert.throws(() => wallet.priceOf(settings, 'teleport'));
+  const launch = { prices: { tellDaizo: 2, billScan: 3, faceScan: 5 } };
+  assert.equal(wallet.priceOf(launch, 'tell_daizo'), 2);
+  assert.equal(wallet.priceOf(launch, 'bill_scan'), 3);
+  assert.equal(wallet.priceOf(launch, 'face_scan'), 5);
+});
+
+test('the launch numbers are the defaults: 100 free a month, 50 welcome, and the prices Rishabh set', () => {
+  const { DEFAULTS } = require('../src/models/WalletSettings');
+  assert.deepEqual(DEFAULTS.prices, { aiItinerary: 20, callBlock: 5, tellDaizo: 2, billScan: 3, faceScan: 5 });
+  assert.equal(DEFAULTS.callBlockMinutes, 10);
+  assert.equal(DEFAULTS.monthlyFree, 100);
+  assert.equal(DEFAULTS.signupBonus, 50);
 });
 
 test('a call pays its first block at once and one more at each block boundary', () => {

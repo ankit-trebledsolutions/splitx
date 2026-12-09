@@ -208,6 +208,8 @@ const walletSettingsSchema = z.object({
     aiItinerary: credits(10000),
     callBlock: credits(10000),
     tellDaizo: credits(10000).optional(),
+    billScan: credits(10000).optional(),
+    faceScan: credits(10000).optional(),
   }),
   callBlockMinutes: z.number().int().min(1, 'A call block is at least 1 minute').max(60, 'A call block is at most 60 minutes'),
   signupBonus: credits(100000),

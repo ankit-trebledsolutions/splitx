@@ -734,7 +734,7 @@ Field `photo`: a photo of a bill (any image type, at most 10 MB). OpenAI reads i
 - `amount`: the grand total in rupees, a number. `null` when no total can be read, or when the bill is in another currency.
 - `title`: the shop name, at most 60 characters. `date`: `YYYY-MM-DD` (never in the future). `category`: one of `food`, `shopping`, `travel`, `utilities`, `fun`, `health`, `education`, `stay`, `general`.
 - Anything not found is `null`. A photo that is not a bill, or one OpenAI will not read, answers `200` with all four `null`: let the person type it in.
-- Errors: no photo, or a file that is not a picture: `400`. More than the scans of a day (default 30 per person in 24 hours, "Bill scans per person, per day" on the OpenAI card): `429 { "code": "SCAN_LIMIT", "limit": 30 }`. OpenAI not set up or not reachable: `503 { "code": "SCAN_UNAVAILABLE" }`.
+- Errors: no photo, or a file that is not a picture: `400`. More than the scans of a day (default 30 per person in 24 hours, "Bill scans per person, per day" on the OpenAI card): `429 { "code": "SCAN_LIMIT", "limit": 30 }`. OpenAI not set up or not reachable: `503 { "code": "SCAN_UNAVAILABLE" }`. Too few credits for the Wallet price `billScan` (3 at launch): `402 { "code": "NO_CREDITS", "needed", "balance", "feature": "bill_scan" }`, before the photo is sent. A scan that reads nothing, or fails, is given back.
 - Each scan is logged without the photo or what was read (person, time, read or not, time taken, cost), kept 30 days; `scripts/assistant-costs.js` prints the cost per scan. To try one as a real account without the app: `docker compose exec api node scripts/try-bill-scan.js <email or username> [photo file in the container or https link]` (no photo: the newest receipt photo saved on that account).
 
 ### `DELETE /expenses/:expenseId`
@@ -1306,7 +1306,7 @@ Response: `{ "data": { "width", "height", "faces": [ ... ], "pending", "threshol
 | `pending` | photos of the group the worker has not scanned yet (see below). The app polls the status and scans again once it reaches 0 |
 | `threshold` | the similarity a match needed, 0..1: the admin panel's match level / 100 with Amazon Rekognition (default 0.9), `FACE_MATCH_THRESHOLD` with our own service |
 
-Errors: `422` `FACE_NOT_FOUND` (nobody in the picture), `422` `FACE_SCAN_UNREADABLE` (the service could not read the file), `503` `FACE_SCAN_UNAVAILABLE` (no face engine set up, or it cannot be reached). The app sees the same answers whichever engine is on.
+Errors: `422` `FACE_NOT_FOUND` (nobody in the picture), `422` `FACE_SCAN_UNREADABLE` (the service could not read the file), `503` `FACE_SCAN_UNAVAILABLE` (no face engine set up, or it cannot be reached), `402` `NO_CREDITS` with `needed`, `balance`, `feature: "face_scan"` (too few credits for the Wallet price `faceScan`, 5 at launch; checked before the picture is sent anywhere). A scan that fails or finds no face is given back. The app sees the same answers whichever engine is on.
 
 ### `GET /groups/:groupId/face-scan`
 
@@ -1554,24 +1554,26 @@ The queue lives under `/admin/support`, behind the panel's cookie session and th
 
 Credits that paid features use up. A person's credits sit in two pots, shown as one `balance`:
 
-- `free`: this month's free credits. Spent first; topped up to `monthlyFree` at the start of each month (UTC), and unused ones do not carry over.
+- `free`: this month's free credits. Spent first; topped up to `monthlyFree` at the start of each month (UTC), and unused ones do not carry over. When an owner raises `monthlyFree` during a month, everyone gets the difference straight away (lowering it takes nothing back).
 - `paid`: everything else (the one-time signup bonus, credits added by an admin, credits bought in the App Store or Google Play). Never expires.
 
 A wallet appears the first time anything touches it, existing accounts included, with the signup bonus and this month's free credits. Nothing the app sends can add credits: these routes only read. Bought credits arrive from RevenueCat (see "Buying credits" below).
 
-Paid features and their prices (credits, `0` = free; both start at `0`, so charging is off until an owner sets a price in the admin panel):
+Paid features and their prices (credits, `0` = free; owners change them in the admin panel, Wallet). The launch numbers (9 Dec 2026) are the defaults: `monthlyFree` 100, `signupBonus` 50 (paid pot, so it never expires), `aiItinerary` 20, `callBlock` 5 per 10 minutes, `tellDaizo` 2, `billScan` 3, `faceScan` 5:
 
 | Feature | Price | Paid by |
 | --- | --- | --- |
 | `ai_itinerary` | `aiItinerary` per plan; refunded when the plan fails | whoever asked for the plan |
 | `call` | `callBlock` per started `callBlockMinutes` | whoever started the call |
-| `tell_daizo` | `tellDaizo` per Tell Daizo command after the free ones of the day; refunded when the command fails | whoever gave the command |
+| `tell_daizo` | `tellDaizo` per Tell Daizo command (`/voice`, `/text`; after the free ones of the day if the OpenAI card gives any, 0 by default); given back when the command fails or does nothing (not heard, nothing to set) | whoever gave the command |
+| `bill_scan` | `billScan` per bill photo; given back when nothing is read from it or the scan fails | whoever scanned |
+| `face_scan` | `faceScan` per Face Scan search; given back when no face is found in the picture or the scan fails | whoever scanned |
 
-When someone cannot pay, the request is `402` with `code: "NO_CREDITS"`, `needed`, `balance` and `feature`, and nothing is charged. Every change to a balance sends the owner the realtime event `wallet:updated` `{ balance, free, paid }`.
+When someone cannot pay, the request is `402` with `code: "NO_CREDITS"`, `needed`, `balance` and `feature`, and nothing is charged. The price is taken before the outside service is asked (OpenAI, AWS, the face service), so a refused request sends nothing anywhere: `{ "success": false, "message": "This needs 3 credits. You have 1.", "code": "NO_CREDITS", "needed": 3, "balance": 1, "feature": "bill_scan" }`. Every change to a balance sends the owner the realtime event `wallet:updated` `{ balance, free, paid }`.
 
 ### `GET /wallet`
 
-`{ "data": { "wallet": { "balance", "free", "paid", "monthlyFree", "freeRenewsAt", "prices": { "aiItinerary", "callBlock", "callBlockMinutes", "tellDaizo" } } } }`. `freeRenewsAt` is when this month's free credits are replaced.
+`{ "data": { "wallet": { "balance", "free", "paid", "monthlyFree", "freeRenewsAt", "prices": { "aiItinerary", "callBlock", "callBlockMinutes", "tellDaizo", "billScan", "faceScan" } } } }`. `freeRenewsAt` is when this month's free credits are replaced.
 
 ### `GET /wallet/transactions`
 
@@ -1617,7 +1619,7 @@ Under `/admin/wallet`, behind the panel's session and the `wallet` permission mo
 | Endpoint | Does |
 | --- | --- |
 | `GET /admin/wallet/summary` | the settings, credits held (`free`, `paid`, `wallets`), the last 30 days by type and feature, and `check`: balances whose history does not add up (should be empty) |
-| `GET /admin/wallet/settings` | `{ "settings": { "prices": { "aiItinerary", "callBlock", "tellDaizo" }, "callBlockMinutes", "signupBonus", "monthlyFree", "coAdminGrantCap", "updatedAt" } }` |
+| `GET /admin/wallet/settings` | `{ "settings": { "prices": { "aiItinerary", "callBlock", "tellDaizo", "billScan", "faceScan" }, "callBlockMinutes", "signupBonus", "monthlyFree", "coAdminGrantCap", "updatedAt" } }` |
 | `PUT /admin/wallet/settings` | owners only; the same fields, whole numbers. Applies to the next request |
 | `GET /admin/wallet/transactions` | every change, newest first, with the person, the admin and their reason: `page`, `limit`, `type`, `feature` |
 | `GET /admin/wallet/users/:id` | one person's `wallet` and paged `transactions` |
@@ -1634,7 +1636,7 @@ Someone says or types one command ("Aman ko Sunday 10 baje rent yaad dilao"). `/
 - Both model names can be changed on the OpenAI card ("Tell Daizo and bill scan model", "Speech to text model"). The spec named `gpt-5-mini` and `gpt-4o-mini-transcribe`; OpenAI switches those off on 11 Dec 2026 and 26 Feb 2027 and names these two as their replacements.
 - Nothing is kept on OpenAI's side by our request (`store: false`). OpenAI may still hold API data up to 30 days for abuse checks and does not train on it.
 
-Limits: the first commands of a day (default 50, "Free Tell Daizo commands per person, per day" on the OpenAI card; the day is the person's own, from `tz`) are free. Every `/voice` and `/text` call counts; `/commit` does not. After that each command costs the Wallet price `tellDaizo` (credits); with no price set, or no credits, the answer is `402 { "code": "NEED_CREDITS" }`. A command that fails on our side is refunded.
+Credits: each `/voice` and `/text` command costs the Wallet price `tellDaizo` (2 at launch); `/commit` is free. It is taken before OpenAI is asked; with too few credits the answer is `402 { "code": "NO_CREDITS", "needed", "balance", "feature": "tell_daizo" }` (this replaced `NEED_CREDITS` on 9 Dec). A command that fails on our side, was not heard, or gave nothing to set is given back. The OpenAI card's "Free Tell Daizo commands per person, per day" (0 by default; the day is the person's own, from `tz`) makes the first ones of a day free; a `tellDaizo` price of 0 makes every command free.
 
 ### `POST /assistant/text`
 

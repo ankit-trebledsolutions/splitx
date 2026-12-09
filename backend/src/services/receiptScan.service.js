@@ -1,9 +1,11 @@
 const crypto = require('crypto');
+const mongoose = require('mongoose');
 const env = require('../config/env');
 const integrations = require('../integrations/store');
 const ai = require('./ai.service');
 const ApiError = require('../utils/ApiError');
 const ReceiptScanLog = require('../models/ReceiptScanLog');
+const walletService = require('./wallet.service');
 const { textCostUsd } = require('../utils/openaiPrices');
 
 /**
@@ -158,7 +160,10 @@ const countToday = (userId) =>
  * Reads one bill photo ({ buffer }) for `userId`. Resolves to { amount,
  * title, date, category }. Throws ApiError: 503 SCAN_UNAVAILABLE when OpenAI
  * is not set up or cannot be reached, 429 SCAN_LIMIT after the scans of a
- * day, 400 for a file that is not a photo.
+ * day, 400 for a file that is not a photo, 402 NO_CREDITS when the person
+ * cannot pay the Wallet price "Bill scan" (nothing is sent to OpenAI then).
+ * The price is taken before OpenAI is asked and given back unless something
+ * was read from the bill.
  */
 const scan = async (userId, photo) => {
   const settings = config();
@@ -173,8 +178,12 @@ const scan = async (userId, photo) => {
   }
 
   const jpeg = await prepare(photo.buffer);
+  const logId = new mongoose.Types.ObjectId();
+  const chargeKey = `scan:${logId}`;
+  await walletService.charge(userId, { feature: 'bill_scan', key: chargeKey, ref: String(logId) });
+
   const started = Date.now();
-  const log = { user: userId, model: settings.model };
+  const log = { _id: logId, user: userId, model: settings.model };
   try {
     const result = await outside.respond(requestFor(jpeg, settings.model, userId));
     const read = shape(result.data);
@@ -200,6 +209,7 @@ const scan = async (userId, photo) => {
     console.error(`[receipt-scan] OpenAI call failed (${err.kind})`);
     throw new ApiError(503, 'Bill scan is not available right now. Type the amount in instead.', { code: 'SCAN_UNAVAILABLE' });
   } finally {
+    if (!log.ok) await walletService.refundQuietly(chargeKey);
     log.ms = Date.now() - started;
     await ReceiptScanLog.create(log).catch((err) => console.error('[receipt-scan] log not saved:', err.message));
   }

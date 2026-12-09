@@ -32,6 +32,7 @@ const Message = require('../src/models/Message');
 const Notification = require('../src/models/Notification');
 const AssistantLog = require('../src/models/AssistantLog');
 const WalletSettings = require('../src/models/WalletSettings');
+const walletService = require('../src/services/wallet.service');
 
 // --- Fakes ---------------------------------------------------------------------
 
@@ -516,24 +517,55 @@ withDb('voice: OpenAI hears it with the group\'s names, the length is checked, t
   assert.deepEqual(quiet.data.drafts, []);
 });
 
-withDb('the free commands of a day, then 402 NEED_CREDITS; credits pay when there is a price', async () => {
+withDb('every command costs the Tell Daizo price; one that does nothing is given back; 402 NO_CREDITS before OpenAI', async () => {
   const rishi = await person('Rishi Counter');
-  env.openai.assistantFreePerDay = 2;
-  script.hello = { language: 'en', question: '', spoken: 'Try: remind Aman to pay rent on Sunday.', drafts: [] };
-  for (let i = 0; i < 2; i += 1) {
-    assert.equal((await call('POST', '/assistant/text', { as: rishi, body: { text: 'hello' } })).status, 200);
-  }
-  const third = await call('POST', '/assistant/text', { as: rishi, body: { text: 'hello' } });
-  assert.equal(third.status, 402);
-  assert.equal(third.body.code, 'NEED_CREDITS');
-  assert.equal(brainCalls.length, 2);
+  env.openai.assistantFreePerDay = 0;
+  await WalletSettings.updateOne({ key: 'wallet' }, { $set: { 'prices.tellDaizo': 2 } }, { upsert: true });
+  try {
+    const start = await walletService.balanceOf(rishi._id);
+    script['Kal subah 6 baje uthana'] = {
+      language: 'hi-en',
+      question: '',
+      spoken: 'Kal subah 6 baje utha dunga.',
+      drafts: [{ ...blank, kind: 'reminder', title: 'Wake up', when: '2027-02-01 06:00' }],
+    };
+    const done = await call('POST', '/assistant/text', { as: rishi, body: { text: 'Kal subah 6 baje uthana', groupId: '' } });
+    assert.equal(done.status, 200, JSON.stringify(done.body));
+    assert.equal(done.data.drafts.length, 1);
+    assert.equal(await walletService.balanceOf(rishi._id), start - 2);
 
-  // With a price set, a credit pays for the extra command.
-  await WalletSettings.updateOne({ key: 'wallet' }, { $set: { 'prices.tellDaizo': 1 } }, { upsert: true });
-  const paid = await call('POST', '/assistant/text', { as: rishi, body: { text: 'hello' } });
-  assert.equal(paid.status, 200, JSON.stringify(paid.body));
-  assert.equal((await AssistantLog.findOne({ user: rishi._id, charged: true }).lean()) !== null, true);
-  await WalletSettings.deleteMany({});
+    // Not understood: nothing to set, so not paid for.
+    script.hello = { language: 'en', question: '', spoken: 'Try: remind Aman to pay rent on Sunday.', drafts: [] };
+    const nothing = await call('POST', '/assistant/text', { as: rishi, body: { text: 'hello' } });
+    assert.equal(nothing.status, 200);
+    assert.equal(await walletService.balanceOf(rishi._id), start - 2);
+    assert.equal(await AssistantLog.countDocuments({ user: rishi._id, charged: true }), 1);
+
+    // Too few credits: refused before anything is sent to OpenAI.
+    await WalletSettings.updateOne({ key: 'wallet' }, { $set: { 'prices.tellDaizo': 100000 } });
+    const before = brainCalls.length;
+    const broke = await call('POST', '/assistant/text', { as: rishi, body: { text: 'Kal subah 6 baje uthana', groupId: '' } });
+    assert.equal(broke.status, 402);
+    assert.equal(broke.body.code, 'NO_CREDITS');
+    assert.equal(broke.body.needed, 100000);
+    assert.equal(broke.body.balance, start - 2);
+    assert.equal(broke.body.feature, 'tell_daizo');
+    assert.equal(brainCalls.length, before);
+
+    // Free ones of the day, when the OpenAI card gives some, come first.
+    const meera = await person('Meera Counter');
+    env.openai.assistantFreePerDay = 1;
+    const free = await call('POST', '/assistant/text', { as: meera, body: { text: 'Kal subah 6 baje uthana', groupId: '' } });
+    assert.equal(free.status, 200);
+    const second = await call('POST', '/assistant/text', { as: meera, body: { text: 'Kal subah 6 baje uthana', groupId: '' } });
+    assert.equal(second.status, 402);
+
+    // A price of 0: every command is free.
+    await WalletSettings.updateOne({ key: 'wallet' }, { $set: { 'prices.tellDaizo': 0 } });
+    assert.equal((await call('POST', '/assistant/text', { as: meera, body: { text: 'Kal subah 6 baje uthana', groupId: '' } })).status, 200);
+  } finally {
+    await WalletSettings.deleteMany({});
+  }
 });
 
 withDb('not set up: 503; signed out: 401', async () => {

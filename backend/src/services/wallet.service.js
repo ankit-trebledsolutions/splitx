@@ -34,7 +34,13 @@ const backOff = () => new Promise((resolve) => setTimeout(resolve, 5 + Math.floo
 const RECOVER_AFTER_MS = 60 * 1000;
 
 // Each feature's price in WalletSettings.prices.
-const PRICE_KEYS = { ai_itinerary: 'aiItinerary', call: 'callBlock', tell_daizo: 'tellDaizo' };
+const PRICE_KEYS = {
+  ai_itinerary: 'aiItinerary',
+  call: 'callBlock',
+  tell_daizo: 'tellDaizo',
+  bill_scan: 'billScan',
+  face_scan: 'faceScan',
+};
 
 const monthOf = (date = new Date()) => date.toISOString().slice(0, 7);
 
@@ -68,6 +74,8 @@ const updateSettings = async (values, actor) => {
         'prices.callBlock': values.prices.callBlock,
         // Left as it is when an older panel leaves it out.
         ...(values.prices.tellDaizo === undefined ? {} : { 'prices.tellDaizo': values.prices.tellDaizo }),
+        ...(values.prices.billScan === undefined ? {} : { 'prices.billScan': values.prices.billScan }),
+        ...(values.prices.faceScan === undefined ? {} : { 'prices.faceScan': values.prices.faceScan }),
         callBlockMinutes: values.callBlockMinutes,
         signupBonus: values.signupBonus,
         monthlyFree: values.monthlyFree,
@@ -208,6 +216,7 @@ const applyOp = async (userId, op) => {
     };
     const $set = { free: entry.freeAfter, paid: entry.paidAfter };
     if (op.freeMonth) $set.freeMonth = op.freeMonth;
+    if (op.freeGranted !== undefined) $set.freeGranted = op.freeGranted;
 
     // eslint-disable-next-line no-await-in-loop
     const written = await Wallet.updateOne(
@@ -260,18 +269,32 @@ const ensureWallet = async (userId, settings) => {
       // Nothing to record; only the month moves on.
       await Wallet.updateOne(
         { _id: wallet._id, freeMonth: wallet.freeMonth },
-        { $set: { freeMonth: month }, $inc: { version: 1 } }
+        { $set: { freeMonth: month, freeGranted: config.monthlyFree }, $inc: { version: 1 } }
       );
     } else {
       await applyOp(userId, {
         key: `monthly:${userId}:${month}`,
         type: 'monthly',
         freeMonth: month,
+        freeGranted: config.monthlyFree,
         // Worked out against the wallet as it is when written, not as read above.
         compute: (current) => ({ free: config.monthlyFree - Math.max(current.free, 0), paid: 0 }),
       });
     }
     wallet = await Wallet.findOne({ user: userId }).lean();
+  } else {
+    // The monthly amount was raised during the month: the difference now. A
+    // wallet from before `freeGranted` was kept counts what it holds as given.
+    const granted = wallet.freeGranted ?? Math.max(wallet.free, 0);
+    if (config.monthlyFree > granted) {
+      await applyOp(userId, {
+        key: `monthly:${userId}:${month}:${config.monthlyFree}`,
+        type: 'monthly',
+        freeGranted: config.monthlyFree,
+        compute: () => ({ free: config.monthlyFree - granted, paid: 0 }),
+      });
+      wallet = await Wallet.findOne({ user: userId }).lean();
+    }
   }
   return wallet;
 };
@@ -340,6 +363,8 @@ const getForUser = async (userId) => {
       callBlock: settings.prices.callBlock,
       callBlockMinutes: settings.callBlockMinutes,
       tellDaizo: settings.prices.tellDaizo,
+      billScan: settings.prices.billScan,
+      faceScan: settings.prices.faceScan,
     },
   };
 };

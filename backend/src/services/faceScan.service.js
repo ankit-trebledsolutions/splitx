@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Face = require('../models/Face');
 const Photo = require('../models/Photo');
 const env = require('../config/env');
@@ -6,6 +7,7 @@ const groupService = require('./group.service');
 const storage = require('../storage');
 const faceService = require('./faceService.client');
 const rekognition = require('./rekognition.client');
+const walletService = require('./wallet.service');
 
 /**
  * Face Scan: "find the photos this person is in".
@@ -204,9 +206,25 @@ const searchWithRekognition = async (groupId, { buffer }) => {
   };
 };
 
-const search = async (groupId, userId, { buffer, mimeType }) => {
+/**
+ * One Face Scan costs the Wallet price "Face Scan" (feature face_scan). It is
+ * taken before the picture goes to AWS or our face service, so with too few
+ * credits nothing is sent: 402 NO_CREDITS { needed, balance, feature }. A scan
+ * that fails or finds no face in the picture is given back.
+ */
+const search = async (groupId, userId, picture) => {
   await groupService.getGroupForMember(groupId, userId);
+  const chargeKey = `face:${new mongoose.Types.ObjectId()}`;
+  await walletService.charge(userId, { feature: 'face_scan', key: chargeKey, ref: String(groupId) });
+  try {
+    return await searchPaid(groupId, picture);
+  } catch (err) {
+    await walletService.refundQuietly(chargeKey);
+    throw err;
+  }
+};
 
+const searchPaid = async (groupId, { buffer, mimeType }) => {
   let found;
   try {
     found =
