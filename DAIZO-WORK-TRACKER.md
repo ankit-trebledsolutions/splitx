@@ -24,7 +24,7 @@ Live on the server (updated 9 Dec, 2dbcb12): Tell Daizo on OpenAI (works, checke
 - [ ] Apple: try our .p8 in "Sign in with Apple (account deletion)"; fill "Apple push (iPhone calls)"
 - [ ] Face scan: AWS account is made (9 Dec). Next: a user that may only use Rekognition, its access key in the admin panel card "Amazon Rekognition (face scan)", the AWS AI opt-out (Step 14)
 - [ ] GitHub: make the repo private
-- [ ] Server: git pull + docker compose up -d --build (b8d3352: receipt, HEIC Face Scan, both package names), and in backend/.env ANDROID_PACKAGE=com.splity.app,com.daizo.app + ANDROID_CERT_SHA256 (release SHA-256) so invite links open the Android app
+- [x] Server updated 10 Dec (assetlinks.json shows com.daizo.app + com.splity.app with EE:44 checked live): git pull + docker compose up -d --build (b8d3352: receipt, HEIC Face Scan, both package names), and in backend/.env ANDROID_PACKAGE=com.splity.app,com.daizo.app + ANDROID_CERT_SHA256 (release SHA-256) so invite links open the Android app
 
 **Waiting on Rishi**
 - [-] On hold (10 Dec, email login only): MSG91 KYC, template ID, funds
@@ -278,6 +278,13 @@ Rishi sent the whole app as one zip (build 24, then build 25 = build 24 + the ne
 - [x] Me: Face Scan turns iPhone HEIC into JPEG first (new library heic-decode, your OK 10 Dec; runs in a worker thread), for both engines; HEIC gallery photos that failed before are scanned again once at start-up. Tried on a real iPhone photo here (4032 x 3024, 3 s). 756 of 756 tests pass. Uncommitted
 - [ ] DECIDED 10 Dec: switch Android to com.daizo.app now (no new com.splity.app client). You: Google Cloud project #767903745715 Android client com.daizo.app + release SHA-1; Firebase Android app com.daizo.app + google-services.json to Downloads; server .env ANDROID_PACKAGE=com.daizo.app,com.splity.app + ANDROID_CERT_SHA256. Me: app.json package + google-services.json, versionCode 6, rebuild. Later: Play Console app + Play signing SHA-1 as one more com.daizo.app client. Was: package switch to com.daizo.app (Rishi's handover): Firebase Android app + google-services.json, Google sign-in client, Play Console app. Only if com.splity.app is NOT already public on Play with real users
 
+### Step 18. Swipe between tabs (Rishi's ask, 10 Dec)
+- [x] Me: the 5 bottom tabs follow the finger and the next one slides in, like WhatsApp (new SwipePager.js + createSwipeTabNavigator.js; the same tab bar). Inside a group the tabs follow the finger too (replaces the old swipe that switched on lift). Right swipe on a message stays Reply; left-edge Back kept
+- [x] Me: bottom sheets already follow the finger from the top strip; the two choice pickers (SelectField, SearchSelectField) now move from anywhere while their list is at the top. Forms keep the top strip (a date wheel must not drag the sheet)
+- [x] Me: versionCode 7, APK + AAB built from C:\splitx\mobile. Bundles fine; not tried on a phone yet. Uncommitted
+- [ ] You: install v7 over v6 and try the swipes (tabs, inside a group, Reply on a message, a picker sheet)
+- [ ] Rishi: check the same on iPhone (in MESSAGE-TO-RISHI-5.md, part 5)
+
 ---
 
 ## Questions for Rishi (Step 1)
@@ -335,5 +342,6 @@ Rishi sent the whole app as one zip (build 24, then build 25 = build 24 + the ne
 - Tell Rishi before building if something won't work as written.
 - Keep: name Daizo, iPhone com.daizo.app, Android com.splity.app, the plugins folder, the alarm module and tone.
 
+- [x] You + me (10 Dec): Expo push key (FCM V1, splix-e3191) assigned to com.daizo.app via eas credentials (no keystore uploaded to Expo)
 - [x] Me (10 Dec): repo mobile/ is now build 29 (48629cb) + com.daizo.app v6 (6739d38) + the approved 7 Dec Android work back (a657dfa: chat Reply/Mark as read, no-account sign-up offer, swipe viewer, small fixes). APK/AAB built from C:splitxmobile. Note for Rishi: MESSAGE-TO-RISHI-5.md
 - [x] Me (earlier the same day): Rishi's build 29 (10 Dec, replaces 25): 12 app files changed (My Tasks All/Just me/Groups filter, swipe between group tabs, simpler task form, pull-down sheets + dark-backdrop fix), no new libraries, no server change. Built as com.splity.app, versionCode 5, release key; APK + AAB in Downloads (daizo-android-build29-v5). Only app.json versionCode changed
