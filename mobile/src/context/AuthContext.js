@@ -19,6 +19,7 @@ import { signInWithGoogle, signOutOfGoogle } from '../utils/googleSignIn';
 import { signInWithApple } from '../utils/appleSignIn';
 import { unregisterFromPush } from '../utils/pushNotifications';
 import { clearReminderAlarms } from '../utils/reminderAlarms';
+import { clearSaved } from '../utils/savedTotals';
 
 const AuthContext = createContext(null);
 
@@ -51,6 +52,8 @@ const clearSession = () => {
   onNextServerAnswer(null);
   // The watch uses this session too: sign it out with the phone.
   syncWatch(null);
+  // The totals screens kept to open with (utils/savedTotals.js).
+  clearSaved();
   return Promise.all([clearToken(), AsyncStorage.removeItem(USER_KEY)]);
 };
 

@@ -10,6 +10,7 @@ import { categoryIcon } from '../../utils/expenseCategory';
 import AppAlert from '../../components/AppAlert';
 import { SegmentedTabs } from '../../components/tasksUi';
 import AppSwitch from '../../components/AppSwitch';
+import CountUpAmount from '../../components/CountUpAmount';
 
 const CATEGORY_LABEL = {
   general: 'General',
@@ -153,6 +154,8 @@ const BalancesCard = ({ debts, simplified, currentUserId, onSettle, settling, on
 const ExpensesTab = ({
   expenses,
   totals: serverTotals,
+  savedTotals,
+  groupId,
   hasMore,
   loadingMore,
   onLoadMore,
@@ -254,8 +257,27 @@ const ExpensesTab = ({
     );
   };
 
+  // Total Spent / You Owe / Owed You, counting up (CountUpAmount).
+  const statRow = (sums) => (
+    <View style={styles.statRow}>
+      <StatTile value={<CountUpAmount value={sums.spent} id={`group.${groupId}.spent`} />} label="Total Spent" />
+      <StatTile value={<CountUpAmount value={sums.youOwe} id={`group.${groupId}.youOwe`} />} label="You Owe" color={OWE_COLOR} />
+      <StatTile
+        value={<CountUpAmount value={sums.owedYou} id={`group.${groupId}.owedYou`} />}
+        label="Owed You"
+        color={theme.accentGreen}
+      />
+    </View>
+  );
+
   if (loading) {
-    return (
+    // With the totals from last time, they show at once above the spinner.
+    return savedTotals ? (
+      <View style={styles.list}>
+        {statRow(savedTotals)}
+        <ActivityIndicator color={theme.accentGreen} style={styles.savedSpinner} />
+      </View>
+    ) : (
       <View style={styles.loading}>
         <ActivityIndicator color={theme.accentGreen} />
       </View>
@@ -281,11 +303,7 @@ const ExpensesTab = ({
       }
       ListHeaderComponent={
         <View>
-          <View style={styles.statRow}>
-            <StatTile value={rupees(totals.spent)} label="Total Spent" />
-            <StatTile value={rupees(totals.youOwe)} label="You Owe" color={OWE_COLOR} />
-            <StatTile value={rupees(totals.owedYou)} label="Owed You" color={theme.accentGreen} />
-          </View>
+          {statRow(totals)}
           {/* A server from before Simplify debts sends no debts: no card. */}
           {Array.isArray(totals.debts) ? (
             <BalancesCard
@@ -323,6 +341,7 @@ const ExpensesTab = ({
 const makeStyles = (theme) => StyleSheet.create({
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   list: { paddingHorizontal: spacing.md, paddingBottom: 100 },
+  savedSpinner: { marginTop: spacing.xl },
   more: { marginVertical: spacing.md },
   statRow: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
   sectionLabel: {

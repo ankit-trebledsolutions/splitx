@@ -41,7 +41,7 @@
     },
     "android": {
       "package": "com.daizo.app",
-      "versionCode": 8,
+      "versionCode": 9,
       "allowBackup": false,
       "permissions": [
         "android.permission.FOREGROUND_SERVICE",

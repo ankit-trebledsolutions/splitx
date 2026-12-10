@@ -22,11 +22,24 @@ import { currentMonth } from '../utils/spending';
 import { useAuth } from '../context/AuthContext';
 import { fetchGroups, fetchExpensePage } from '../api/groups.api';
 import { radius, spacing, useStyles, useTheme } from '../theme';
-import { usd, formatDate, rupees } from '../utils/format';
+import { usd, formatDate } from '../utils/format';
+import CountUpAmount from '../components/CountUpAmount';
+import useSavedTotals from '../hooks/useSavedTotals';
 
 // The latest few of each group. Its header shows the group's whole total and
 // opens the group's Expenses tab, which has the rest.
 const PER_GROUP = 20;
+
+// What you owe and are owed across every group (each group's Balances card).
+const sumBalances = (groups) =>
+  groups.reduce(
+    (sum, group) => ({
+      owe: sum.owe + (group.balance?.youOwe ?? 0),
+      get: sum.get + (group.balance?.owedToYou ?? 0),
+      count: sum.count + 1,
+    }),
+    { owe: 0, get: 0, count: 0 }
+  );
 
 const TABS = [
   { key: 'mine', label: 'My spending', emoji: '\u{1F4B0}' },
@@ -52,6 +65,9 @@ const ExpensesScreen = ({ navigation, route }) => {
   const [sections, setSections] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  // You owe / You get from last time, shown at once until the groups arrive.
+  const [savedTotals, saveTotals] = useSavedTotals('expenses.groupTotals');
+  const [groupsReady, setGroupsReady] = useState(false);
   const header = useCollapsingHeader();
   // Each tab is its own list and starts at the top, title showing.
   const pickTab = (key) => {
@@ -79,7 +95,11 @@ const ExpensesScreen = ({ navigation, route }) => {
   const load = useCallback(async () => {
     try {
       const groups = await fetchGroups();
-      if (mounted.current) setGroups(groups);
+      if (mounted.current) {
+        setGroups(groups);
+        setGroupsReady(true);
+        saveTotals(sumBalances(groups));
+      }
       const perGroup = await Promise.all(
         groups.map(async (group) => ({
           group,
@@ -104,7 +124,7 @@ const ExpensesScreen = ({ navigation, route }) => {
     } finally {
       if (mounted.current) setLoading(false);
     }
-  }, []);
+  }, [saveTotals]);
 
   useFocusEffect(
     useCallback(() => {
@@ -125,14 +145,10 @@ const ExpensesScreen = ({ navigation, route }) => {
     else navigation.navigate('AddExpense', { groupId: group._id, members: group.members ?? [] });
   };
 
-  // What you owe and are owed across every group (each group's Balances card).
-  const totals = groups.reduce(
-    (sum, group) => ({
-      owe: sum.owe + (group.balance?.youOwe ?? 0),
-      get: sum.get + (group.balance?.owedToYou ?? 0),
-    }),
-    { owe: 0, get: 0 }
-  );
+  const totals = groupsReady || !savedTotals ? sumBalances(groups) : savedTotals;
+  // With totals saved from last time the list opens at once, a spinner where
+  // the expenses go until they arrive.
+  const waiting = loading && !(savedTotals?.count > 0);
 
   const renderExpense = ({ item }) => {
     const mine = item.splits?.find((s) => (s.user?._id ?? s.user) === currentUserId);
@@ -184,7 +200,7 @@ const ExpensesScreen = ({ navigation, route }) => {
           onScroll={header.onScroll}
           padTop={header.padTop}
         />
-      ) : loading ? (
+      ) : waiting ? (
         <View style={styles.loading}>
           <ActivityIndicator color={theme.accentGreen} />
         </View>
@@ -233,23 +249,27 @@ const ExpensesScreen = ({ navigation, route }) => {
           </TouchableOpacity>
         )}
         ListHeaderComponent={
-          groups.length ? (
+          totals.count ? (
             <View style={styles.totals}>
               <View style={styles.total}>
                 <Text style={styles.totalLabel}>YOU OWE</Text>
-                <Text style={[styles.totalValue, { color: look.orange }]}>{rupees(totals.owe)}</Text>
+                <CountUpAmount value={totals.owe} id="expenses.owe" style={[styles.totalValue, { color: look.orange }]} />
               </View>
               <View style={styles.total}>
                 <Text style={styles.totalLabel}>YOU GET</Text>
-                <Text style={[styles.totalValue, { color: look.green }]}>{rupees(totals.get)}</Text>
+                <CountUpAmount value={totals.get} id="expenses.get" style={[styles.totalValue, { color: look.green }]} />
               </View>
             </View>
           ) : null
         }
         ListEmptyComponent={
-          <Text style={styles.empty}>
-            No expenses yet — open a group and add the first one.
-          </Text>
+          loading ? (
+            <ActivityIndicator color={theme.accentGreen} style={styles.listSpinner} />
+          ) : (
+            <Text style={styles.empty}>
+              No expenses yet — open a group and add the first one.
+            </Text>
+          )
         }
       />
       )}
@@ -283,6 +303,7 @@ const ExpensesScreen = ({ navigation, route }) => {
 const makeStyles = (theme) => StyleSheet.create({
   flex: { flex: 1 },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  listSpinner: { marginTop: spacing.xl },
   titleRow: {
     flexDirection: 'row',
     alignItems: 'center',

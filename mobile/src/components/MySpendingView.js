@@ -7,6 +7,8 @@ import { useSocket } from '../context/SocketProvider';
 import { fetchSpending } from '../api/spending.api';
 import { categoryOf, currentMonth, monthName, monthTitle, shiftMonth } from '../utils/spending';
 import { rupees } from '../utils/format';
+import CountUpAmount from './CountUpAmount';
+import useSavedTotals from '../hooks/useSavedTotals';
 import { useStyles, useTheme } from '../theme';
 
 // "₹3,100 is your share of Flat 302" / "Goa Trip ₹5,600 · Flat 302 ₹600"
@@ -34,7 +36,10 @@ const MySpendingView = ({ month, onMonth, onAdd, navigation, onScroll, padTop = 
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const look = tasksLook(theme);
-  const [data, setData] = useState(null);
+  const [liveData, setData] = useState(null);
+  // This month as shown last time, on screen at once until the server answers.
+  const [savedMonth, saveMonth] = useSavedTotals(`spending.${month}`);
+  const data = liveData ?? savedMonth ?? null;
   const [failed, setFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const shown = useRef(month);
@@ -46,11 +51,12 @@ const MySpendingView = ({ month, onMonth, onAdd, navigation, onScroll, padTop = 
       const result = await fetchSpending(asked);
       if (shown.current !== asked) return;
       setData(result);
+      saveMonth(result);
       setFailed(false);
     } catch {
       if (shown.current === asked) setFailed(true);
     }
-  }, [month]);
+  }, [month, saveMonth]);
 
   // Read on every visit and every month change.
   useFocusEffect(
@@ -131,9 +137,13 @@ const MySpendingView = ({ month, onMonth, onAdd, navigation, onScroll, padTop = 
             >
               <Text style={styles.spentLabel}>{`SPENT IN ${monthName(month).toUpperCase()}`}</Text>
               <View style={styles.totalRow}>
-                <Text style={styles.spentValue} numberOfLines={1} adjustsFontSizeToFit>
-                  {rupees(data.total)}
-                </Text>
+                <CountUpAmount
+                  value={data.total}
+                  id={`spending.${month}`}
+                  style={styles.spentValue}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                />
                 {data.previousMonthTotal && diff !== 0 ? (
                   <Text style={[styles.change, { color: diff > 0 ? look.orange : look.green }]}>
                     {`${diff < 0 ? '↓' : '↑'} ${rupees(Math.abs(diff))} vs ${previousName.slice(0, 3)}`}

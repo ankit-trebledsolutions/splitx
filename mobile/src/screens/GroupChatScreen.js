@@ -39,6 +39,7 @@ import { useSocket } from '../context/SocketProvider';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import useKeyboardVisible from '../hooks/useKeyboardVisible';
 import useAiItinerary from '../hooks/useAiItinerary';
+import useSavedTotals from '../hooks/useSavedTotals';
 import useReminderActions from '../hooks/useReminderActions';
 import usePlaceSuggestions from '../hooks/usePlaceSuggestions';
 import usePlaceSearch from '../hooks/usePlaceSearch';
@@ -180,6 +181,9 @@ const GroupChatScreen = ({ route, navigation }) => {
   // first page, so they cover every expense, not just those loaded so far.
   const [expenses, setExpenses] = useState([]);
   const [expenseTotals, setExpenseTotals] = useState(null);
+  // Total Spent / You Owe / Owed You from last time, shown at once while the
+  // Expenses tab loads.
+  const [savedExpenseTotals, saveExpenseTotals] = useSavedTotals(groupId ? `group.${groupId}` : null);
   const [expensesHasMore, setExpensesHasMore] = useState(false);
   const [loadingMoreExpenses, setLoadingMoreExpenses] = useState(false);
   const [recordingPayment, setRecordingPayment] = useState(false);
@@ -285,8 +289,12 @@ const GroupChatScreen = ({ route, navigation }) => {
     listFetch.current.expenses = (listFetch.current.expenses ?? 0) + 1;
     setExpenses(page.expenses);
     setExpenseTotals(page.totals);
+    if (page.totals) {
+      const { spent, youOwe, owedYou } = page.totals;
+      saveExpenseTotals({ spent, youOwe, owedYou });
+    }
     setExpensesHasMore(page.hasMore);
-  }, []);
+  }, [saveExpenseTotals]);
 
   const loadAll = useCallback(async () => {
     itineraryFetch.current.started += 1;
@@ -1754,6 +1762,8 @@ const GroupChatScreen = ({ route, navigation }) => {
         <ExpensesTab
           expenses={expenses}
           totals={expenseTotals}
+          savedTotals={savedExpenseTotals}
+          groupId={groupId}
           hasMore={expensesHasMore}
           loadingMore={loadingMoreExpenses}
           onLoadMore={loadMoreExpenses}

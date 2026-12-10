@@ -28,11 +28,13 @@ import { profileDefaults } from '../data/profile';
 import { fetchHome } from '../api/home.api';
 import { categoryOf, monthName, monthUpper, shiftMonth } from '../utils/spending';
 import { quickActions } from '../data/dashboard';
-import { rupees, rupeesRound } from '../utils/format';
+import { rupees } from '../utils/format';
 import { tripFlag } from '../utils/tripFlag';
 import { categoryIcon } from '../utils/expenseCategory';
 import { radius, spacing, useStyles, useTheme } from '../theme';
 import AppAlert from '../components/AppAlert';
+import CountUpAmount from '../components/CountUpAmount';
+import useSavedTotals from '../hooks/useSavedTotals';
 import { useTour } from '../tour/TourProvider';
 import { CHAPTERS } from '../tour/steps';
 
@@ -134,6 +136,8 @@ const HomeScreen = ({ navigation }) => {
   const [home, setHome] = useState(EMPTY_HOME);
   const [loaded, setLoaded] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  // The balance Home showed last time, shown at once until the server answers.
+  const [savedBalance, saveBalance] = useSavedTotals('home.balance');
   const { ready: tourReady, isDone: tourDone, start: startTour } = useTour();
 
   // null until known; true only for someone in no group yet (shows "Paste invite").
@@ -166,12 +170,14 @@ const HomeScreen = ({ navigation }) => {
       })
       .catch(() => {});
     try {
-      setHome({ ...EMPTY_HOME, ...(await fetchHome()) });
+      const fresh = await fetchHome();
+      setHome({ ...EMPTY_HOME, ...fresh });
+      if (fresh?.balance) saveBalance(fresh.balance);
       setLoaded(true);
     } catch {
       // Keep showing the last good dashboard on network hiccups.
     }
-  }, []);
+  }, [saveBalance]);
 
   // Refresh the dashboard and bell dot whenever the screen regains focus.
   useFocusEffect(
@@ -207,7 +213,8 @@ const HomeScreen = ({ navigation }) => {
     setRefreshing(false);
   };
 
-  const { balance, upcomingTrips, tasks, recentExpenses, spending } = home;
+  const { upcomingTrips, tasks, recentExpenses, spending } = home;
+  const balance = loaded || !savedBalance ? home.balance : { ...EMPTY_HOME.balance, ...savedBalance };
   const look = tasksLook(theme);
 
 
@@ -328,10 +335,7 @@ const HomeScreen = ({ navigation }) => {
 
           <View style={styles.balanceBody}>
             <Text style={styles.balanceLabel}>Net Balance</Text>
-            <Text style={styles.balanceValue}>
-              {balance.net < 0 ? '-' : ''}
-              {rupeesRound(balance.net)}
-            </Text>
+            <CountUpAmount value={balance.net} signed id="home.net" style={styles.balanceValue} />
             <Text style={styles.balanceCaption}>{balanceCaption(balance)}</Text>
           </View>
 
@@ -342,9 +346,14 @@ const HomeScreen = ({ navigation }) => {
               </View>
               <View style={styles.statText}>
                 <Text style={styles.statLabel}>YOU OWE</Text>
-                <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
-                  {rupeesRound(balance.youOwe)}
-                </Text>
+                <CountUpAmount
+                  value={balance.youOwe}
+                  id="home.youOwe"
+                  style={styles.statValue}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.75}
+                />
               </View>
             </View>
 
@@ -356,9 +365,14 @@ const HomeScreen = ({ navigation }) => {
               </View>
               <View style={styles.statText}>
                 <Text style={styles.statLabel}>OWED TO YOU</Text>
-                <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
-                  {rupeesRound(balance.owedToYou)}
-                </Text>
+                <CountUpAmount
+                  value={balance.owedToYou}
+                  id="home.owedToYou"
+                  style={styles.statValue}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.75}
+                />
               </View>
             </View>
           </View>
