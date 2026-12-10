@@ -40,8 +40,8 @@
       }
     },
     "android": {
-      "package": "com.splity.app",
-      "versionCode": 3,
+      "package": "com.daizo.app",
+      "versionCode": 6,
       "allowBackup": false,
       "permissions": [
         "android.permission.FOREGROUND_SERVICE",
