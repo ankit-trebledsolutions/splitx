@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { Platform, Pressable } from 'react-native';
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import createSwipeTabNavigator from './createSwipeTabNavigator';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -15,7 +15,8 @@ import { useInviteLinks } from '../invites/InviteLinkProvider';
 import { takeStartIntent } from '../screens/OnboardingScreen';
 import { useTheme } from '../theme';
 
-const Tab = createBottomTabNavigator();
+// The bottom tabs; the pages also follow a sideways swipe (createSwipeTabNavigator).
+const Tab = createSwipeTabNavigator();
 
 // Outline glyphs in both states, per the design — only the tint changes.
 const ICONS = {
@@ -92,6 +93,7 @@ const MainTabs = () => {
 
   return (
     <Tab.Navigator
+      sceneContainerStyle={{ backgroundColor: theme.background }}
       screenOptions={({ route }) => ({
         headerShown: false,
         tabBarActiveTintColor: theme.tabActive,

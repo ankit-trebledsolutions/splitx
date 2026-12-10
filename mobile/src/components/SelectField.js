@@ -70,7 +70,8 @@ const SelectField = ({
           {/* Behind the sheet, not around it: on Android a pressable ancestor
               takes slow drags away from the list, leaving only flicks (see FormSheet). */}
           <Pressable style={StyleSheet.absoluteFill} onPress={() => setOpen(false)} />
-          <Animated.View style={[styles.sheet, { paddingBottom: sheetBottom }, drag.sheetStyle]}>
+          {/* A list of choices: a pull down anywhere moves it while the list is at its top. */}
+          <Animated.View style={[styles.sheet, { paddingBottom: sheetBottom }, drag.sheetStyle]} {...drag.bodyProps}>
             <SheetHandle drag={drag}>
               {label ? <Text style={styles.sheetTitle}>{label}</Text> : null}
             </SheetHandle>
@@ -80,7 +81,7 @@ const SelectField = ({
             <ScrollView
               style={{ maxHeight: height * 0.6 }}
               keyboardShouldPersistTaps="handled"
-              {...drag.pullProps}
+              {...drag.listProps}
             >
               {options.map((option) => {
                 const active = option.value === value;

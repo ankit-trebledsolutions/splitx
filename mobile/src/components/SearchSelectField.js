@@ -137,6 +137,8 @@ const SearchSelectField = ({
                 { height: height * 0.8, flexShrink: 1, paddingBottom: frame.keyboardOpen ? 12 : sheetBottom },
                 drag.sheetStyle,
               ]}
+              // A list of choices: a pull down anywhere moves it while the list is at its top.
+              {...drag.bodyProps}
             >
               <SheetHandle drag={drag}>
               <View style={styles.sheetHeader}>
@@ -177,7 +179,7 @@ const SearchSelectField = ({
                 </View>
               ) : (
                 <FlatList
-                  {...drag.pullProps}
+                  {...drag.listProps}
                   data={shown}
                   keyExtractor={(item) => String(item.value)}
                   renderItem={renderOption}

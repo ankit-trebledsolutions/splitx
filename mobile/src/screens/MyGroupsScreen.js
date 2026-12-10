@@ -105,6 +105,16 @@ const MyGroupsScreen = ({ navigation, route }) => {
       load();
     }, [load])
   );
+  // The tabs swipe, so this page is drawn beside Home before it is opened:
+  // fetch once quietly, so a finger pulling it in sees the groups, not "No
+  // groups yet". An error waits for the tab itself (the load above).
+  useEffect(() => {
+    fetchGroups()
+      .then((list) => {
+        if (mounted.current) setGroups(list);
+      })
+      .catch(() => {});
+  }, []);
 
   // Offer the AI itinerary once, right after a trip group is created. The
   // server is asked first, so nobody is offered a planner that then says it

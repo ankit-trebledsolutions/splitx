@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, StyleSheet, useWindowDimensions, PanResponder } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
@@ -10,6 +10,7 @@ import Avatar from '../components/Avatar';
 import CallBanner from '../components/CallBanner';
 import AiItineraryBanner, { aiRunningText } from '../components/AiItineraryBanner';
 import AiWorkingView from '../components/AiWorkingView';
+import SwipePager from '../components/SwipePager';
 import NewTaskSheet from '../components/NewTaskSheet';
 import TellDaizoSheet from '../components/TellDaizoSheet';
 import TaskEditSheet from '../components/TaskEditSheet';
@@ -155,29 +156,9 @@ const GroupChatScreen = ({ route, navigation }) => {
   const { join } = useActiveCall();
   const { socket, connected } = useSocket();
 
+  // The tab showing. On a phone the tabs' pages also follow a sideways swipe
+  // (SwipePager, further down).
   const [tab, setTab] = useState(initialTab ?? 'chat');
-  // Swipe left or right on a tab's content to move to the next or previous
-  // tab, in the order of the strip. Swipes on things that slide sideways by
-  // themselves (reply on a message, chip rows) stay theirs, and a swipe from
-  // the left edge stays the system's Back.
-  const swipeTabs = useRef([]);
-  const swipeTab = useRef(tab);
-  swipeTab.current = tab;
-  const tabSwipe = useMemo(
-    () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_evt, g) =>
-          g.x0 > 30 && Math.abs(g.dx) > 30 && Math.abs(g.dx) > Math.abs(g.dy) * 2.5,
-        onPanResponderTerminationRequest: () => true,
-        onPanResponderRelease: (_evt, g) => {
-          if (Math.abs(g.dx) < 70 && Math.abs(g.vx) < 0.5) return;
-          const keys = swipeTabs.current;
-          const next = keys[keys.indexOf(swipeTab.current) + (g.dx < 0 ? 1 : -1)];
-          if (next) setTab(next);
-        },
-      }),
-    []
-  );
   const [group, setGroup] = useState(null);
   const [tellOpen, setTellOpen] = useState(false);
 
@@ -1689,7 +1670,8 @@ const GroupChatScreen = ({ route, navigation }) => {
     stripRef.current?.scrollTo({ x, animated: true });
   }, [shown]);
   const stripTabs = wide ? tabs.filter((item) => item.key !== 'chat') : tabs;
-  swipeTabs.current = stripTabs.map((item) => item.key);
+  // The swipe pages, in the order of the strip.
+  const pageKeys = stripTabs.map((item) => item.key);
   const tabBarEl = (
     <>
       <View ref={stripFrameRef} style={styles.tabBar}>
@@ -1733,9 +1715,7 @@ const GroupChatScreen = ({ route, navigation }) => {
 
     </>
   );
-  const chatEl = (
-    <>
-      {(wide || tab === 'chat') && (
+  const chatTabEl = (
         <ChatTab
           messages={feed}
           loading={messagesLoading}
@@ -1761,12 +1741,14 @@ const GroupChatScreen = ({ route, navigation }) => {
           onOpenMedia={openMediaFromCard}
           onTellDaizo={() => setTellOpen(true)}
         />
-      )}
-      <TellDaizoSheet visible={tellOpen} onClose={() => setTellOpen(false)} group={group ?? { _id: groupId, name: route.params.name }} />
-
-    </>
   );
-  const othersEl = (
+  const tellSheetEl = (
+      <TellDaizoSheet visible={tellOpen} onClose={() => setTellOpen(false)} group={group ?? { _id: groupId, name: route.params.name }} />
+  );
+  // One tab's content, any tab but chat. `shown` here is the tab asked for:
+  // a swipe page draws its own tab, the wide layout the one picked.
+  // eslint-disable-next-line no-shadow
+  const renderOthers = (shown) => (
     <>
       {shown === 'expenses' && (
         <ExpensesTab
@@ -1951,6 +1933,8 @@ const GroupChatScreen = ({ route, navigation }) => {
 
     </>
   );
+  // The wide layout's left pane (a phone draws each tab in its swipe page).
+  const othersEl = wide ? renderOthers(shown) : null;
   const fabEl = (
     <>
       {/* In the chat the button floats above the composer so it never covers
@@ -2096,19 +2080,30 @@ const GroupChatScreen = ({ route, navigation }) => {
           </View>
           <View style={styles.paneDivider} />
           <View style={styles.chatPane}>
-{chatEl}
+{chatTabEl}
           </View>
         </View>
       ) : (
         <>
 {tabBarEl}
-          <View style={styles.swipeArea} {...tabSwipe.panHandlers}>
-{chatEl}
-{othersEl}
-          </View>
+          {/* The tabs side by side: a sideways swipe drags the next one in,
+              in the order of the strip. A swipe from the left edge stays the
+              system's Back; a right swipe on a message stays Reply (chat is
+              the first page, so there is nothing to its left). */}
+          <SwipePager
+            index={Math.max(0, pageKeys.indexOf(tab))}
+            count={pageKeys.length}
+            pageKey={(i) => pageKeys[i]}
+            renderPage={(i) => (pageKeys[i] === 'chat' ? chatTabEl : renderOthers(pageKeys[i]))}
+            onIndexChange={(i) => setTab(pageKeys[i])}
+            edgeGuard={30}
+            keepVisited={false}
+          />
 {fabEl}
         </>
       )}
+
+{tellSheetEl}
 
       <NewTaskSheet
         visible={taskSheetOpen}
@@ -2214,7 +2209,6 @@ const GroupChatScreen = ({ route, navigation }) => {
 };
 
 const makeStyles = (theme) => StyleSheet.create({
-  swipeArea: { flex: 1 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
