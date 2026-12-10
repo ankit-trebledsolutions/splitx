@@ -58,6 +58,9 @@ const reminderSchema = new mongoose.Schema(
 );
 
 reminderSchema.index({ group: 1, remindAt: 1 });
+// Someone's own reminders (reminder.service.js visibleTo, used by the app's
+// reminder list and Home). Without it that $or read every reminder there is.
+reminderSchema.index({ createdBy: 1, scope: 1 });
 // The sweep's query: what is due and not yet dealt with.
 reminderSchema.index({ firedAt: 1, remindAt: 1 });
 

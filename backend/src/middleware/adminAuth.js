@@ -11,12 +11,11 @@
 // instead of whenever their token happens to expire.
 
 const jwt = require('jsonwebtoken');
-const env = require('../config/env');
 const User = require('../models/User');
 const ApiError = require('../utils/ApiError');
 const asyncHandler = require('../utils/asyncHandler');
 const { ROLES, satisfies } = require('../config/permissions');
-const { issuedBeforeReset } = require('../utils/sessionToken');
+const { issuedBeforeReset, secretKey } = require('../utils/sessionToken');
 
 const ADMIN_COOKIE = 'splitx_admin_token';
 
@@ -55,7 +54,7 @@ const adminProtect = asyncHandler(async (req, _res, next) => {
 
   let payload;
   try {
-    payload = jwt.verify(token, env.jwtSecret);
+    payload = jwt.verify(token, secretKey());
   } catch {
     throw ApiError.unauthorized('Invalid or expired admin session');
   }

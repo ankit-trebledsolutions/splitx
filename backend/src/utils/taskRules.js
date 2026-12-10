@@ -72,28 +72,41 @@ const timerRunning = (timer, now = new Date()) => {
   return now.getTime() <= endsAt + TIMER_GRACE_MS;
 };
 
-const validTimeZone = (tz) => {
-  if (typeof tz !== 'string' || !tz) return false;
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: tz });
-    return true;
-  } catch {
-    return false;
+// One formatter per time zone, made once: building an Intl.DateTimeFormat
+// costs about 45 µs, using one about 3 (load test 2026-12). Only zones that
+// work are kept, and at most a few hundred of them (the zone comes from the
+// app, so odd spellings must not grow this without end).
+const clocks = new Map();
+const clockFor = (tz) => {
+  let clock = clocks.get(tz);
+  if (!clock) {
+    try {
+      clock = new Intl.DateTimeFormat('en-US', {
+        timeZone: tz,
+        hourCycle: 'h23',
+        year: 'numeric',
+        month: 'numeric',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: 'numeric',
+        second: 'numeric',
+      });
+    } catch {
+      return null;
+    }
+    if (clocks.size >= 500) clocks.clear();
+    clocks.set(tz, clock);
   }
+  return clock;
 };
+
+const validTimeZone = (tz) => typeof tz === 'string' && Boolean(tz) && clockFor(tz) !== null;
 
 // The wall-clock time in `tz` at `date`, read as if it were UTC.
 const wallClock = (date, tz) => {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: tz,
-    hourCycle: 'h23',
-    year: 'numeric',
-    month: 'numeric',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: 'numeric',
-    second: 'numeric',
-  }).formatToParts(date);
+  const clock = clockFor(tz);
+  if (!clock) throw new RangeError(`Invalid time zone specified: ${tz}`);
+  const parts = clock.formatToParts(date);
   const get = (type) => Number(parts.find((part) => part.type === type).value);
   return Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
 };

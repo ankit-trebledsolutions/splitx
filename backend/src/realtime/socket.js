@@ -1,10 +1,9 @@
 const { Server } = require('socket.io');
 const jwt = require('jsonwebtoken');
-const env = require('../config/env');
 const User = require('../models/User');
 const Group = require('../models/Group');
 const Conversation = require('../models/Conversation');
-const { isAppSession, issuedBeforeReset } = require('../utils/sessionToken');
+const { isAppSession, issuedBeforeReset, secretKey } = require('../utils/sessionToken');
 
 /**
  * The app's live connection: one authenticated socket per open app, joined to
@@ -62,7 +61,7 @@ const authenticate = async (socket, next) => {
   try {
     const token = socket.handshake.auth && socket.handshake.auth.token;
     if (!token) return next(new Error('Missing access token'));
-    const payload = jwt.verify(token, env.jwtSecret);
+    const payload = jwt.verify(token, secretKey());
     // The same three rules as the HTTP API (middleware/auth.js): an app
     // session token, signed after the last password change, for an account
     // that is not blocked.

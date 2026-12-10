@@ -1,3 +1,6 @@
+const { createSecretKey } = require('crypto');
+const env = require('../config/env');
+
 /**
  * The rules a verified JWT must also pass before it opens a session.
  *
@@ -24,4 +27,21 @@ const issuedBeforeReset = (payload, user) => {
   return (Number(payload?.iat) || 0) < Math.floor(resetAt / 1000);
 };
 
-module.exports = { isAppSession, issuedBeforeReset };
+/**
+ * The signing secret as a ready-made key, for jwt.verify. Given a plain
+ * string, jsonwebtoken first tries to read it as a PEM public key, which
+ * throws and is caught on every call: 175 µs a check instead of 32, about 2%
+ * of the server's CPU under load (load test 2026-12). Same secret, same
+ * tokens; made again only if the secret changes (tests).
+ */
+let key = null;
+let keyFor = null;
+const secretKey = () => {
+  if (keyFor !== env.jwtSecret) {
+    key = createSecretKey(Buffer.from(env.jwtSecret));
+    keyFor = env.jwtSecret;
+  }
+  return key;
+};
+
+module.exports = { isAppSession, issuedBeforeReset, secretKey };

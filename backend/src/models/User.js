@@ -181,6 +181,14 @@ userSchema.index(
   { unique: true, partialFilterExpression: { verifiedPhone: { $type: 'string' } } }
 );
 
+// Lookups by device token (services/push.service.js, voipPush.service.js).
+// Every app start registers its token and first takes it off any other
+// account, and without these that read every user in the database.
+userSchema.index({ pushTokens: 1 });
+userSchema.index({ chatStackTokens: 1 });
+userSchema.index({ 'voipTokens.token': 1 });
+userSchema.index({ 'voipTokens.pushToken': 1 });
+
 userSchema.pre('save', function keepPhoneKey(next) {
   if (this.isModified('phone')) this.phoneKey = phoneKey(this.phone) ?? undefined;
   next();
