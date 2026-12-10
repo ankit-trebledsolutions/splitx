@@ -63,8 +63,10 @@ export const phoneLinkRequest = async (phone, code) => {
   return data.data ?? {};
 };
 
-export const googleLoginRequest = async (idToken) => {
-  const { data } = await client.post('/auth/google', { idToken });
+// intent 'login' (the Log in screen): somebody new gets NO_ACCOUNT instead of
+// a new account, so the screen can ask first. 'signup' makes one.
+export const googleLoginRequest = async (idToken, intent) => {
+  const { data } = await client.post('/auth/google', { idToken, ...(intent ? { intent } : {}) });
   return data.data;
 };
 

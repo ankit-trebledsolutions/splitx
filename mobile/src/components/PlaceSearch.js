@@ -6,7 +6,6 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Linking,
-  Platform,
   StyleSheet,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -14,7 +13,7 @@ import { radius, spacing, useStyles, useTheme } from '../theme';
 
 const COPY = {
   stay: { noun: 'hotels', placeholder: 'Search hotels', none: 'No hotels called' },
-  attraction: { noun: 'places to visit', placeholder: 'Search places to visit', none: 'No places called' },
+  attraction: { noun: 'places to visit', placeholder: 'Search places', none: 'No places called' },
 };
 
 /**
@@ -29,6 +28,12 @@ const COPY = {
  *   destination: the trip's destination as text, for the placeholder
  *   addedPlaceIds: provider ids already in the group's list (marked "Added")
  */
+// First part of a place name, kept short enough for the search box.
+const shortPlace = (destination) => {
+  const first = String(destination || '').split(',')[0].trim();
+  return first.length > 18 ? `${first.slice(0, 17).trim()}…` : first;
+};
+
 const PlaceSearch = ({
   type,
   search,
@@ -48,6 +53,10 @@ const PlaceSearch = ({
 
   const { query, setQuery, clear, active, status, data, error, retry } = search;
   const where = destination ? ` in ${destination}` : '';
+  // The box is one line: "Jaipur", not "Jaipur, Rajasthan, India", so the
+  // placeholder is never cut off half-way through a word.
+  const place = shortPlace(destination);
+  const placeholder = place ? `${copy.placeholder} in ${place}` : `${copy.placeholder}…`;
   const items = data?.items ?? [];
   const added = new Set([...(data?.addedPlaceIds ?? []), ...addedPlaceIds]);
 
@@ -142,8 +151,9 @@ const PlaceSearch = ({
           style={styles.input}
           value={query}
           onChangeText={setQuery}
-          placeholder={`${copy.placeholder}${where}`}
+          placeholder={placeholder}
           placeholderTextColor={theme.textMuted}
+          numberOfLines={1}
           autoCorrect={false}
           autoCapitalize="words"
           returnKeyType="search"
@@ -180,10 +190,20 @@ const makeStyles = (theme) => StyleSheet.create({
     borderColor: theme.border,
     borderRadius: radius.lg,
     paddingHorizontal: spacing.md,
-    // Android TextInputs already carry vertical padding; iOS needs it added.
-    paddingVertical: Platform.OS === 'ios' ? 12 : 6,
+    // A fixed height, the same on both platforms: Android's own text padding
+    // made the box taller and the placeholder sit off-centre.
+    height: 48,
   },
-  input: { flex: 1, color: theme.text, fontSize: 15, padding: 0 },
+  input: {
+    flex: 1,
+    height: '100%',
+    color: theme.text,
+    fontSize: 15,
+    padding: 0,
+    paddingVertical: 0,
+    includeFontPadding: false,
+    textAlignVertical: 'center',
+  },
 
   loadingRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.md },
   loadingText: { color: theme.textMuted, fontSize: 12 },

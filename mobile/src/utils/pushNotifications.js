@@ -5,6 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { registerPushToken, removePushToken } from '../api/notifications.api';
 import { registerVoipToken, unregisterVoipToken } from './incomingCalls';
 import { routeForNotification } from './notificationRoute';
+import { SplixChats } from '../../modules/splix-alarm';
 import { dark } from '../theme';
 
 // Remembered so logout can unregister this device without asking Expo again.
@@ -63,7 +64,7 @@ const register = async () => {
         Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
       const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
 
-      await registerPushToken(token);
+      await registerPushToken(token, { stacksChats: Boolean(SplixChats) });
       await AsyncStorage.setItem(PUSH_TOKEN_KEY, token);
       pushToken = token;
     }

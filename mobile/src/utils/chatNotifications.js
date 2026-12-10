@@ -1,5 +1,7 @@
 import * as Notifications from 'expo-notifications';
-import client from '../api/client';
+import client, { API_BASE_URL } from '../api/client';
+import { SplixChats } from '../../modules/splix-alarm';
+import { isServerId } from './serverId';
 
 /**
  * A chat message's notification, with "Reply" and "Mark as read" on it.
@@ -14,6 +16,13 @@ import client from '../api/client';
  * JavaScript is running (usePushNotifications), and through the background
  * task when it is not (reminderPushTask). Sometimes both, so each press is
  * remembered and done once.
+ *
+ * On an Android build that has SplixChats, none of that applies: the phone
+ * stacks a chat's messages into one notification itself, WhatsApp-style, and
+ * its buttons (Reply, Mark as read, Mute) go to the server without any
+ * JavaScript (modules/splix-alarm, ChatNotifications.kt). This file only
+ * tells it where the server is, takes a chat's notification down when the
+ * chat is opened, and says which chat a tapped notification is for.
  */
 export const CHAT_CATEGORY = 'chat-message';
 const REPLY = 'reply';
@@ -117,6 +126,14 @@ export const handleChatAction = async (response) => {
  * have been seen. Pass { groupId } or { conversationId }.
  */
 export const clearChatNotifications = async ({ groupId, conversationId }) => {
+  if (SplixChats) {
+    const key = groupId ? `g:${groupId}` : `d:${conversationId}`;
+    try {
+      SplixChats.clearChat(key);
+    } catch {
+      // The notification stays until swiped away.
+    }
+  }
   try {
     const shown = await Notifications.getPresentedNotificationsAsync();
     await Promise.all(
@@ -132,3 +149,42 @@ export const clearChatNotifications = async ({ groupId, conversationId }) => {
     // They stay until swiped away.
   }
 };
+
+// Where the stacked notifications' buttons send their presses. Safe to repeat.
+export const connectChatNotifications = () => {
+  try {
+    SplixChats?.setChatApi(API_BASE_URL);
+  } catch {
+    // The buttons say "not sent", and the chat can still be opened.
+  }
+};
+
+/**
+ * The chat whose stacked notification was tapped, as [screen, params], or
+ * null. Once. Any app can hand the launch screen such a tap, so ids that are
+ * not server ids lead nowhere (the phone refuses those first as well).
+ */
+export const takeChatRoute = () => {
+  let chat = null;
+  try {
+    chat = SplixChats ? SplixChats.takeChatOpen() : null;
+  } catch {
+    return null;
+  }
+  if (chat?.type === 'chat' && isServerId(chat.groupId)) {
+    return ['GroupChat', { groupId: chat.groupId, initialTab: 'chat' }];
+  }
+  if (chat?.type === 'dm' && isServerId(chat.conversationId)) {
+    return ['DirectChat', { conversationId: chat.conversationId }];
+  }
+  return null;
+};
+
+// A stacked notification was tapped while the app was running. Returns the
+// subscription (or a no-op one).
+export const addChatOpenListener = (listener) =>
+  SplixChats
+    ? SplixChats.addListener('onChatEvent', (event) => {
+        if (event?.type === 'open') listener();
+      })
+    : { remove: () => {} };
