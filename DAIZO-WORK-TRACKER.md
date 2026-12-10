@@ -3,7 +3,7 @@
 Everything Rishi asked for on 7 Dec, in the order we will do it.
 We do one step at a time. A step is ticked only when it is really finished.
 
-- [ ] = not done   - [x] = done   - [~] = started / waiting
+- [ ] = not done   - [x] = done   - [~] = started / waiting   - [-] = on hold, not needed now
 - **Me** = Claude, **You** = Rajeev, **Rishi** = Rishi's side
 
 Rishi's folder: `Downloads\Daizo for Rajeev - 7 Dec 2026 (v2, merged)`
@@ -20,14 +20,14 @@ Live on the server (updated 9 Dec, 2dbcb12): Tell Daizo on OpenAI (works, checke
 - [ ] Send Rishi `MESSAGE-TO-RISHI-4.md` + the live results (and 2 + 3 if not sent yet)
 - [x] One bill scan on the server (9 Dec): about Rs 0.31 per scan ($0.0036, 3,392 / 44 tokens, mostly the picture), 5.4 s. That photo (the Tea receipt) was not read as a bill, so every field came back empty, as it should
 - [ ] One scan of a real bill, to see the amount, shop, date and category come out right (add a bill photo to a Just me expense in the app, then run the same command again)
-- [ ] MSG91: copy the AuthKey into the admin panel card "MSG91 (phone sign-in SMS)", add test number +919999999999=123456
+- [-] On hold (10 Dec, your call: login stays email + code; the app hides phone login): MSG91 AuthKey + test number. Only if phone login comes back
 - [ ] Apple: try our .p8 in "Sign in with Apple (account deletion)"; fill "Apple push (iPhone calls)"
 - [ ] Face scan: AWS account is made (9 Dec). Next: a user that may only use Rekognition, its access key in the admin panel card "Amazon Rekognition (face scan)", the AWS AI opt-out (Step 14)
 - [ ] GitHub: make the repo private
-- [ ] Server setting ANDROID_CERT_SHA256 (invite links open the Android app); before the APK
+- [ ] Server: git pull + docker compose up -d --build (b8d3352: receipt, HEIC Face Scan, both package names), and in backend/.env ANDROID_PACKAGE=com.splity.app,com.daizo.app + ANDROID_CERT_SHA256 (release SHA-256) so invite links open the Android app
 
 **Waiting on Rishi**
-- [ ] MSG91: finish KYC, send the DLT-approved OTP template ID, add funds before launch
+- [-] On hold (10 Dec, email login only): MSG91 KYC, template ID, funds
 - [ ] Credits: pack product IDs + credits each, RevenueCat access, `Purchases.logIn(user._id)` in the app, price of a voice command after 50 free
 - [ ] Daizo Plus: subscription product IDs, what Plus unlocks, the free limits (he will send)
 - [ ] Apple: is "Sign in with Apple" ticked on key 5QJMAWT5T2; is his push key the same; send `authorizationCode` on Apple sign-in
@@ -38,10 +38,11 @@ Live on the server (updated 9 Dec, 2dbcb12): Tell Daizo on OpenAI (works, checke
 **Me, as soon as I can**
 - [x] Real Tell Daizo answers + cost per command (9 Dec, text for Rishi given in chat)
 - [ ] **Later (you said 9 Dec, "remind me later"): speed up Tell Daizo.** Live it takes 3 to 9 seconds, Rishi wants about 3. The model barely thinks (130 to 160 output tokens), so measure first: log OpenAI's own time, run the test 2 to 3 times. Then a "Tell Daizo thinking" none / low switch on the OpenAI card (switch back any time), and give the model the coming week as a list so dates stay right without thinking. Compare the same commands plus harder ones before choosing.
-- [ ] Check phone login live with your number (after the MSG91 template ID)
+- [-] On hold (10 Dec, email login only): check phone login live
 - [x] Build Amazon Rekognition face scan (built 8 Dec; switches on when the AWS key is in)
 - [x] Rishi's 9 Dec asks (Step 15)
-- [ ] Android app build (Step 12), then hand everything back (Step 13)
+- [~] Android app build (Step 12): build 29 APK/AAB done 10 Dec (versionCode 5); phone test + hand back (Step 13) left
+- [ ] Google sign-in on Android: Android OAuth client (com.splity.app + release SHA-1) in Google Cloud project #767903745715 (not Firebase); you are doing it with me 10 Dec
 
 ---
 
@@ -271,11 +272,11 @@ No RevenueCat and no Daizo Plus for now: the app launches free, on the monthly f
 
 ### Step 17. Rishi's build 25 for Android (10 Dec)
 Rishi sent the whole app as one zip (build 24, then build 25 = build 24 + the new My Tasks screen). Build it as it is: no screen, text or colour changes.
-- [ ] Me: APK + AAB from build 25, package com.splity.app (his handover: keep it until the switch below is done), versionCode 4 (build 24/25 and our last build were 3), signed with our release key. Built in C:\daizo-b25\daizo, outside the repo
+- [x] Me (done, then replaced by build 29 below): APK + AAB from build 25, package com.splity.app (his handover: keep it until the switch below is done), versionCode 4 (build 24/25 and our last build were 3), signed with our release key. Built in C:\daizo-b25\daizo, outside the repo
 - [x] Me: group expenses save and return `receipt` (the bill photo link); `createdBy` was already returned. Uncommitted
 - [x] Me: assetlinks.json lists both com.splity.app and com.daizo.app (ANDROID_PACKAGE takes several), so the package switch needs no server change later. Uncommitted. **Check the VPS backend/.env:** if it has `ANDROID_PACKAGE=com.splity.app`, change it to `com.splity.app,com.daizo.app` or delete the line
 - [x] Me: Face Scan turns iPhone HEIC into JPEG first (new library heic-decode, your OK 10 Dec; runs in a worker thread), for both engines; HEIC gallery photos that failed before are scanned again once at start-up. Tried on a real iPhone photo here (4032 x 3024, 3 s). 756 of 756 tests pass. Uncommitted
-- [ ] You: package switch to com.daizo.app (Rishi's handover): Firebase Android app + google-services.json, Google sign-in client, Play Console app. Only if com.splity.app is NOT already public on Play with real users
+- [ ] DECIDED 10 Dec: switch Android to com.daizo.app now (no new com.splity.app client). You: Google Cloud project #767903745715 Android client com.daizo.app + release SHA-1; Firebase Android app com.daizo.app + google-services.json to Downloads; server .env ANDROID_PACKAGE=com.daizo.app,com.splity.app + ANDROID_CERT_SHA256. Me: app.json package + google-services.json, versionCode 6, rebuild. Later: Play Console app + Play signing SHA-1 as one more com.daizo.app client. Was: package switch to com.daizo.app (Rishi's handover): Firebase Android app + google-services.json, Google sign-in client, Play Console app. Only if com.splity.app is NOT already public on Play with real users
 
 ---
 
@@ -333,3 +334,6 @@ Rishi sent the whole app as one zip (build 24, then build 25 = build 24 + the ne
 - Don't remove or hide any screen or button without asking Rishi.
 - Tell Rishi before building if something won't work as written.
 - Keep: name Daizo, iPhone com.daizo.app, Android com.splity.app, the plugins folder, the alarm module and tone.
+
+- [x] Me (10 Dec): repo mobile/ is now build 29 (48629cb) + com.daizo.app v6 (6739d38) + the approved 7 Dec Android work back (a657dfa: chat Reply/Mark as read, no-account sign-up offer, swipe viewer, small fixes). APK/AAB built from C:splitxmobile. Note for Rishi: MESSAGE-TO-RISHI-5.md
+- [x] Me (earlier the same day): Rishi's build 29 (10 Dec, replaces 25): 12 app files changed (My Tasks All/Just me/Groups filter, swipe between group tabs, simpler task form, pull-down sheets + dark-backdrop fix), no new libraries, no server change. Built as com.splity.app, versionCode 5, release key; APK + AAB in Downloads (daizo-android-build29-v5). Only app.json versionCode changed
