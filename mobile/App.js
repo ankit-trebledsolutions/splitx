@@ -1,7 +1,9 @@
 import React, { useMemo } from 'react';
 import { NavigationContainer, DarkTheme, DefaultTheme } from '@react-navigation/native';
+import { View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import gestureHandler from './src/utils/gestureHandler';
 import { ThemeProvider, useTheme } from './src/theme';
 import { BrandingProvider } from './src/branding/BrandingProvider';
 import { InviteLinkProvider } from './src/invites/InviteLinkProvider';
@@ -76,10 +78,16 @@ const AppShell = () => {
   );
 };
 
+// The gesture library's root, which the swipes between tabs need (see
+// SwipePager). A plain view on a build made before the library was added.
+const GestureRoot = gestureHandler ? gestureHandler.GestureHandlerRootView : View;
+
 export default function App() {
   return (
-    <ThemeProvider>
-      <AppShell />
-    </ThemeProvider>
+    <GestureRoot style={{ flex: 1 }}>
+      <ThemeProvider>
+        <AppShell />
+      </ThemeProvider>
+    </GestureRoot>
   );
 }

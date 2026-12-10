@@ -281,9 +281,12 @@ Rishi sent the whole app as one zip (build 24, then build 25 = build 24 + the ne
 ### Step 18. Swipe between tabs (Rishi's ask, 10 Dec)
 - [x] Me: the 5 bottom tabs follow the finger and the next one slides in, like WhatsApp (new SwipePager.js + createSwipeTabNavigator.js; the same tab bar). Inside a group the tabs follow the finger too (replaces the old swipe that switched on lift). Right swipe on a message stays Reply; left-edge Back kept
 - [x] Me: bottom sheets already follow the finger from the top strip; the two choice pickers (SelectField, SearchSelectField) now move from anywhere while their list is at the top. Forms keep the top strip (a date wheel must not drag the sheet)
-- [x] Me: versionCode 7, APK + AAB built from C:\splitx\mobile. Bundles fine; not tried on a phone yet. Uncommitted
-- [ ] You: install v7 over v6 and try the swipes (tabs, inside a group, Reply on a message, a picker sheet)
-- [ ] Rishi: check the same on iPhone (in MESSAGE-TO-RISHI-5.md, part 5)
+- [x] Me: versionCode 7, APK + AAB built from C:\splitx\mobile, committed and pushed (3afe327, b1aec84)
+- [x] You: tried v7 on the phone (10 Dec video): tapping a tab slid the page, but finger swipes did nothing (the list under the finger scrolled up/down instead)
+- [x] Me: fix: added react-native-gesture-handler (native), so Android decides sideways vs up/down the moment the finger moves. App.js root wrapped; old builds fall back to the JS swipe. versionCode 8, new APK + AAB (Downloads\daizo-android-v8.apk/.aab). Committed and pushed
+- [x] Me: tested on the emulator, recorded (C:\splitx\swipe-test-*.mp4, not in git): v7 failed 3 of 3 swipes on Home (even a straight one); v8 passed all: Home → Groups → Tasks → Expenses, inside a group Chat ↔ Expenses ↔ Tasks, up/down scroll stays on the tab, swipe right on a message = Reply
+- [ ] You: install v8 over v7 on your phone and try the swipes (swipe over the middle of the screen, not on a sideways row like Upcoming Trips)
+- [ ] Rishi: rebuild iOS (new native library) and check the same on iPhone (in MESSAGE-TO-RISHI-5.md, part 5)
 
 ---
 

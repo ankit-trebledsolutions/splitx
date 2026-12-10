@@ -3,11 +3,11 @@ Hi Rishi, the Android app from your build 29 is ready, with the new name com.dai
 **1. The Android build**
 - Built from your build 29 zip, signed with our release key (never the debug key).
 - Package: **com.daizo.app** (done before any Play release, as your handover asked). com.splity.app was never on Play.
-- **versionCode 7** (builds 25 and 29 went to testers as 4 and 5, the first com.daizo.app build as 6). versionName 1.1.0.
+- **versionCode 8** (builds 25 and 29 went to testers as 4 and 5, the first com.daizo.app build as 6, the first swipe build as 7). versionName 1.1.0.
 - Nothing failed to build.
 
 **2. Files changed in your code**
-- `app.json`: `android.package` com.splity.app → com.daizo.app, `android.versionCode` 3 → 7
+- `app.json`: `android.package` com.splity.app → com.daizo.app, `android.versionCode` 3 → 8
 - `google-services.json`: replaced with the new one from Firebase (it has both com.daizo.app and com.splity.app)
 - Our 7 Dec Android work that was not in build 29 is added back (approved here for launch):
   - stacked chat notifications on Android with Reply and Mark as read: new files in `modules/splix-alarm/android` (ChatNotifications.kt, ChatThread.kt, ChatActionReceiver.kt, splix_ic_chat.xml, ChatTest.kt), small additions in SplixAlarmModule.kt, SplixMessagingService.kt, AndroidManifest.xml, `modules/splix-alarm/index.js`, `src/utils/chatNotifications.js`, `src/utils/pushNotifications.js`, `src/hooks/usePushNotifications.js`, `src/api/notifications.api.js`, `src/screens/group/ChatTab.js`
@@ -30,9 +30,13 @@ Hi Rishi, the Android app from your build 29 is ready, with the new name com.dai
 - Face Scan: iPhone HEIC photos are turned into JPEG on the server first; old HEIC gallery photos that failed are scanned again once
 - Login stays as it is today (email + password, with the code by email at sign-up, plus Google and Apple). The email-code login and phone login (MSG91) stay unused, as hidden in your build; no new server routes for them
 
-**5. Swiping between tabs, as you asked (JavaScript only, no native change)**
+**5. Swiping between tabs, as you asked (one new native library: please rebuild iOS)**
+- **New library: `react-native-gesture-handler` ~2.28.0** (added with `npx expo install`, the version Expo SDK 54 expects). Please run `npx expo prebuild` / `pod install` and rebuild iOS. Why: the first version (JavaScript only) failed on a real Android phone. Most finger swipes did nothing, because the list under the finger started scrolling as soon as the finger drifted a little up or down, before JavaScript could claim the swipe. The library decides on the UI thread instead: sideways first = change tab, up/down first = scroll.
+  - `App.js`: everything is wrapped in `GestureHandlerRootView` (the library needs it at the root)
+  - new `src/utils/gestureHandler.js`: loads the library only if its native part is in the build; an older build falls back to the JavaScript swipe instead of crashing
+  - `SwipePager.js` uses a `Gesture.Pan()` (starts after 10 pt sideways, gives up after 20 pt up/down, only toward a tab that exists)
 - The 5 bottom tabs (Home, Groups, Tasks, Expenses, Profile): the page follows the finger and the next tab slides in, as in WhatsApp. The tab bar is the same one as before (React Navigation's own `BottomTabBar`); only the pages changed.
-  - new `src/components/SwipePager.js` (the pages side by side, PanResponder + Animated)
+  - new `src/components/SwipePager.js` (the pages side by side, moved with Animated)
   - new `src/navigation/createSwipeTabNavigator.js` (stands in for createBottomTabNavigator: same screens, options, tab taps, `navigate('Groups')`, focus and Back)
   - `src/navigation/MainTabs.js`: uses it (3 lines)
   - `src/screens/MyGroupsScreen.js`: fetches the groups once quietly when the page is first drawn (it sits beside Home now), so the first swipe does not show "No groups yet"
