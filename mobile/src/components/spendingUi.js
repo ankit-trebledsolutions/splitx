@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import EmojiIcon from './EmojiIcon';
 import Svg, { Circle, G } from 'react-native-svg';
 import { tasksLook } from './tasksUi';
 import { categoryOf } from '../utils/spending';
@@ -13,21 +14,26 @@ import { useStyles, useTheme } from '../theme';
  * and group pills, thin bars, the round back button and the month switcher.
  */
 
-// A category's emoji on a tile tinted with its colour.
+// A category's line icon on a round tile tinted with its colour.
 export const CategoryTile = ({ category, size = 38 }) => {
+  const theme = useTheme();
   const meta = categoryOf(category);
   return (
     <View
       style={{
         width: size,
         height: size,
-        borderRadius: size * 0.3,
+        borderRadius: size / 2,
         backgroundColor: `${meta.color}29`,
         alignItems: 'center',
         justifyContent: 'center',
       }}
     >
-      <Text style={{ fontSize: size * 0.45 }}>{meta.emoji}</Text>
+      {meta.icon ? (
+        <Ionicons name={meta.icon} size={size * 0.47} color={theme.ink(meta.color)} />
+      ) : (
+        <Text style={{ fontSize: size * 0.45 }}>{meta.emoji}</Text>
+      )}
     </View>
   );
 };
@@ -97,9 +103,9 @@ export const KindPill = ({ group, label, emoji }) => {
   const text = label ?? (mine ? 'Just me' : group.name ?? 'Group');
   const mark = emoji ?? (mine ? null : groupTypeMeta(group.groupType).emoji);
   return (
-    <View style={[styles.pill, { backgroundColor: mine ? look.greenTint : look.blueTint }]}>
+    <View style={[styles.pill, styles.pillRow, { backgroundColor: mine ? look.greenTint : look.blueTint }]}>
+      {mark ? <EmojiIcon emoji={mark} size={11} color={mine ? look.green : look.blue} /> : null}
       <Text style={[styles.pillText, { color: mine ? look.green : look.blue }]} numberOfLines={1}>
-        {mark ? `${mark} ` : ''}
         {text}
       </Text>
     </View>
@@ -148,6 +154,7 @@ export const BackHeader = ({ title, subtitle, emoji, onBack, right, style }) => 
 
 // A small round button with an emoji: 🎯 Budgets, ⏰ Reminders.
 export const EmojiButton = ({ emoji, onPress, label }) => {
+  const theme = useTheme();
   const styles = useStyles(makeStyles);
   return (
     <TouchableOpacity
@@ -158,7 +165,7 @@ export const EmojiButton = ({ emoji, onPress, label }) => {
       accessibilityRole="button"
       accessibilityLabel={label}
     >
-      <Text style={styles.emojiButtonText}>{emoji}</Text>
+      <EmojiIcon emoji={emoji} size={19} color={theme.text} />
     </TouchableOpacity>
   );
 };
@@ -191,7 +198,8 @@ const makeStyles = (theme) => {
   return StyleSheet.create({
     track: { width: '100%', backgroundColor: theme.overlay, overflow: 'hidden' },
     pill: { borderRadius: 7, paddingHorizontal: 7, paddingVertical: 3, maxWidth: 130 },
-    pillText: { fontSize: 11, fontWeight: '800' },
+    pillText: { fontSize: 11, fontWeight: '800', flexShrink: 1 },
+    pillRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
     back: {
       width: 36,
       height: 36,

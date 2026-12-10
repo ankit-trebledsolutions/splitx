@@ -407,21 +407,6 @@ const GalleryTab = ({
     title: viewingMine ? 'You' : viewing.uploadedBy?.name,
     caption: viewing.caption,
   };
-  // The photos on show (this filter), so the viewer swipes from one to the
-  // next. Videos open in their own player and are skipped here.
-  const swipePhotos = visible.filter((p) => !isVideo(p));
-  const swipeAt = viewing && !viewingVideo ? swipePhotos.findIndex((p) => p._id === viewing._id) : -1;
-  const swipeList =
-    swipeAt >= 0
-      ? swipePhotos.map((p) => ({
-          key: p._id,
-          uri: uriOf(p),
-          title: p.uploadedBy?._id === currentUserId ? 'You' : p.uploadedBy?.name,
-          caption: p.caption,
-        }))
-      : viewed && !viewingVideo
-        ? [viewed]
-        : [];
 
   return (
     <>
@@ -544,9 +529,7 @@ const GalleryTab = ({
     />
 
     <ImageViewer
-      images={swipeList}
-      index={viewing && !viewingVideo ? Math.max(swipeAt, 0) : null}
-      onIndexChange={(i) => swipeAt >= 0 && swipePhotos[i] && setViewing(swipePhotos[i])}
+      image={!viewingVideo && viewed}
       onClose={() => setViewing(null)}
       onSave={() => saveOne(viewing)}
       saving={Boolean(viewing) && savingIds.has(viewing._id)}

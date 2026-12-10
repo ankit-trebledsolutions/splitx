@@ -173,7 +173,7 @@ const ReminderSheet = ({
             setTitle(text);
             if (error) setError('');
           }}
-          placeholder="e.g. Buy Shibuya Sky tickets"
+          placeholder="e.g. Book the cab to the airport"
           error={error || undefined}
           maxLength={200}
           inputStyle={styles.titleInput}

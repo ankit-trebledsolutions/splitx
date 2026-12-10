@@ -10,7 +10,7 @@ const COMPANY = 'Daizo';
 const SUPPORT_EMAIL = 'support@daizo.app';
 const PRIVACY_EMAIL = 'privacy@daizo.app';
 
-export const LEGAL_UPDATED = '4 December 2026';
+export const LEGAL_UPDATED = '9 December 2026';
 
 const terms = {
   title: 'Terms of Service',
@@ -114,7 +114,7 @@ const terms = {
     {
       title: '12. Ending your use',
       body:
-        `You can stop using Daizo at any time and ask us to delete your account at ${SUPPORT_EMAIL}. ` +
+        `You can stop using Daizo at any time and delete your account from Profile → Delete account, or by writing to ${SUPPORT_EMAIL}. ` +
         'We may suspend or close an account that breaks these Terms, harms other people or the service, or ' +
         'where the law requires it. Records you added to a group (for example an expense that other members ' +
         'rely on) may stay visible to that group after you leave, without your profile details where possible.',
@@ -170,7 +170,7 @@ const privacy = {
       body:
         'Daizo asks for a permission only when a feature needs it, and you can refuse or switch it off later ' +
         'in your phone\'s settings:\n' +
-        '•  Camera and microphone: group calls, taking photos and recording voice notes.\n' +
+        '•  Camera and microphone: group calls, taking photos and recording voice notes and Tell Daizo voice commands.\n' +
         '•  Photos and media: choosing pictures and videos to share, and saving group photos to your phone.\n' +
         '•  Contacts: showing your contacts so you can pick who to invite. Your address book is read on your ' +
         'phone and is not uploaded.\n' +
@@ -214,9 +214,12 @@ const privacy = {
         '•  Calls (Stream): carries voice and video calls. Calls are not recorded by Daizo.\n' +
         '•  Notifications (Expo, Google Firebase, Apple): deliver alerts to your phone.\n' +
         '•  Email (Resend): sends codes and account emails.\n' +
+        '•  SMS (MSG91): sends your one-time sign-in code if you sign in with a phone number.\n' +
         '•  Sign-in (Google, Apple): if you choose to sign in with them.\n' +
         '•  AI trip planning (OpenAI): receives the trip details you enter (such as destination, dates and ' +
         'preferences) when you ask for a plan.\n' +
+        '•  Tell Daizo voice commands (OpenAI): receives the recording or text of a command you give, to turn it ' +
+        'into a reminder, task, list item or expense for you to confirm. Recordings are not kept after they are processed.\n' +
         '•  Places (Geoapify): receives the place or area you search for.\n\n' +
         'These companies may process data in countries other than your own. We may also disclose ' +
         'information if the law requires it or to protect people\'s safety.',
@@ -227,7 +230,7 @@ const privacy = {
         'We keep your information while your account is open. When you delete something it is removed from ' +
         'the app, and from backups within a reasonable time. When your account is deleted we delete or ' +
         'anonymise your personal details; records that other group members rely on, such as a shared expense, ' +
-        'may be kept without your profile details. Security logs are kept for a limited time.',
+        'may be kept without your profile details. Backups are cleared within 30 days and security logs are kept for up to 90 days.',
     },
     {
       title: '9. Keeping it safe',
@@ -241,7 +244,8 @@ const privacy = {
       body:
         'You can view and change your profile in the app, leave a group, delete content you posted and switch ' +
         'permissions and notifications off on your phone. You can ask us for a copy of your personal ' +
-        `information, to correct it, or to delete your account, by writing to ${PRIVACY_EMAIL}. Depending on ` +
+        `information or to correct it by writing to ${PRIVACY_EMAIL}. You can delete your account at any time from ` +
+        'Profile → Delete account in the app; it is deleted within 30 days. Depending on ' +
         'where you live you may have further rights under your local data protection law, including the right ' +
         'to complain to your data protection authority.',
     },

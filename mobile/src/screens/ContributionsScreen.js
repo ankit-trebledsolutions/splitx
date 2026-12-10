@@ -295,7 +295,7 @@ const ContributionsScreen = ({ route, navigation }) => {
                 />
               </View>
               <View style={styles.ledgerBody}>
-                <Text style={styles.ledgerTitle} numberOfLines={1}>
+                <Text style={styles.ledgerTitle} numberOfLines={2}>
                   {expense.description}
                 </Text>
                 <Text style={styles.ledgerMeta}>
@@ -402,7 +402,7 @@ const ContributionsScreen = ({ route, navigation }) => {
         <View style={styles.summaryCard}>
           <View style={styles.summaryColumn}>
             <Text style={styles.summaryLabel}>Total Shared Expenses</Text>
-            <Text style={styles.summaryMoney}>{usd(data.totalExpenses)}</Text>
+            <Text style={styles.summaryMoney} numberOfLines={1} adjustsFontSizeToFit>{usd(data.totalExpenses)}</Text>
           </View>
           <View style={styles.summaryDivider} />
           <View style={styles.summaryColumn}>
@@ -557,6 +557,7 @@ const makeStyles = (theme) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 6,
     marginBottom: 5,
   },
   memberStatLabel: { color: theme.textMuted, fontSize: 10 },

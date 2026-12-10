@@ -3,6 +3,7 @@ import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-nati
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import Avatar from './Avatar';
+import EmojiIcon from './EmojiIcon';
 import { useStyles, useTheme } from '../theme';
 
 /**
@@ -12,20 +13,22 @@ import { useStyles, useTheme } from '../theme';
  * and the gradient "+ Task" pill.
  */
 
-// Colours of the concept that the app's palette has no name for.
+// The Tasks screens draw with the app's own palette (the same teal, cards and
+// borders as Home, Groups and Expenses), so they feel like one app. Only the
+// status colours (orange, blue, red, amber) have no palette name.
 export const tasksLook = (theme) => ({
-  // Green as text and icons / as a fill (dark ink on top) / as a card tint.
-  green: theme.isDark ? '#1DE9A0' : '#0B7F73',
-  greenFill: '#1DE9A0',
-  greenTint: theme.isDark ? '#0D241D' : '#DCFCE7',
-  greenBorder: theme.isDark ? '#1DE9A0' : '#0B7F73',
+  // Teal as text and icons / as a fill (dark ink on top) / as a card tint.
+  green: theme.accentGreen,
+  greenFill: theme.accentFill,
+  greenTint: theme.isDark ? 'rgba(0,196,208,0.12)' : 'rgba(14,124,131,0.10)',
+  greenBorder: theme.accentGreen,
   ink: '#04121C',
-  card: theme.isDark ? '#14171C' : '#FFFFFF',
-  cardBorder: theme.isDark ? '#22262D' : '#E3E8EF',
-  seg: theme.isDark ? '#14171C' : '#E6EBF1',
-  segOn: theme.isDark ? '#232A33' : '#FFFFFF',
-  line: theme.isDark ? 'rgba(255,255,255,0.07)' : 'rgba(15,26,32,0.08)',
-  pill: theme.isDark ? '#1E2228' : '#EEF2F6',
+  card: theme.surface,
+  cardBorder: theme.border,
+  seg: theme.surface,
+  segOn: theme.overlayStrong,
+  line: theme.overlay,
+  pill: theme.overlay,
   orange: theme.isDark ? '#FF8A3D' : '#B8560E',
   orangeTint: theme.isDark ? '#33200F' : '#FFEDD5',
   blue: theme.isDark ? '#5B9BFF' : '#2F5FD6',
@@ -48,6 +51,7 @@ export const sameUser = (a, b) => Boolean(a && b) && String(a?._id ?? a) === Str
  *   items: [{ key, label, emoji? }]
  */
 export const SegmentedTabs = ({ items, value, onChange, style }) => {
+  const theme = useTheme();
   const styles = useStyles(makeStyles);
   const scroller = useRef(null);
   const width = useRef(0);
@@ -102,7 +106,11 @@ export const SegmentedTabs = ({ items, value, onChange, style }) => {
               accessibilityState={{ selected: on }}
               accessibilityLabel={item.label}
             >
-              {item.emoji ? <Text style={styles.segEmoji}>{item.emoji}</Text> : null}
+              {item.icon ? (
+                <Ionicons name={item.icon} size={14} color={on ? theme.text : theme.textMuted} />
+              ) : item.emoji ? (
+                <EmojiIcon emoji={item.emoji} size={14} color={on ? theme.text : theme.textMuted} />
+              ) : null}
               <Text style={[styles.segText, on && styles.segTextOn]} numberOfLines={1}>
                 {item.label}
               </Text>
@@ -226,7 +234,7 @@ const HIT = { top: 10, bottom: 10, left: 10, right: 10 };
 const makeStyles = (theme) => {
   const look = tasksLook(theme);
   return StyleSheet.create({
-    seg: { backgroundColor: look.seg, borderRadius: 18, padding: 5 },
+    seg: { backgroundColor: look.seg, borderRadius: 14, padding: 4 },
     // flexGrow: tabs that fit share the whole width; tabs that do not scroll.
     segScroll: { flexDirection: 'row', flexGrow: 1 },
     segItem: {
@@ -234,45 +242,47 @@ const makeStyles = (theme) => {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
-      gap: 6,
-      height: 40,
-      borderRadius: 13,
-      paddingHorizontal: 14,
+      gap: 5,
+      height: 34,
+      borderRadius: 10,
+      paddingHorizontal: 12,
     },
     segItemOn: { backgroundColor: look.segOn },
     segEmoji: { fontSize: 13 },
     // No shrinking: a name is never cut short ("Bef…").
-    segText: { color: theme.textMuted, fontSize: 14, fontWeight: '700' },
+    // Same size as the group's top tabs (Chat, Expenses, Tasks...).
+    segText: { color: theme.textMuted, fontSize: 13, fontWeight: '600' },
     segTextOn: { color: theme.text },
 
     sectionLabel: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      marginTop: 22,
-      marginBottom: 6,
+      marginTop: 18,
+      marginBottom: 4,
     },
-    sectionText: { flex: 1, color: theme.textMuted, fontSize: 12, fontWeight: '800', letterSpacing: 1.6 },
+    sectionText: { flex: 1, color: theme.textMuted, fontSize: 11, fontWeight: '800', letterSpacing: 1.2 },
     sectionRight: { color: theme.textMuted, fontSize: 12, fontWeight: '800', letterSpacing: 1.4 },
 
     tick: {
-      width: 26,
-      height: 26,
-      borderRadius: 8,
+      width: 22,
+      height: 22,
+      borderRadius: 7,
       borderWidth: 2,
       borderColor: theme.isDark ? '#3A424D' : '#A9B4C0',
       alignItems: 'center',
       justifyContent: 'center',
     },
-    tickRound: { width: 28, height: 28, borderRadius: 14 },
+    tickRound: { width: 24, height: 24, borderRadius: 12 },
     tickDone: { backgroundColor: look.greenFill, borderColor: look.greenFill },
 
-    row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14 },
-    rowLine: { borderBottomWidth: 1, borderBottomColor: look.line },
+    // Same type sizes and spacing as the expense rows, so every list looks alike.
+    row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
+    rowLine: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.border },
     rowBody: { flex: 1 },
-    rowTitle: { color: theme.text, fontSize: 17, fontWeight: '600' },
+    rowTitle: { color: theme.text, fontSize: 15, fontWeight: '700' },
     rowTitleDone: { color: theme.textMuted, textDecorationLine: 'line-through' },
-    rowSub: { color: theme.textMuted, fontSize: 14, marginTop: 3 },
+    rowSub: { color: theme.textMuted, fontSize: 12, marginTop: 3 },
     rowRight: { marginLeft: 4, alignItems: 'flex-end' },
 
     chip: { borderRadius: 9, paddingHorizontal: 10, paddingVertical: 5 },

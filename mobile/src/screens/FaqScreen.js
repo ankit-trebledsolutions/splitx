@@ -39,7 +39,7 @@ const FAQS = [
     id: 'delete-account',
     question: 'How do I delete my account?',
     answer:
-      'Reach out via Contact Us and request account deletion. Make sure your group balances are settled first — groups with outstanding balances block deletion.',
+      'Go to Profile and tap Delete account at the bottom. Settle your group balances first: an account that still owes or is owed money in a group cannot be deleted.',
   },
   {
     id: 'data-secure',

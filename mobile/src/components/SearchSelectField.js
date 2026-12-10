@@ -177,6 +177,7 @@ const SearchSelectField = ({
                 </View>
               ) : (
                 <FlatList
+                  {...drag.pullProps}
                   data={shown}
                   keyExtractor={(item) => String(item.value)}
                   renderItem={renderOption}

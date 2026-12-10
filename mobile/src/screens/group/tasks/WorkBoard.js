@@ -112,7 +112,7 @@ const WorkBoard = ({ tasks, currentUserId, onToggle, onOpenTask, onMove }) => {
             subtitle={
               section.key === 'none'
                 ? taskSubtitle(item, currentUserId)
-                : [formatTime(item.dueAt), item.alert?.kind === 'reminder' ? '\u{1F514}' : null].filter(Boolean).join(' ')
+                : [formatTime(item.dueAt), item.alert?.kind === 'reminder' ? 'reminder' : null].filter(Boolean).join(' · ')
             }
             done={item.status === 'done'}
             last={index === section.data.length - 1}
@@ -163,7 +163,7 @@ const WorkBoard = ({ tasks, currentUserId, onToggle, onOpenTask, onMove }) => {
 
         {timerMinutes ? (
           <Text style={styles.meta} numberOfLines={1}>
-            {'⏱️'}  {minutesLabel(timerMinutes)} timer
+            {minutesLabel(timerMinutes)} timer
           </Text>
         ) : null}
         {worker ? (
@@ -186,7 +186,7 @@ const WorkBoard = ({ tasks, currentUserId, onToggle, onOpenTask, onMove }) => {
         {due || people.length ? (
           <View style={styles.cardBottom}>
             <Text style={[styles.meta, styles.metaGrow]} numberOfLines={1}>
-              {due ? `${task.alert?.kind === 'reminder' ? '⏰' : '\u{1F514}'}  ${due}` : ''}
+              {due ? `Due ${due}${task.alert?.kind === 'reminder' ? ' · reminder' : ''}` : ''}
             </Text>
             {people.length === 1 ? <Initial user={people[0]} size={26} /> : null}
             {people.length > 1 ? <MemberAvatars users={people} size={24} max={3} /> : null}

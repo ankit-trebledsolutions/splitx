@@ -125,6 +125,10 @@ const ProfileScreen = ({ navigation }) => {
           <Ionicons name="log-out-outline" size={18} color="#F87171" />
           <Text style={styles.signOutText}>Sign Out</Text>
         </TouchableOpacity>
+
+        <TouchableOpacity style={styles.deleteRow} onPress={() => navigation.navigate('DeleteAccount')} activeOpacity={0.7}>
+          <Text style={styles.deleteText}>Delete account</Text>
+        </TouchableOpacity>
       </ScrollView>
 
       <AppearanceSheet visible={appearanceOpen} onClose={() => setAppearanceOpen(false)} />
@@ -214,6 +218,8 @@ const makeStyles = (theme) => StyleSheet.create({
     paddingVertical: spacing.md,
   },
   signOutText: { color: theme.danger, fontSize: 15, fontWeight: '700' },
+  deleteRow: { alignItems: 'center', paddingVertical: spacing.md, marginTop: spacing.xs },
+  deleteText: { color: theme.textMuted, fontSize: 14, fontWeight: '600', textDecorationLine: 'underline' },
 });
 
 export default ProfileScreen;

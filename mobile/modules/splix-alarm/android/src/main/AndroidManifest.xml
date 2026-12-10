@@ -75,12 +75,6 @@
       android:name=".CallReceiver"
       android:exported="false" />
 
-    <!-- Reply, Mark as read and Mute on a chat's notification, and the
-         notification being swiped away (ChatNotifications). -->
-    <receiver
-      android:name=".ChatActionReceiver"
-      android:exported="false" />
-
     <!-- The incoming call screen, set up the same way as the alarm screen. -->
     <activity
       android:name=".CallActivity"

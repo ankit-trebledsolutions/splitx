@@ -1,5 +1,8 @@
-export const formatMoney = (amount, currency = '₹') =>
-  `${currency}${Math.abs(amount).toFixed(2)}`;
+// Every amount on screen is whole rupees (Rishi, 9 Dec 2026: "remove the decimal
+// everywhere"). Stored amounts keep their paise; only the display rounds.
+const wholeRupees = (amount) => Math.round(Math.abs(Number(amount) || 0)).toLocaleString('en-IN');
+
+export const formatMoney = (amount, currency = '₹') => `${currency}${wholeRupees(amount)}`;
 
 export const formatDate = (value) =>
   new Date(value).toLocaleDateString(undefined, {
@@ -8,11 +11,7 @@ export const formatDate = (value) =>
     year: 'numeric',
   });
 
-export const usd = (amount = 0) =>
-  `₹${Math.abs(amount).toLocaleString('en-IN', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
+export const usd = (amount = 0) => `₹${wholeRupees(amount)}`;
 
 // "2 – 10 Sep" / "28 Sep – 3 Oct" / "2 Sep" / "28 Dec 2026 – 3 Jan 2027"
 export const formatDateRange = (startValue, endValue) => {
@@ -93,11 +92,14 @@ export const initials = (name = '') =>
 
 // "₹38,400" / "₹450.50": Indian digit grouping like usd(), but no ".00" on
 // whole rupees, as the My spending screens show amounts (Just me module).
-export const rupees = (amount = 0) => {
-  const value = Math.round(Math.abs(Number(amount) || 0) * 100) / 100;
-  const whole = Number.isInteger(value);
-  return `₹${value.toLocaleString('en-IN', {
-    minimumFractionDigits: whole ? 0 : 2,
-    maximumFractionDigits: 2,
-  })}`;
+// "Kashish Jamwal" → "Kashish J.": for rows where the full name gets cut off.
+export const shortName = (name = '') => {
+  const parts = String(name ?? '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length < 2) return parts[0] ?? '';
+  return `${parts[0]} ${parts[parts.length - 1][0].toUpperCase()}.`;
 };
+
+// "₹63,508": whole rupees only, for headline totals where paise just add clutter.
+export const rupeesRound = (amount = 0) => `₹${wholeRupees(amount)}`;
+
+export const rupees = (amount = 0) => `₹${wholeRupees(amount)}`;

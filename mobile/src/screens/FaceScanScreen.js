@@ -18,10 +18,12 @@ import ImageViewer from '../components/ImageViewer';
 import AppAlert from '../components/AppAlert';
 import { avatarColor } from '../components/Avatar';
 import { scanFaces, fetchFaceScanStatus } from '../api/gallery.api';
+import { isNoCredits, showNoCredits } from '../components/NoCreditsSheet';
 import { absoluteUrl } from '../utils/attachments';
 import { savePhotoToGallery, SavePermissionError } from '../utils/saveToGallery';
 import { initials } from '../utils/format';
 import { radius, spacing, useStyles, useTheme } from '../theme';
+import { ensureCamera, PICK_COMPATIBLE } from '../utils/mediaAccess';
 
 const NUM_COLUMNS = 3;
 const GRID_GAP = spacing.sm;
@@ -144,6 +146,10 @@ const FaceScanScreen = ({ route, navigation }) => {
       } catch (err) {
         if (!alive.current || quiet) return;
         setPhase('pick');
+        if (isNoCredits(err)) {
+          showNoCredits(err);
+          return;
+        }
         setError(messageFor(err));
       } finally {
         if (alive.current) setRescanning(false);
@@ -163,11 +169,7 @@ const FaceScanScreen = ({ route, navigation }) => {
   };
 
   const takeSelfie = async () => {
-    const permission = await ImagePicker.requestCameraPermissionsAsync();
-    if (!permission.granted) {
-      AppAlert.alert('Camera needed', 'Allow camera access to scan a face.');
-      return;
-    }
+    if (!(await ensureCamera('scan your face'))) return;
     const shot = await ImagePicker.launchCameraAsync({
       mediaTypes: ['images'],
       cameraType: ImagePicker.CameraType.front,
@@ -177,12 +179,7 @@ const FaceScanScreen = ({ route, navigation }) => {
   };
 
   const choosePhoto = async () => {
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      AppAlert.alert('Permission needed', 'Allow photo library access to pick a picture.');
-      return;
-    }
-    const chosen = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
+    const chosen = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8, ...PICK_COMPATIBLE });
     if (!chosen.canceled) scanAsset(chosen.assets[0]);
   };
 

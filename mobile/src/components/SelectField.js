@@ -80,7 +80,7 @@ const SelectField = ({
             <ScrollView
               style={{ maxHeight: height * 0.6 }}
               keyboardShouldPersistTaps="handled"
-              alwaysBounceVertical={false}
+              {...drag.pullProps}
             >
               {options.map((option) => {
                 const active = option.value === value;

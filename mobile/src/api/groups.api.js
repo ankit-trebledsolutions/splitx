@@ -115,6 +115,13 @@ export const createExpense = async (groupId, payload) => {
   return data.data.expense;
 };
 
+// Edit a group expense (whoever added it, or the payer). Same body as
+// createExpense. A server without group edits answers 400/404/405.
+export const updateGroupExpense = async (expenseId, payload) => {
+  const { data } = await client.patch(`/expenses/${expenseId}`, payload);
+  return data.data.expense;
+};
+
 export const fetchExpense = async (expenseId) => {
   const { data } = await client.get(`/expenses/${expenseId}`);
   return data.data.expense;

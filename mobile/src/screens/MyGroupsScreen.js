@@ -7,12 +7,14 @@ import {
   TouchableOpacity,
   RefreshControl,
   StyleSheet,
+  Animated,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import DarkScreen, { TOP_ONLY } from '../components/DarkScreen';
 import SearchField from '../components/SearchField';
+import CollapsingHeader, { useCollapsingHeader } from '../components/CollapsingHeader';
 import AiItineraryModal from '../components/AiItineraryModal';
 import { fetchGroups } from '../api/groups.api';
 import { fetchItineraryGeneration } from '../api/itinerary.api';
@@ -62,6 +64,8 @@ const MyGroupsScreen = ({ navigation, route }) => {
   const styles = useStyles(makeStyles);
   const [groups, setGroups] = useState([]);
   const [query, setQuery] = useState('');
+  const [searching, setSearching] = useState(false);
+  const header = useCollapsingHeader();
   const [refreshing, setRefreshing] = useState(false);
   const [itineraryFor, setItineraryFor] = useState(null);
   // Which category tab is open: 'all' or a group type. Other screens can open
@@ -207,21 +211,89 @@ const MyGroupsScreen = ({ navigation, route }) => {
     );
   };
 
+  const toggleSearch = () => {
+    if (searching) setQuery('');
+    setSearching((open) => !open);
+  };
+
+  // Changing tab shows the title again: the new list starts at the top.
+  const pickCategory = (key) => {
+    header.reset();
+    setCategory(key);
+  };
+
+  const titleBlock = (
+    <View style={styles.titleBlock}>
+      <Text style={styles.title}>My Groups</Text>
+      <Text style={styles.subtitle}>
+        You have {groups.length} active group{groups.length === 1 ? '' : 's'} this month
+      </Text>
+    </View>
+  );
+
+  // Pinned under the top bar while the list scrolls: the search (when open) and the tabs.
+  const stickyBlock = (
+    <View style={styles.stickyBlock}>
+      {searching && category !== 'trip' && (
+        <SearchField
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Find a group..."
+          autoFocus
+          returnKeyType="search"
+          style={styles.search}
+        />
+      )}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.tabs}
+        contentContainerStyle={styles.tabsContent}
+      >
+        {tabs.map((tab) => {
+          const active = category === tab.key;
+          return (
+            <TouchableOpacity
+              key={tab.key}
+              style={[styles.tab, active && { backgroundColor: tab.color, borderColor: tab.color }]}
+              activeOpacity={0.8}
+              onPress={() => pickCategory(tab.key)}
+            >
+              <Ionicons name={tab.icon} size={14} color={active ? '#04121C' : theme.ink(tab.color)} />
+              <Text style={[styles.tabText, active && styles.tabTextActive]}>{tab.label}</Text>
+              <Text style={[styles.tabCount, active && styles.tabTextActive]}>{tab.count}</Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
+    </View>
+  );
+
   return (
     <DarkScreen edges={TOP_ONLY}>
-      {/* Upper container on the raised card background: header, title, search. */}
-      <View style={styles.topArea}>
-        <View style={styles.headerRow}>
-          {navigation.canGoBack() ? (
+      {/* Top bar: back, search and options stay put. */}
+      <View style={styles.headerRow}>
+        {navigation.canGoBack() ? (
+          <TouchableOpacity
+            style={styles.circleButton}
+            onPress={navigation.goBack}
+            activeOpacity={0.7}
+          >
+            <Ionicons name="chevron-back" size={18} color={theme.text} />
+          </TouchableOpacity>
+        ) : (
+          <View style={styles.circleButton} />
+        )}
+        <View style={styles.headerActions}>
+          {category !== 'trip' && (
             <TouchableOpacity
-              style={styles.circleButton}
-              onPress={navigation.goBack}
+              style={[styles.circleButton, searching && styles.circleButtonActive]}
+              onPress={toggleSearch}
               activeOpacity={0.7}
+              accessibilityLabel={searching ? 'Close search' : 'Search groups'}
             >
-              <Ionicons name="chevron-back" size={18} color={theme.text} />
+              <Ionicons name={searching ? 'close' : 'search'} size={17} color={theme.text} />
             </TouchableOpacity>
-          ) : (
-            <View style={styles.circleButton} />
           )}
           <TouchableOpacity
             style={styles.circleButton}
@@ -231,53 +303,27 @@ const MyGroupsScreen = ({ navigation, route }) => {
             <Ionicons name="options-outline" size={17} color={theme.text} />
           </TouchableOpacity>
         </View>
-
-        <Text style={styles.title}>My Groups</Text>
-        <Text style={styles.subtitle}>
-          You have {groups.length} active group{groups.length === 1 ? '' : 's'} this month
-        </Text>
-        {category !== 'trip' && (
-          <SearchField
-            value={query}
-            onChangeText={setQuery}
-            placeholder="Find a group..."
-            style={styles.search}
-          />
-        )}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.tabs}
-          contentContainerStyle={styles.tabsContent}
-        >
-          {tabs.map((tab) => {
-            const active = category === tab.key;
-            return (
-              <TouchableOpacity
-                key={tab.key}
-                style={[styles.tab, active && { backgroundColor: tab.color, borderColor: tab.color }]}
-                activeOpacity={0.8}
-                onPress={() => setCategory(tab.key)}
-              >
-                <Ionicons name={tab.icon} size={14} color={active ? '#04121C' : theme.ink(tab.color)} />
-                <Text style={[styles.tabText, active && styles.tabTextActive]}>{tab.label}</Text>
-                <Text style={[styles.tabCount, active && styles.tabTextActive]}>{tab.count}</Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
       </View>
 
-      {/* Lower area on the deep base background, holding the group list. */}
+      {/* The title scrolls away with the list; the tabs stay pinned. */}
       <View style={styles.panel}>
         {category === 'trip' ? (
-          <TripsScreen navigation={navigation} embedded />
+          <TripsScreen
+            navigation={navigation}
+            embedded
+            onScroll={header.onScroll}
+            padTop={header.padTop}
+          />
         ) : (
-        <SectionList
+        <Animated.SectionList
           sections={sections}
           keyExtractor={(item) => item._id}
           renderItem={renderGroup}
           stickySectionHeadersEnabled={false}
+          onScroll={header.onScroll}
+          scrollEventThrottle={16}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           renderSectionHeader={({ section }) =>
             section.meta ? (
               <View style={styles.sectionHeader}>
@@ -287,10 +333,15 @@ const MyGroupsScreen = ({ navigation, route }) => {
               </View>
             ) : null
           }
-          contentContainerStyle={styles.list}
+          contentContainerStyle={[styles.list, { paddingTop: header.padTop }]}
           showsVerticalScrollIndicator={false}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.textMuted} />
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={theme.textMuted}
+              progressViewOffset={header.padTop}
+            />
           }
           ListEmptyComponent={
             groups.length ? (
@@ -312,6 +363,7 @@ const MyGroupsScreen = ({ navigation, route }) => {
           }
         />
         )}
+        <CollapsingHeader header={header} top={titleBlock} sticky={stickyBlock} background={theme.background} />
       </View>
 
       <TouchableOpacity
@@ -353,13 +405,17 @@ const MyGroupsScreen = ({ navigation, route }) => {
 
 const makeStyles = (theme) => StyleSheet.create({
   emptyPaste: { marginTop: spacing.lg, alignSelf: 'stretch' },
-  topArea: { backgroundColor: theme.card, paddingHorizontal: spacing.lg },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.lg,
   },
+  headerActions: { flexDirection: 'row', gap: spacing.sm },
+  circleButtonActive: { borderColor: theme.accentGreen },
+  titleBlock: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xs },
+  stickyBlock: { paddingHorizontal: spacing.lg },
   circleButton: {
     width: 38,
     height: 38,
@@ -371,9 +427,9 @@ const makeStyles = (theme) => StyleSheet.create({
     justifyContent: 'center',
   },
 
-  title: { color: theme.text, fontSize: 30, fontWeight: '800', marginTop: spacing.sm },
+  title: { color: theme.text, fontSize: 30, fontWeight: '800', marginTop: spacing.xs },
   subtitle: { color: theme.textMuted, fontSize: 14, marginTop: spacing.xs },
-  search: { marginTop: spacing.lg },
+  search: { marginTop: spacing.md },
   tabs: { marginTop: spacing.md, marginBottom: spacing.md, marginHorizontal: -spacing.lg, flexGrow: 0 },
   tabsContent: { paddingHorizontal: spacing.lg, gap: spacing.sm },
   tab: {
@@ -416,7 +472,6 @@ const makeStyles = (theme) => StyleSheet.create({
   panel: {
     flex: 1,
     backgroundColor: theme.background,
-    paddingTop: spacing.md,
   },
   list: { paddingHorizontal: spacing.md, paddingBottom: 120 },
   card: {

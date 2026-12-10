@@ -8,6 +8,8 @@ const FEATURES = {
   ai_itinerary: { label: 'AI itinerary', icon: 'sparkles' },
   call: { label: 'Group call', icon: 'call' },
   tell_daizo: { label: 'Tell Daizo', icon: 'mic' },
+  bill_scan: { label: 'Bill scan', icon: 'receipt' },
+  face_scan: { label: 'Face Scan', icon: 'scan' },
 };
 
 // "12 credits" / "1 credit"
@@ -50,10 +52,6 @@ export const transactionLabel = (tx) => {
       return { title: `Added by ${TEAM}`, icon: 'add-circle' };
     case 'deduct':
       return { title: `Removed by ${TEAM}`, icon: 'remove-circle' };
-    case 'purchase':
-      return { title: 'Credits bought', icon: 'cart' };
-    case 'store_refund':
-      return { title: 'Purchase refunded', icon: 'arrow-undo' };
     default:
       return { title: 'Credits', icon: 'wallet' };
   }
@@ -64,7 +62,9 @@ export const featureAction = (feature) =>
   ({
     ai_itinerary: 'Planning a trip with AI',
     call: 'Starting a group call',
-    tell_daizo: 'Another Tell Daizo command today',
+    tell_daizo: 'A Tell Daizo command',
+    bill_scan: 'Reading a bill',
+    face_scan: 'A Face Scan',
   })[feature] ?? 'This';
 
 // Subject of the message the "Contact support" buttons start.

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet, useWindowDimensions, PanResponder } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
@@ -47,6 +47,7 @@ import {
   appendExpenses,
   setGroupDestination,
   recordPayment,
+  setSimplifyDebts,
 } from '../api/groups.api';
 import { fetchMessages, sendMessage, sendAttachment, deleteMessage } from '../api/chat.api';
 import { fetchTasks, createTask, updateTask } from '../api/tasks.api';
@@ -155,6 +156,28 @@ const GroupChatScreen = ({ route, navigation }) => {
   const { socket, connected } = useSocket();
 
   const [tab, setTab] = useState(initialTab ?? 'chat');
+  // Swipe left or right on a tab's content to move to the next or previous
+  // tab, in the order of the strip. Swipes on things that slide sideways by
+  // themselves (reply on a message, chip rows) stay theirs, and a swipe from
+  // the left edge stays the system's Back.
+  const swipeTabs = useRef([]);
+  const swipeTab = useRef(tab);
+  swipeTab.current = tab;
+  const tabSwipe = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_evt, g) =>
+          g.x0 > 30 && Math.abs(g.dx) > 30 && Math.abs(g.dx) > Math.abs(g.dy) * 2.5,
+        onPanResponderTerminationRequest: () => true,
+        onPanResponderRelease: (_evt, g) => {
+          if (Math.abs(g.dx) < 70 && Math.abs(g.vx) < 0.5) return;
+          const keys = swipeTabs.current;
+          const next = keys[keys.indexOf(swipeTab.current) + (g.dx < 0 ? 1 : -1)];
+          if (next) setTab(next);
+        },
+      }),
+    []
+  );
   const [group, setGroup] = useState(null);
   const [tellOpen, setTellOpen] = useState(false);
 
@@ -188,6 +211,8 @@ const GroupChatScreen = ({ route, navigation }) => {
   const [attractions, setAttractions] = useState([]);
   const [stays, setStays] = useState([]);
   const [loading, setLoading] = useState(true);
+  // Which tabs have their first answer (see loadAll).
+  const [ready, setReady] = useState({});
   // The chat has its own flag so it appears as soon as messages land, without
   // waiting for the other tabs' data.
   const [messagesLoading, setMessagesLoading] = useState(true);
@@ -285,47 +310,47 @@ const GroupChatScreen = ({ route, navigation }) => {
   const loadAll = useCallback(async () => {
     itineraryFetch.current.started += 1;
     const itineraryTicket = itineraryFetch.current.started;
-    try {
-      const [
-        groupData,
-        messageData,
-        expenseData,
-        taskData,
-        reminderData,
-        itineraryData,
-        photoData,
-        attractionData,
-        stayData,
-      ] = await Promise.all([
-        fetchGroup(groupId),
-        fetchMessages(groupId, { limit: MESSAGE_PAGE }).then((page) => {
+    // Each part shows as soon as its own answer arrives, instead of every tab
+    // waiting for the slowest of nine requests (the header and chat used to
+    // sit on a spinner until photos, stays and the rest were all back).
+    const piece = (key, request, show) =>
+      request
+        .then((data) => {
+          if (mounted.current) show(data);
+        })
+        .catch(() => {
+          // That tab stays empty; pulling to refresh or reopening retries.
+        })
+        .finally(() => {
+          if (mounted.current) setReady((now) => (now[key] ? now : { ...now, [key]: true }));
+        });
+    const rest = Promise.all([
+      fetchMessages(groupId, { limit: MESSAGE_PAGE })
+        .then((page) => {
           hasOlder.current = page.length >= MESSAGE_PAGE;
-          setMessages(page);
-          setMessagesLoading(false);
-          return page;
+          if (mounted.current) setMessages(page);
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (mounted.current) setMessagesLoading(false);
         }),
-        fetchExpensePage(groupId),
-        fetchTasks(groupId),
-        fetchReminders(groupId),
-        fetchItinerary(groupId),
-        fetchPhotos(groupId),
-        fetchAttractions(groupId),
-        fetchStays(groupId),
-      ]);
-      setGroup(groupData);
-      showExpensePage(expenseData);
-      setTasks(taskData);
-      setReminders(reminderData);
-      showItinerary(itineraryTicket, itineraryData);
-      setPhotos(photoData);
-      setAttractions(attractionData);
-      setStays(stayData);
+      piece('expenses', fetchExpensePage(groupId), showExpensePage),
+      piece('tasks', fetchTasks(groupId), setTasks),
+      piece('reminders', fetchReminders(groupId), setReminders),
+      piece('itinerary', fetchItinerary(groupId), (days) => showItinerary(itineraryTicket, days)),
+      piece('photos', fetchPhotos(groupId), setPhotos),
+      piece('attractions', fetchAttractions(groupId), setAttractions),
+      piece('stays', fetchStays(groupId), setStays),
+    ]);
+    try {
+      const groupData = await fetchGroup(groupId);
+      if (mounted.current) setGroup(groupData);
     } catch (err) {
       AppAlert.alert('Could not load group', err.message);
     } finally {
-      setLoading(false);
-      setMessagesLoading(false);
+      if (mounted.current) setLoading(false);
     }
+    await rest;
   }, [groupId, showItinerary, showExpensePage]);
 
   // Scrolling to the end of the Expenses tab pulls in the next page.
@@ -876,6 +901,16 @@ const GroupChatScreen = ({ route, navigation }) => {
     },
   });
 
+  // Home's "Add reminder" picked this group: its Reminders tab, sheet open.
+  const newReminder = route.params?.newReminder;
+  useEffect(() => {
+    if (!newReminder) return;
+    setTab('reminders');
+    reminderActions.openNew();
+    navigation.setParams({ newReminder: undefined });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [newReminder, navigation]);
+
   // Both of these open the reminder sheet filled in rather than setting the
   // reminder outright: it rings on people's phones, so the time is confirmed first.
   const handleRemindFromSuggestion = () => {
@@ -1152,6 +1187,33 @@ const GroupChatScreen = ({ route, navigation }) => {
     }
   };
 
+  // Attraction → a day of the itinerary: pick the day, then the usual Add
+  // Activity screen opens with the name and address filled in.
+  const addAttractionToDay = async (attraction) => {
+    let days = itineraryDays;
+    if (!days.length) {
+      try {
+        days = await fetchItinerary(groupId);
+      } catch {
+        days = [];
+      }
+    }
+    if (!days.length) {
+      AppAlert.alert('No itinerary yet', 'Add a day in the Itinerary tab first, then you can put places on it.');
+      return;
+    }
+    const open = (day) =>
+      navigation.navigate('AddActivity', {
+        day,
+        prefill: { title: attraction.name, location: attraction.address ?? '' },
+      });
+    const sorted = [...days].sort((a, b) => (a.dayNumber ?? 0) - (b.dayNumber ?? 0));
+    AppAlert.alert(`Add ${attraction.name} to`, 'Pick a day of the trip.', [
+      ...sorted.slice(0, 8).map((day) => ({ text: `Day ${day.dayNumber} · ${day.title}`, onPress: () => open(day) })),
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  };
+
   const handleAddAttraction = async (payload) => {
     try {
       const attraction = await createAttraction(groupId, payload);
@@ -1159,6 +1221,15 @@ const GroupChatScreen = ({ route, navigation }) => {
       setAttractionPrefill(null);
       setAttractions((prev) => [...prev, attraction]);
       await refreshMessages();
+      // Said out loud, so nobody wonders where the place went.
+      setTimeout(
+        () =>
+          AppAlert.alert('Added to the trip', `${attraction.name} is in Nearby attractions below. Put it on a day too?`, [
+            { text: 'Not now', style: 'cancel' },
+            { text: 'Add to itinerary', onPress: () => addAttractionToDay(attraction) },
+          ]),
+        450
+      );
     } catch (err) {
       AppAlert.alert('Could not add attraction', err.message);
     }
@@ -1292,6 +1363,25 @@ const GroupChatScreen = ({ route, navigation }) => {
     if (mounted.current) setRefreshingExpenses(false);
   };
 
+  // Simplify debts from the Balances card: the group-wide setting (the same
+  // switch as in Group info), then the balances again, as the server now works them out.
+  const [simplifyBusy, setSimplifyBusy] = useState(false);
+  const toggleSimplify = async (next) => {
+    if (simplifyBusy) return;
+    setSimplifyBusy(true);
+    setExpenseTotals((prev) => (prev ? { ...prev, simplifyDebts: next } : prev));
+    try {
+      await setSimplifyDebts(groupId, next);
+      setGroup((prev) => (prev ? { ...prev, simplifyDebts: next } : prev));
+      await refreshList('expenses', fetchExpensePage, showExpensePage);
+    } catch (err) {
+      setExpenseTotals((prev) => (prev ? { ...prev, simplifyDebts: !next } : prev));
+      AppAlert.alert('Could not update Simplify debts', err.message);
+    } finally {
+      if (mounted.current) setSimplifyBusy(false);
+    }
+  };
+
   const settleDebt = (debt) => {
     const from = debt.from?._id;
     const to = debt.to?._id;
@@ -1322,7 +1412,7 @@ const GroupChatScreen = ({ route, navigation }) => {
   };
 
   const openExpense = (expense) => {
-    navigation.navigate('ExpenseDetail', { expenseId: expense._id, groupName: group?.name });
+    navigation.navigate('ExpenseDetail', { expenseId: expense._id, groupName: group?.name, members: group?.members ?? [] });
   };
 
   // What the "+" offers on each tab: everything on Chat, only that tab's own
@@ -1403,10 +1493,11 @@ const GroupChatScreen = ({ route, navigation }) => {
   const memberCount = group?.members?.length ?? 0;
 
   const headerSubtitle = useMemo(() => {
+    if (!group) return '';
     const parts = [`${memberCount} member${memberCount === 1 ? '' : 's'}`];
     if (group?.totalDays) parts.push(`${group.totalDays} days`);
     return parts.join(' · ');
-  }, [memberCount, group?.totalDays]);
+  }, [group, memberCount, group?.totalDays]);
 
   // While the type is still unknown (no hint, group not loaded) the full bar
   // shows, as it always has; it is trimmed only once the group is known not to
@@ -1574,6 +1665,7 @@ const GroupChatScreen = ({ route, navigation }) => {
   // so the nudge can't appear and then take itself back.
   const showAiNudge =
     !loading &&
+    ready.itinerary &&
     !itineraryDays.length &&
     group?.groupType === 'trip' &&
     ai.configured === true &&
@@ -1597,6 +1689,7 @@ const GroupChatScreen = ({ route, navigation }) => {
     stripRef.current?.scrollTo({ x, animated: true });
   }, [shown]);
   const stripTabs = wide ? tabs.filter((item) => item.key !== 'chat') : tabs;
+  swipeTabs.current = stripTabs.map((item) => item.key);
   const tabBarEl = (
     <>
       <View ref={stripFrameRef} style={styles.tabBar}>
@@ -1682,11 +1775,13 @@ const GroupChatScreen = ({ route, navigation }) => {
           hasMore={expensesHasMore}
           loadingMore={loadingMoreExpenses}
           onLoadMore={loadMoreExpenses}
-          loading={loading}
+          loading={loading || !ready.expenses}
           currentUserId={currentUserId}
           onOpenExpense={openExpense}
           onSettle={settleDebt}
           settling={recordingPayment}
+          onToggleSimplify={toggleSimplify}
+          simplifyBusy={simplifyBusy}
           refreshing={refreshingExpenses}
           onRefresh={pullExpenses}
         />
@@ -1696,7 +1791,7 @@ const GroupChatScreen = ({ route, navigation }) => {
         <TasksTab
           group={group}
           tasks={tasks}
-          loading={loading}
+          loading={loading || !ready.tasks}
           currentUserId={currentUserId}
           list={activeTaskList}
           onListChange={setTaskList}
@@ -1714,7 +1809,7 @@ const GroupChatScreen = ({ route, navigation }) => {
       {shown === 'reminders' && (
         <RemindersTab
           reminders={reminders}
-          loading={loading}
+          loading={loading || !ready.reminders}
           onToggle={reminderActions.toggle}
           onOpen={reminderActions.openEdit}
         />
@@ -1746,13 +1841,13 @@ const GroupChatScreen = ({ route, navigation }) => {
           {/* The working view stands in for the empty state only. `aiBusy`
               covers the gap between "done" and the new days arriving, so "No
               itinerary yet" can't flash in between. */}
-          {aiBusy && !itineraryDays.length && !loading ? (
+          {aiBusy && !itineraryDays.length && !loading && ready.itinerary ? (
             <AiWorkingView title={aiRunningText(ai.job, ai.isMine)} />
           ) : (
             <ItineraryTab
               key={itineraryKey}
               days={itineraryDays}
-              loading={loading}
+              loading={loading || !ready.itinerary}
               onAddDay={openDaySheet}
               onEditDay={openEditDay}
               onToggleDone={toggleActivityDone}
@@ -1764,7 +1859,7 @@ const GroupChatScreen = ({ route, navigation }) => {
       {shown === 'gallery' && (
         <GalleryTab
           photos={photos}
-          loading={loading}
+          loading={loading || !ready.photos}
           currentUserId={currentUserId}
           onAddPhoto={openUploadPhotos}
           onFaceScan={openFaceScan}
@@ -1803,9 +1898,10 @@ const GroupChatScreen = ({ route, navigation }) => {
             </>
           }
           attractions={attractions}
-          loading={loading}
+          loading={loading || !ready.attractions}
           currentUserId={currentUserId}
           onToggleSave={handleToggleSaveAttraction}
+          onAddToDay={addAttractionToDay}
           onDelete={handleDeleteAttraction}
           focusId={focusIdFor('attractions')}
           onFocusDone={clearFocus}
@@ -1843,7 +1939,7 @@ const GroupChatScreen = ({ route, navigation }) => {
             ) : null
           }
           stays={stays}
-          loading={loading}
+          loading={loading || !ready.stays}
           organiserId={group?.admin ?? group?.createdBy?._id ?? group?.createdBy}
           onToggleStatus={handleToggleStayStatus}
           onDelete={handleDeleteStay}
@@ -1932,10 +2028,10 @@ const GroupChatScreen = ({ route, navigation }) => {
           activeOpacity={0.7}
           onPress={() => navigation.navigate('GroupDetail', { groupId })}
         >
-          <Avatar name={group?.name ?? '…'} size={36} style={styles.headerAvatar} />
+          <Avatar name={group?.name ?? route.params?.name ?? '…'} size={36} style={styles.headerAvatar} />
           <View style={styles.headerText}>
             <Text style={styles.headerTitle} numberOfLines={1}>
-              {group?.name ?? 'Group'}
+              {group?.name ?? route.params?.name ?? ''}
             </Text>
             <Text style={styles.headerSubtitle} numberOfLines={1}>
               {headerSubtitle}
@@ -2006,8 +2102,10 @@ const GroupChatScreen = ({ route, navigation }) => {
       ) : (
         <>
 {tabBarEl}
+          <View style={styles.swipeArea} {...tabSwipe.panHandlers}>
 {chatEl}
 {othersEl}
+          </View>
 {fabEl}
         </>
       )}
@@ -2116,6 +2214,7 @@ const GroupChatScreen = ({ route, navigation }) => {
 };
 
 const makeStyles = (theme) => StyleSheet.create({
+  swipeArea: { flex: 1 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

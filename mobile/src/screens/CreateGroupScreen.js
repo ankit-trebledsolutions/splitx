@@ -123,13 +123,12 @@ const Step = ({ header, title, subtitle, onBack, footer, children }) => {
 };
 
 const CreateGroupScreen = ({ navigation, route }) => {
-  // "Plan a trip" buttons open this with { groupType: 'trip' } already picked,
-  // and then the "What is this group for?" step is skipped: they said already.
-  const presetType = route?.params?.groupType;
-  const startType = presetType ?? 'home';
+  // "Plan a trip" buttons open this with { groupType: 'trip' } already picked.
+  const startType = route?.params?.groupType ?? 'home';
+  const theme = useTheme();
   const styles = useStyles(makeStyles);
   // 'type' (what is it for) -> 'details' (its name) -> 'lists' (what it manages)
-  const [step, setStep] = useState(presetType ? 'details' : 'type');
+  const [step, setStep] = useState('type');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [groupType, setGroupType] = useState(startType);
@@ -227,7 +226,7 @@ const CreateGroupScreen = ({ navigation, route }) => {
               accessibilityLabel={meta.setupLabel}
             >
               <View style={styles.listIcon}>
-                <Text style={styles.listEmoji}>{meta.emoji}</Text>
+                <Ionicons name={meta.icon} size={20} color={theme.text} />
               </View>
               <View style={styles.listBody}>
                 <Text style={styles.listLabel}>{meta.setupLabel}</Text>
@@ -247,15 +246,10 @@ const CreateGroupScreen = ({ navigation, route }) => {
   if (step === 'details') {
     return (
       <Step
-        header={presetType === 'trip' && isTrip ? 'Plan a trip' : `${typeLabel(groupType)} group`}
-        title={presetType === 'trip' && isTrip ? 'Name your trip' : 'What is it called?'}
+        header={`${typeLabel(groupType)} group`}
+        title="What is it called?"
         subtitle={isTrip ? 'A name, and when the trip starts.' : 'Give the group a name everyone will recognise.'}
-        onBack={() => {
-          if (loading) return;
-          // Opened straight on this step: back is where they came from.
-          if (presetType && navigation.canGoBack()) navigation.goBack();
-          else setStep('type');
-        }}
+        onBack={() => !loading && setStep('type')}
         footer={
           <GradientButton
             pill
@@ -322,7 +316,13 @@ const CreateGroupScreen = ({ navigation, route }) => {
               accessibilityState={{ selected: active }}
               accessibilityLabel={card.label}
             >
-              <Text style={styles.typeEmoji}>{groupTypeMeta(card.value).emoji}</Text>
+              <View style={[styles.typeIcon, { backgroundColor: `${groupTypeMeta(card.value).color}22` }]}>
+                <Ionicons
+                  name={groupTypeMeta(card.value).icon}
+                  size={18}
+                  color={theme.ink(groupTypeMeta(card.value).color)}
+                />
+              </View>
               <Text style={styles.typeLabel}>{card.label}</Text>
               <Text style={styles.typeHint} numberOfLines={1}>
                 {card.hint}
@@ -390,7 +390,14 @@ const makeStyles = (theme) => {
       marginBottom: 12,
     },
     typeCardOn: { borderColor: look.greenBorder, backgroundColor: look.greenTint },
-    typeEmoji: { fontSize: 26, marginBottom: 10 },
+    typeIcon: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: 10,
+    },
     typeLabel: { color: theme.text, fontSize: 17, fontWeight: '800' },
     typeHint: { color: theme.textMuted, fontSize: 13, marginTop: 3 },
     blank: { alignSelf: 'center', paddingVertical: spacing.sm, marginTop: 4 },

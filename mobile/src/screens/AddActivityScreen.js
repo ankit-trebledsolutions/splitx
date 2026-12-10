@@ -41,11 +41,12 @@ const dayDateLabel = (value) =>
 const AddActivityScreen = ({ route, navigation }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
-  const { day, activity } = route.params;
+  // `prefill` { title, location }: a new activity started from an attraction.
+  const { day, activity, prefill } = route.params;
   const editing = Boolean(activity);
 
-  const [name, setName] = useState(activity?.title ?? '');
-  const [location, setLocation] = useState(activity?.location ?? '');
+  const [name, setName] = useState(activity?.title ?? prefill?.title ?? '');
+  const [location, setLocation] = useState(activity?.location ?? prefill?.location ?? '');
   // An existing activity keeps exactly the times it has. The "10:30 AM" and
   // "12:00 PM" starters are for new ones only: on an edit they would quietly
   // give an open-ended activity an end time.
@@ -172,7 +173,7 @@ const AddActivityScreen = ({ route, navigation }) => {
                 setName(text);
                 if (error) setError('');
               }}
-              placeholder="e.g. Shibuya Sky Observation Deck"
+              placeholder="e.g. Hadimba Temple visit"
               placeholderTextColor={theme.textMuted}
             />
             <Ionicons name="pencil" size={13} color={theme.accentBlue} />
@@ -186,7 +187,7 @@ const AddActivityScreen = ({ route, navigation }) => {
               style={styles.fieldInput}
               value={location}
               onChangeText={setLocation}
-              placeholder="e.g. 2-24-12 Shibuya, Tokyo, 150-6145"
+              placeholder="e.g. Hadimba Temple Road, Manali"
               placeholderTextColor={theme.textMuted}
             />
           </View>

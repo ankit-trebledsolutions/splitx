@@ -8,7 +8,10 @@ import {
   StyleSheet,
   Modal,
   Pressable,
+  Image,
+  Animated,
 } from 'react-native';
+import { absoluteUrl } from '../utils/attachments';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect } from '@react-navigation/native';
@@ -19,7 +22,7 @@ import { useAuth } from '../context/AuthContext';
 import { fetchExpense, settleExpense, reopenExpense, deleteExpense } from '../api/groups.api';
 import MessageActionsSheet from '../components/MessageActionsSheet';
 import { radius, spacing, useStyles, useTheme } from '../theme';
-import { usd, formatDate, formatTime } from '../utils/format';
+import { usd, formatDate, formatTime, shortName } from '../utils/format';
 import AppAlert from '../components/AppAlert';
 import { CategoryTile } from '../components/spendingUi';
 import { tasksLook } from '../components/tasksUi';
@@ -27,6 +30,7 @@ import { setCategoryOverride } from '../api/spending.api';
 import { SPENDING_CATEGORIES, categoryOf, monthKeyOf, monthName, spendingKey } from '../utils/spending';
 import { rupees } from '../utils/format';
 import useSheetBottom from '../hooks/useSheetBottom';
+import useSheetDrag from '../hooks/useSheetDrag';
 
 const CATEGORY_LABEL = {
   general: 'General',
@@ -56,6 +60,7 @@ const ExpenseDetailScreen = ({ route, navigation }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   // "Change the category just for you" (Just me module): the picker, and a save under way.
   const [picking, setPicking] = useState(false);
+  const pickDrag = useSheetDrag({ visible: picking, onClose: () => setPicking(false) });
   const [moving, setMoving] = useState(false);
   const sheetBottom = useSheetBottom(spacing.lg);
 
@@ -176,11 +181,18 @@ const ExpenseDetailScreen = ({ route, navigation }) => {
       setMoving(false);
     }
   };
+  const openEdit = () =>
+    navigation.navigate('AddExpense', {
+      groupId: expense.group?._id ?? expense.group,
+      members: route.params?.members ?? expense.group?.members ?? [],
+      expense,
+    });
   const myCategory = categoryOf(expense.myCategory ?? expense.category);
   const countsIn = typeof expense.myShare === 'number' && expense.myShare > 0;
 
   // The ⋯ menu: reopen (when something is marked paid) and delete.
   const menuActions = [
+    manages && { key: 'edit', icon: 'create-outline', label: 'Edit expense', onPress: openEdit },
     paidShares.length && {
       key: 'reopen',
       icon: 'arrow-undo-outline',
@@ -193,13 +205,14 @@ const ExpenseDetailScreen = ({ route, navigation }) => {
   return (
     <DarkScreen>
       <ScreenHeader
-        title={expense.description}
+        title="Expense"
         onBack={navigation.goBack}
         rightIcon="ellipsis-horizontal"
         onRightPress={() => setMenuOpen(true)}
       />
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <Text style={styles.description}>{expense.description}</Text>
         <Text style={styles.amount}>{usd(expense.amount)}</Text>
         <View style={styles.chipRow}>
           <View style={styles.chip}>
@@ -256,19 +269,10 @@ const ExpenseDetailScreen = ({ route, navigation }) => {
                 {index > 0 && <View style={styles.divider} />}
                 <View style={styles.cardRow}>
                   <Avatar name={split.user?.name} size={32} solid />
-                  <View style={styles.splitWho}>
-                    <Text style={styles.splitName} numberOfLines={1}>
-                      {split.user?.name}
-                      {isMe ? ' (You)' : ''}
-                    </Text>
-                    {/* When their share was marked paid (stored by the server
-                        as settledAt). Older payments have no time saved. */}
-                    {split.settled && !isPayerSplit && split.settledAt ? (
-                      <Text style={styles.paidAt} numberOfLines={1}>
-                        Paid {formatDate(split.settledAt)}, {formatTime(split.settledAt)}
-                      </Text>
-                    ) : null}
-                  </View>
+                  <Text style={styles.splitName} numberOfLines={1}>
+                    {shortName(split.user?.name)}
+                    {isMe ? ' (You)' : ''}
+                  </Text>
                   <Text style={styles.splitAmount}>{usd(split.amount)}</Text>
 
                   {split.settled || isPayerSplit ? (
@@ -313,10 +317,14 @@ const ExpenseDetailScreen = ({ route, navigation }) => {
         ) : null}
 
         <Text style={styles.sectionLabel}>Receipt attachment</Text>
-        <View style={styles.receipt}>
-          <Ionicons name="image-outline" size={22} color={theme.textMuted} />
-          <Text style={styles.receiptText}>No receipt attached yet</Text>
-        </View>
+        {expense.receipt ? (
+          <Image source={{ uri: absoluteUrl(expense.receipt) }} style={styles.receiptImage} resizeMode="cover" />
+        ) : (
+          <View style={styles.receipt}>
+            <Ionicons name="image-outline" size={22} color={theme.textMuted} />
+            <Text style={styles.receiptText}>No receipt attached yet</Text>
+          </View>
+        )}
       </ScrollView>
 
       <View style={styles.footer}>
@@ -324,6 +332,13 @@ const ExpenseDetailScreen = ({ route, navigation }) => {
           <Text style={styles.editText}>Delete Expense</Text>
         </TouchableOpacity>
 
+        {!canSettleMine && manages ? (
+          <TouchableOpacity style={styles.settleButton} activeOpacity={0.9} onPress={openEdit}>
+            <LinearGradient colors={theme.gradient} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={styles.settleInner}>
+              <Text style={styles.settleText}>Edit Expense</Text>
+            </LinearGradient>
+          </TouchableOpacity>
+        ) : (
         <TouchableOpacity
           style={styles.settleButton}
           activeOpacity={0.9}
@@ -343,16 +358,17 @@ const ExpenseDetailScreen = ({ route, navigation }) => {
             </Text>
           </LinearGradient>
         </TouchableOpacity>
+        )}
       </View>
 
       <Modal visible={picking} transparent animationType="slide" onRequestClose={() => setPicking(false)}>
         <View style={styles.backdrop}>
           <Pressable style={StyleSheet.absoluteFill} onPress={() => setPicking(false)} accessibilityLabel="Close" />
-          <View style={[styles.sheet, { paddingBottom: sheetBottom }]}>
+          <Animated.View style={[styles.sheet, { paddingBottom: sheetBottom }, pickDrag.sheetStyle]} {...pickDrag.bodyProps}>
             <View style={styles.grabber} />
             <Text style={styles.sheetTitle}>Count my share as</Text>
             <Text style={styles.sheetMeta}>Only your spending changes. The group expense stays as it is.</Text>
-            <ScrollView style={styles.sheetList} showsVerticalScrollIndicator={false}>
+            <ScrollView style={styles.sheetList} showsVerticalScrollIndicator={false} {...pickDrag.listProps}>
               {SPENDING_CATEGORIES.map((option) => {
                 const on = option.key === myCategory.key;
                 return (
@@ -372,7 +388,7 @@ const ExpenseDetailScreen = ({ route, navigation }) => {
                 );
               })}
             </ScrollView>
-          </View>
+          </Animated.View>
         </View>
       </Modal>
 
@@ -430,7 +446,9 @@ const makeStyles = (theme) => StyleSheet.create({
   pickName: { flex: 1, color: theme.text, fontSize: 14, fontWeight: '600' },
   content: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl },
 
-  amount: { color: theme.text, fontSize: 40, fontWeight: '800', textAlign: 'center', marginTop: spacing.sm },
+  receiptImage: { width: '100%', height: 220, borderRadius: radius.lg, marginTop: spacing.sm },
+  description: { color: theme.text, fontSize: 18, fontWeight: '700', textAlign: 'center', marginTop: spacing.sm, paddingHorizontal: spacing.md },
+  amount: { color: theme.text, fontSize: 40, fontWeight: '800', textAlign: 'center', marginTop: spacing.xs },
   chipRow: {
     flexDirection: 'row',
     justifyContent: 'center',
@@ -489,9 +507,7 @@ const makeStyles = (theme) => StyleSheet.create({
     marginTop: spacing.lg,
     marginBottom: spacing.sm,
   },
-  splitWho: { flex: 1 },
-  splitName: { color: theme.text, fontSize: 13, fontWeight: '600' },
-  paidAt: { color: theme.textMuted, fontSize: 11, marginTop: 2 },
+  splitName: { flex: 1, color: theme.text, fontSize: 13, fontWeight: '600' },
   splitAmount: { color: theme.text, fontSize: 14, fontWeight: '700' },
   paid: { color: theme.accentGreen, fontSize: 11, fontWeight: '600', width: 62, textAlign: 'right' },
   pending: { color: theme.warning, fontSize: 11, fontWeight: '600', width: 62, textAlign: 'right' },

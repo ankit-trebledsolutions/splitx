@@ -32,6 +32,7 @@ const NewStaySheet = ({ visible, initial = null, onClose, onSubmit }) => {
   const [amenities, setAmenities] = useState('');
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [error, setError] = useState('');
+  const [priceError, setPriceError] = useState('');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -45,6 +46,7 @@ const NewStaySheet = ({ visible, initial = null, onClose, onSubmit }) => {
     setAmenities('');
     setCalendarOpen(false);
     setError('');
+    setPriceError('');
     setSaving(false);
   }, [visible, initial]);
 
@@ -58,7 +60,7 @@ const NewStaySheet = ({ visible, initial = null, onClose, onSubmit }) => {
     }
     const price = Number(pricePerNight);
     if (!pricePerNight || Number.isNaN(price) || price < 0) {
-      setError('Enter the price per night');
+      setPriceError('Enter the price per night');
       return;
     }
     setSaving(true);
@@ -99,12 +101,12 @@ const NewStaySheet = ({ visible, initial = null, onClose, onSubmit }) => {
           setName(text);
           if (error) setError('');
         }}
-        placeholder="e.g. Shinjuku Granbell Hotel"
+        placeholder="e.g. Snow Valley Resorts"
         error={error || undefined}
       />
 
       <Text style={sheetStyles.label}>Address</Text>
-      <TextField value={address} onChangeText={setAddress} placeholder="e.g. 16-12 Kabukicho, Shinjuku" />
+      <TextField value={address} onChangeText={setAddress} placeholder="e.g. Log Huts Area, Manali" />
 
       {/* Rating and review come later, from the stay's card, once the group
           has actually stayed there. */}
@@ -172,12 +174,16 @@ const NewStaySheet = ({ visible, initial = null, onClose, onSubmit }) => {
         </View>
       </View>
 
-      <Text style={sheetStyles.label}>Price / Night ($)</Text>
+      <Text style={sheetStyles.label}>Price / Night (₹)</Text>
       <TextField
         value={pricePerNight}
-        onChangeText={setPricePerNight}
-        placeholder="95"
+        onChangeText={(text) => {
+          setPricePerNight(text);
+          if (priceError) setPriceError('');
+        }}
+        placeholder="e.g. 3500"
         keyboardType="decimal-pad"
+        error={priceError || undefined}
       />
 
       <Text style={sheetStyles.label}>Amenities</Text>

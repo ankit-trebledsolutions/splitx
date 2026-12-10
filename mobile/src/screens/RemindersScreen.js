@@ -54,7 +54,7 @@ const timeOf = (ms) => {
  * group's own are made from that group. Tapping one edits it, and turns it
  * off or back on for me.
  */
-const RemindersScreen = ({ navigation }) => {
+const RemindersScreen = ({ navigation, route }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const look = tasksLook(theme);
@@ -97,6 +97,15 @@ const RemindersScreen = ({ navigation }) => {
   }, [socket, connected, load]);
 
   const actions = useReminderActions({ groupId: null, userId: user?._id, setReminders });
+
+  // Home's "Add reminder" → Just me: open with the new-reminder sheet up.
+  const newReminder = route?.params?.newReminder;
+  useEffect(() => {
+    if (!newReminder) return;
+    actions.openNew();
+    navigation.setParams({ newReminder: undefined });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [newReminder, navigation]);
 
   const onRefresh = async () => {
     setRefreshing(true);

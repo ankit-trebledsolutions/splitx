@@ -44,6 +44,30 @@ export const uploadReceipt = async (file) => {
   return data.data.url;
 };
 
+// Reads a bill photo (server: OpenAI vision). Resolves to
+// { amount, title, date, category } with any of them null when not found,
+// or null when this server cannot read bills yet (404) or the photo was unreadable.
+export const scanReceipt = async (file) => {
+  const form = new FormData();
+  form.append('photo', file);
+  try {
+    const { data } = await client.post('/expenses/receipt/scan', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 45000,
+    });
+    const found = data?.data ?? null;
+    if (!found) return null;
+    // The total may come as a number or as text ("₹2,940.00"), under a few names.
+    const raw = found.amount ?? found.total ?? found.grandTotal ?? found.totalAmount;
+    const amount = typeof raw === 'number' ? raw : Number(String(raw ?? '').replace(/[^0-9.]/g, ''));
+    return { ...found, amount: amount > 0 ? amount : null };
+  } catch (err) {
+    // Out of credits is the caller's to show; anything else just means no suggestion.
+    if (err?.code === 'NO_CREDITS') throw err;
+    return null;
+  }
+};
+
 // { month, total, personal, groupShare, previousMonthTotal, byCategory: [...] }
 export const fetchSpending = async (month) => {
   const { data } = await client.get('/spending', { params: withTz({ month }) });

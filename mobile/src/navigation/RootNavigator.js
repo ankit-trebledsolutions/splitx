@@ -39,6 +39,8 @@ import TimerScreen from '../screens/TimerScreen';
 import RemindersScreen from '../screens/RemindersScreen';
 import ContributionsScreen from '../screens/ContributionsScreen';
 import ContactUsScreen from '../screens/ContactUsScreen';
+import DeleteAccountScreen from '../screens/DeleteAccountScreen';
+import PhoneLoginScreen from '../screens/PhoneLoginScreen';
 import ReportProblemScreen from '../screens/ReportProblemScreen';
 import MyReportsScreen from '../screens/MyReportsScreen';
 import ReportDetailScreen from '../screens/ReportDetailScreen';
@@ -192,7 +194,7 @@ const RootNavigator = () => {
           <Stack.Screen
             name="AddExpense"
             component={AddExpenseScreen}
-            options={{ headerShown: false, presentation: 'modal' }}
+            options={{ headerShown: false, presentation: 'fullScreenModal' }}
           />
           <Stack.Screen
             name="ExpenseDetail"
@@ -269,6 +271,8 @@ const RootNavigator = () => {
             component={CallScreen}
             options={{ headerShown: false, gestureEnabled: false }}
           />
+          <Stack.Screen name="DeleteAccount" component={DeleteAccountScreen} options={{ headerShown: false }} />
+          <Stack.Screen name="ConfirmPhone" component={PhoneLoginScreen} initialParams={{ mode: 'link' }} options={{ headerShown: false }} />
           <Stack.Screen
             name="ContactUs"
             component={ContactUsScreen}
@@ -315,6 +319,7 @@ const RootNavigator = () => {
           ) : null}
           <Stack.Screen name="Login" component={LoginScreen} options={{ headerShown: false }} />
           <Stack.Screen name="Register" component={RegisterScreen} options={{ headerShown: false }} />
+          <Stack.Screen name="PhoneLogin" component={PhoneLoginScreen} options={{ headerShown: false }} />
           <Stack.Screen
             name="ForgotPassword"
             component={ForgotPasswordScreen}

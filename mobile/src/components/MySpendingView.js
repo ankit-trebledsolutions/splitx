@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Animated, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { AddPill, Card, tasksLook } from './tasksUi';
 import { Bar, CategoryTile, Donut, KindPill, MonthSwitcher } from './spendingUi';
@@ -30,7 +30,7 @@ const categoryLine = (row) => {
  *   onAdd             "+ Add": the Who is this for? sheet
  *   navigation        for Trends and a category's list
  */
-const MySpendingView = ({ month, onMonth, onAdd, navigation }) => {
+const MySpendingView = ({ month, onMonth, onAdd, navigation, onScroll, padTop = 0 }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const look = tasksLook(theme);
@@ -88,10 +88,19 @@ const MySpendingView = ({ month, onMonth, onAdd, navigation }) => {
 
   return (
     <View style={styles.flex}>
-      <ScrollView
-        contentContainerStyle={styles.content}
+      <Animated.ScrollView
+        contentContainerStyle={[styles.content, { paddingTop: padTop }]}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.textMuted} />}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={theme.textMuted}
+            progressViewOffset={padTop}
+          />
+        }
       >
         <MonthSwitcher
           title={monthTitle(month)}
@@ -112,39 +121,41 @@ const MySpendingView = ({ month, onMonth, onAdd, navigation }) => {
           </View>
         ) : (
           <>
-            <View style={styles.summary}>
-              <TouchableOpacity activeOpacity={0.85} onPress={openTrends} accessibilityRole="button" accessibilityLabel={`Spent ${rupees(data.total)}. Open trends`}>
-                <Donut parts={rows.map((row) => ({ value: row.total, color: categoryOf(row.category).color }))} size={132} thickness={18}>
-                  <Text style={styles.spentLabel}>spent</Text>
-                  <Text style={styles.spentValue} numberOfLines={1} adjustsFontSizeToFit>
-                    {rupees(data.total)}
-                  </Text>
-                </Donut>
-              </TouchableOpacity>
-              <View style={styles.split}>
-                <View style={styles.splitRow}>
-                  <KindPill />
-                  <Text style={styles.splitValue}>{rupees(data.personal)}</Text>
-                </View>
-                <View style={styles.splitRow}>
-                  <KindPill label="My share of groups" group={{}} emoji="" />
-                  <Text style={styles.splitValue}>{rupees(data.groupShare)}</Text>
-                </View>
-                {data.previousMonthTotal ? (
+            {/* One clear number, one bar, one line: what I spent, on what, and how it compares. */}
+            <TouchableOpacity
+              style={styles.summary}
+              activeOpacity={0.85}
+              onPress={openTrends}
+              accessibilityRole="button"
+              accessibilityLabel={`Spent ${rupees(data.total)} in ${monthName(month)}. Open trends`}
+            >
+              <Text style={styles.spentLabel}>{`SPENT IN ${monthName(month).toUpperCase()}`}</Text>
+              <View style={styles.totalRow}>
+                <Text style={styles.spentValue} numberOfLines={1} adjustsFontSizeToFit>
+                  {rupees(data.total)}
+                </Text>
+                {data.previousMonthTotal && diff !== 0 ? (
                   <Text style={[styles.change, { color: diff > 0 ? look.orange : look.green }]}>
-                    {diff === 0
-                      ? `Same as ${previousName}`
-                      : `${diff < 0 ? '↓' : '↑'} ${rupees(Math.abs(diff))} vs ${previousName}`}
+                    {`${diff < 0 ? '↓' : '↑'} ${rupees(Math.abs(diff))} vs ${previousName.slice(0, 3)}`}
                   </Text>
                 ) : null}
               </View>
-            </View>
+              {rows.length ? (
+                <View style={styles.stack}>
+                  {rows.map((row) => (
+                    <View key={row.category} style={{ flex: row.total, backgroundColor: categoryOf(row.category).color }} />
+                  ))}
+                </View>
+              ) : null}
+              <Text style={styles.splitLine}>
+                {`${rupees(data.personal)} just you · ${rupees(data.groupShare)} your share of groups`}
+              </Text>
+            </TouchableOpacity>
 
             <Card style={styles.card}>
               {rows.length ? (
                 rows.map((row, index) => {
                   const meta = categoryOf(row.category);
-                  const line = categoryLine(row);
                   return (
                     <TouchableOpacity
                       key={row.category}
@@ -162,11 +173,6 @@ const MySpendingView = ({ month, onMonth, onAdd, navigation }) => {
                           </Text>
                           <Text style={styles.rowAmount}>{rupees(row.total)}</Text>
                         </View>
-                        {line ? (
-                          <Text style={styles.rowLineText} numberOfLines={1}>
-                            {line}
-                          </Text>
-                        ) : null}
                         <Bar fraction={biggest ? row.total / biggest : 0} color={meta.color} style={styles.bar} />
                       </View>
                     </TouchableOpacity>
@@ -180,7 +186,7 @@ const MySpendingView = ({ month, onMonth, onAdd, navigation }) => {
             </Card>
           </>
         )}
-      </ScrollView>
+      </Animated.ScrollView>
 
       <AddPill label="Add" style={styles.fab} onPress={onAdd} />
     </View>
@@ -192,9 +198,19 @@ const makeStyles = (theme) =>
     flex: { flex: 1 },
     content: { paddingHorizontal: 20, paddingBottom: 130 },
     center: { paddingVertical: 60, alignItems: 'center' },
-    summary: { flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 12 },
-    spentLabel: { color: theme.textMuted, fontSize: 11, fontWeight: '600' },
-    spentValue: { color: theme.text, fontSize: 18, fontWeight: '800', maxWidth: 92 },
+    summary: {
+      marginTop: 12,
+      padding: 18,
+      borderRadius: 22,
+      backgroundColor: theme.surface,
+      borderWidth: 1,
+      borderColor: theme.border,
+    },
+    totalRow: { flexDirection: 'row', alignItems: 'baseline', gap: 10, marginTop: 6 },
+    stack: { flexDirection: 'row', height: 8, borderRadius: 4, overflow: 'hidden', marginTop: 14, gap: 2 },
+    splitLine: { color: theme.textMuted, fontSize: 12.5, marginTop: 10 },
+    spentLabel: { color: theme.textMuted, fontSize: 11, fontWeight: '800', letterSpacing: 1.2 },
+    spentValue: { color: theme.text, fontSize: 32, fontWeight: '800', letterSpacing: -0.6, flexShrink: 1 },
     split: { flex: 1, gap: 8 },
     splitRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
     splitValue: { color: theme.text, fontSize: 13, fontWeight: '600' },

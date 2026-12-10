@@ -44,7 +44,30 @@ const inTurn = (task) => {
   return run;
 };
 
+// Deleting an app on iOS keeps its Keychain items, so a reinstall would find
+// the old token and sign straight back in. AsyncStorage IS wiped with the app,
+// so a marker kept there tells a fresh install from a later start: no marker
+// means a fresh install, and whatever the Keychain kept is thrown away.
+// Builds from before the marker never wrote it, so a phone that already has
+// the saved profile ('splix.user', AuthContext) is one that was updated, not
+// reinstalled, and stays signed in.
+const INSTALL_KEY = 'daizo.installed';
+const USER_KEY = 'splix.user';
+
+const forgetIfReinstalled = async () => {
+  const [marker, savedUser] = await Promise.all([
+    AsyncStorage.getItem(INSTALL_KEY).catch(() => 'unknown'),
+    AsyncStorage.getItem(USER_KEY).catch(() => 'unknown'),
+  ]);
+  if (marker) return;
+  if (!savedUser && SecureStore) {
+    await SecureStore.deleteItemAsync(KEY, OPTIONS).catch(() => {});
+  }
+  await AsyncStorage.setItem(INSTALL_KEY, '1').catch(() => {});
+};
+
 const readStored = async () => {
+  await forgetIfReinstalled();
   // Only ever written by an older build, or when secure storage refused a
   // token (see setToken). A successful save removes it, so whenever there is
   // one it is the newest token this phone has.

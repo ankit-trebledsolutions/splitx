@@ -152,7 +152,7 @@ const GroceryList = ({ tasks, currentUserId, onToggle, onOpenTask, onQuickAdd, o
 
       <View style={styles.bottom}>
         <TouchableOpacity style={styles.shop} activeOpacity={0.85} onPress={onAtShop} accessibilityRole="button">
-          <Text style={styles.shopEmoji}>{'\u{1F6CD}️'}</Text>
+          <Ionicons name="bag-handle-outline" size={17} color={theme.text} />
           <Text style={styles.shopText} numberOfLines={1}>
             I&apos;m at the shop
           </Text>

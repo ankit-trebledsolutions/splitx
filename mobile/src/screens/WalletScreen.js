@@ -227,7 +227,29 @@ const WalletScreen = ({ navigation }) => {
         ? `${creditsLabel(prices.callBlock)} per ${prices.callBlockMinutes} min`
         : 'Free',
     },
-  ];
+    // These three show once the server prices them (an older server sends none).
+    'tellDaizo' in prices && {
+      key: 'tell',
+      icon: 'mic',
+      title: 'Tell Daizo',
+      detail: 'One voice or typed command. Not understood is not charged.',
+      price: isPaid(prices.tellDaizo) ? `${creditsLabel(prices.tellDaizo)} per command` : 'Free',
+    },
+    'billScan' in prices && {
+      key: 'bill',
+      icon: 'receipt',
+      title: 'Bill scan',
+      detail: 'Reads the amount and title from a bill photo.',
+      price: isPaid(prices.billScan) ? `${creditsLabel(prices.billScan)} per scan` : 'Free',
+    },
+    'faceScan' in prices && {
+      key: 'face',
+      icon: 'scan',
+      title: 'Face Scan',
+      detail: 'Finds the photos you are in.',
+      price: isPaid(prices.faceScan) ? `${creditsLabel(prices.faceScan)} per scan` : 'Free',
+    },
+  ].filter(Boolean);
 
   // The all-time totals keep their place while the first page is on its way,
   // so the rest does not jump when they come. A server from before totals

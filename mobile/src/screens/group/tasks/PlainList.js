@@ -5,7 +5,8 @@ import { Initial, SectionLabel, TaskRow, firstNameOf, sameUser } from '../../../
 import { PackingRow } from './PackingList';
 import { minutesLabel } from '../../../utils/taskLists';
 import { formatTime, isToday, usd } from '../../../utils/format';
-import { useStyles } from '../../../theme';
+import { Ionicons } from '@expo/vector-icons';
+import { useStyles, useTheme } from '../../../theme';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -48,10 +49,16 @@ export const taskSubtitle = (task, currentUserId) => {
   const due = dueShort(task.dueAt);
   if (due) {
     const late = new Date(task.dueAt).getTime() < Date.now();
-    parts.push(`${late ? 'was due' : 'due'} ${due}${task.alert?.kind === 'reminder' ? ' \u{1F514}' : ''}`);
+    parts.push(`${late ? 'was due' : 'due'} ${due}`);
   }
   if (!parts.length && task.source?.text) return `From chat: “${task.source.text}”`;
   return parts.join(' · ') || null;
+};
+
+// A task that rings (a reminder) or counts down (a timer): a small line icon.
+const AlertMark = ({ kind }) => {
+  const theme = useTheme();
+  return <Ionicons name={kind === 'timer' ? 'timer-outline' : 'alarm-outline'} size={18} color={theme.textMuted} />;
 };
 
 // What sits on the right of a task's row: who it is with, or that it rings.
@@ -59,7 +66,7 @@ export const taskRight = (task) => {
   if (task.assignees?.length === 1) return <Initial user={task.assignees[0]} size={28} />;
   if (task.assignees?.length > 1) return <MemberAvatars users={task.assignees} size={26} max={3} />;
   if (task.status !== 'done' && task.alert) {
-    return <Text style={{ fontSize: 18 }}>{task.alert.kind === 'timer' ? '⏱️' : '⏰'}</Text>;
+    return <AlertMark kind={task.alert.kind} />;
   }
   return null;
 };

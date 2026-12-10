@@ -3,6 +3,7 @@ import {
   View,
   Text,
   ScrollView,
+  Animated,
   TouchableOpacity,
   ActivityIndicator,
   RefreshControl,
@@ -80,7 +81,7 @@ const ProgressBar = ({ value, color, track }) => {
 // frame and no page header of its own.
 const EmbeddedFrame = ({ children }) => <View style={{ flex: 1 }}>{children}</View>;
 
-const TripsScreen = ({ navigation, embedded = false }) => {
+const TripsScreen = ({ navigation, embedded = false, onScroll, padTop = 0 }) => {
   const Frame = embedded ? EmbeddedFrame : DarkScreen;
   const theme = useTheme();
   const styles = useStyles(makeStyles);
@@ -205,11 +206,18 @@ const TripsScreen = ({ navigation, embedded = false }) => {
 
   return (
     <Frame edges={TOP_ONLY}>
-      <ScrollView
-        contentContainerStyle={[styles.content, embedded && { paddingTop: spacing.md, paddingBottom: 120 }]}
+      <Animated.ScrollView
+        contentContainerStyle={[styles.content, embedded && { paddingTop: padTop, paddingBottom: 120 }]}
         showsVerticalScrollIndicator={false}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.accentGreen} />
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={theme.accentGreen}
+            progressViewOffset={padTop}
+          />
         }
       >
         {!embedded && (
@@ -281,7 +289,7 @@ const TripsScreen = ({ navigation, embedded = false }) => {
             )}
           </>
         )}
-      </ScrollView>
+      </Animated.ScrollView>
     </Frame>
   );
 };

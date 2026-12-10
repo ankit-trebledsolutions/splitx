@@ -19,8 +19,8 @@ import GradientButton from './GradientButton';
 import Avatar from './Avatar';
 import DateTimeFields from './DateTimeFields';
 import SegmentChoice from './SegmentChoice';
-import TimerLengths from './TimerLengths';
 import { firstNameOf, tasksLook } from './tasksUi';
+import EmojiIcon from './EmojiIcon';
 import useSheetBottom from '../hooks/useSheetBottom';
 import useSheetFrame from '../hooks/useSheetFrame';
 import useSheetDrag from '../hooks/useSheetDrag';
@@ -80,7 +80,7 @@ const fieldsFor = (list) => {
   if (layout === 'packing') return { quantity: true, sections: PACKING_SECTIONS, dueByDefault: false };
   if (list === 'bill') return { amount: true, assignees: true, dueByDefault: true, everyone: true };
   if (layout === 'board') return { priority: true, assignees: true, subtasks: true, dueByDefault: true };
-  return { priority: true, assignees: true, dueByDefault: true };
+  return { assignees: true, dueByDefault: true };
 };
 
 // Rounds to the next half hour so the default due time is never in the past.
@@ -156,6 +156,7 @@ const NewTaskSheet = ({
 }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
+  const look = tasksLook(theme);
   const [title, setTitle] = useState('');
   const [priority, setPriority] = useState('high');
   const [assignees, setAssignees] = useState([]);
@@ -461,7 +462,7 @@ const NewTaskSheet = ({
       accessibilityRole="button"
       accessibilityLabel={label}
     >
-      {emoji ? <Text style={styles.chipEmoji}>{emoji}</Text> : null}
+      {emoji ? <EmojiIcon emoji={emoji} size={14} color={on ? look.green : theme.textMuted} /> : null}
       <Text style={[styles.chipText, on && styles.chipTextOn]} numberOfLines={1}>
         {label}
       </Text>
@@ -488,7 +489,7 @@ const NewTaskSheet = ({
                 </Text>
                 {personal ? (
                   <View style={styles.justMe}>
-                    <Text style={styles.justMeText}>{'\u{1F64B} Just me'}</Text>
+                    <Text style={styles.justMeText}>{'Just me'}</Text>
                   </View>
                 ) : null}
               </View>
@@ -500,6 +501,7 @@ const NewTaskSheet = ({
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
               nestedScrollEnabled
+              {...drag.pullProps}
               {...reveal.scrollProps}
             >
              <RevealContext.Provider value={reveal.reveal}>
@@ -610,7 +612,7 @@ const NewTaskSheet = ({
                   accessibilityRole="button"
                   accessibilityLabel="Due date and time"
                 >
-                  <Text style={styles.lineLabel}>{'\u{1F4C5}  Due'}</Text>
+                  <Text style={styles.lineLabel}>{'Due'}</Text>
                   <Text style={styles.lineValue}>{hasDue ? dueLabelOf(dueAt) : 'No date'}</Text>
                 </TouchableOpacity>
               ) : null}
@@ -713,35 +715,21 @@ const NewTaskSheet = ({
                 </>
               ) : null}
 
-              <Text style={styles.label}>{personal ? "When it's due" : 'Make sure it gets done'}</Text>
-              <View style={styles.ensureRow}>
-                {ENSURE.map((base) => {
-                  const option = personal
-                    ? {
-                        ...base,
-                        ...ENSURE_PERSONAL[base.value],
-                        hint: base.value === 'timer' ? `focus for ${minutes} min` : ENSURE_PERSONAL[base.value].hint,
-                      }
-                    : base;
-                  const active = ensure === option.value;
-                  return (
-                    <TouchableOpacity
-                      key={option.value}
-                      style={[styles.ensure, active && styles.ensureOn]}
-                      activeOpacity={0.8}
-                      onPress={() => pickEnsure(option.value)}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected: active }}
-                      accessibilityLabel={option.hint ? `${option.label}: ${option.hint}` : option.label}
-                    >
-                      {option.emoji ? <Text style={styles.ensureEmoji}>{option.emoji}</Text> : <View style={styles.ensureDash} />}
-                      <Text style={styles.ensureLabel}>{option.label}</Text>
-                      {option.hint ? <Text style={styles.ensureHint}>{option.hint}</Text> : null}
-                    </TouchableOpacity>
-                  );
-                })}
+              {/* One switch: a reminder that rings like an alarm at the due time. */}
+              <View style={styles.lineSwitch}>
+                <View style={styles.switchBody}>
+                  <Text style={styles.lineLabel}>Remind me</Text>
+                  <Text style={styles.switchMeta}>Rings like an alarm when it's due</Text>
+                </View>
+                <Switch
+                  value={ensure === 'reminder'}
+                  onValueChange={(on) => pickEnsure(on ? 'reminder' : 'none')}
+                  trackColor={{ false: theme.overlayStrong, true: theme.accentFill }}
+                  thumbColor="#FFFFFF"
+                  ios_backgroundColor="rgba(255,255,255,0.14)"
+                  accessibilityLabel="Remind me"
+                />
               </View>
-
               {/* What the card picked brings with it; it scrolls into sight. */}
               {ensure === 'reminder' ? (
                 <Reveal key="reminder" reveal={revealOnTap}>
@@ -769,32 +757,9 @@ const NewTaskSheet = ({
                 </Reveal>
               ) : null}
 
-              {ensure === 'timer' ? (
-                <Reveal key="timer" reveal={revealOnTap}>
-                  <View style={styles.line}>
-                    <Text style={styles.lineLabel}>Timer</Text>
-                    <Text style={styles.lineValue}>{minutesLabel(minutes)}</Text>
-                  </View>
-                  <TimerLengths value={minutes} onChange={setMinutes} live style={styles.lengths} />
-                  {editing && onStartTimer && !taskDone ? (
-                    <TouchableOpacity
-                      style={styles.startNow}
-                      activeOpacity={0.85}
-                      onPress={() => onStartTimer(minutes)}
-                      accessibilityRole="button"
-                    >
-                      <Ionicons name="play" size={14} color={tasksLook(theme).green} />
-                      <Text style={styles.startNowText}>Start the {minutesLabel(minutes)} timer now</Text>
-                    </TouchableOpacity>
-                  ) : (
-                    <Text style={styles.note}>Start it from the task when you sit down to do it.</Text>
-                  )}
-                </Reveal>
-              ) : null}
-
               {/* 🔁 Repeat   Daily  Weekly  Monthly */}
               <View style={styles.pickRow}>
-                <Text style={styles.lineLabel}>{'\u{1F501}  Repeat'}</Text>
+                <Text style={styles.lineLabel}>{'Repeat'}</Text>
                 <View style={styles.pickPills}>
                   {REPEATS.map((option) => {
                     const on = repeatEvery === option.value;
@@ -815,50 +780,28 @@ const NewTaskSheet = ({
                 </View>
               </View>
 
-              {personal && fields.priority ? (
-                <View style={styles.pickRow}>
-                  <Text style={styles.lineLabel}>Priority</Text>
-                  <View style={styles.pickPills}>
-                    {PRIORITY_ROW.map((option) => {
-                      const on = priority === option.value;
-                      return (
-                        <TouchableOpacity
-                          key={option.value}
-                          style={[styles.pill, on && styles.pillOn]}
-                          activeOpacity={0.8}
-                          onPress={() => setPriority(option.value)}
-                          accessibilityRole="radio"
-                          accessibilityState={{ selected: on }}
-                          accessibilityLabel={`${option.label} priority`}
-                        >
-                          <Text style={[styles.pillText, on && styles.pillTextOn]}>{option.label}</Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </View>
-                </View>
-              ) : null}
-
               {personal ? (
                 <>
                   <TouchableOpacity
-                    style={styles.line}
+                    style={styles.extrasRow}
                     activeOpacity={0.8}
                     onPress={() => {
                       tapped();
                       setExtrasOpen((open) => !open);
                     }}
                     accessibilityRole="button"
-                    accessibilityLabel="Checklist and notes"
+                    accessibilityLabel="Add checklist or notes"
                   >
-                    <Text style={styles.lineLabel}>{'\u2611 Checklist \u00B7 \u{1F4DD} Notes'}</Text>
-                    <Text style={styles.optional}>
-                      {subtasks.length || notes.trim()
-                        ? [subtasks.length ? `${subtasks.length} step${subtasks.length === 1 ? '' : 's'}` : null, notes.trim() ? 'note' : null]
-                            .filter(Boolean)
-                            .join(' \u00B7 ')
-                        : 'optional'}
-                    </Text>
+                    <View style={styles.extrasLink}>
+                      <Ionicons name={extrasOpen ? 'remove-circle-outline' : 'add-circle-outline'} size={18} color={tasksLook(theme).green} />
+                      <Text style={styles.extrasLinkText}>
+                        {subtasks.length || notes.trim()
+                          ? [subtasks.length ? `${subtasks.length} step${subtasks.length === 1 ? '' : 's'}` : null, notes.trim() ? 'Notes' : null]
+                              .filter(Boolean)
+                              .join(' \u00B7 ')
+                          : 'Add checklist or notes'}
+                      </Text>
+                    </View>
                   </TouchableOpacity>
                   {extrasOpen ? (
                     <Reveal key="extras" reveal={revealOnTap}>
@@ -1125,6 +1068,9 @@ const makeStyles = (theme) => {
       marginTop: 12,
     },
     optional: { color: theme.textMuted, fontSize: 13 },
+    extrasRow: { paddingVertical: 14 },
+    extrasLink: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+    extrasLinkText: { color: look.green, fontSize: 14, fontWeight: '700' },
     // A row with its choices as pills on the right: Repeat, Priority.
     pickRow: {
       flexDirection: 'row',

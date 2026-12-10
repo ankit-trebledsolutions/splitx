@@ -7,16 +7,16 @@
 // In the order the add-expense chips show them (design screen 5). `chip` is
 // the emoji on that chip where it differs from the one in lists.
 export const SPENDING_CATEGORIES = [
-  { key: 'food', label: 'Food', emoji: '🍔', color: '#F5883C' },
-  { key: 'shopping', label: 'Shopping', emoji: '🛍️', color: '#B79CFF' },
-  { key: 'travel', label: 'Travel', emoji: '✈️', chip: '🚕', color: '#17E695' },
-  { key: 'utilities', label: 'Rent and bills', emoji: '🏠', color: '#4A7DF7' },
-  { key: 'fun', label: 'Fun', emoji: '🎬', color: '#F5B342' },
-  { key: 'health', label: 'Health', emoji: '💊', color: '#F87171' },
-  { key: 'education', label: 'Education', emoji: '📚', color: '#5BC0EB' },
-  { key: 'stay', label: 'Stay', emoji: '🏨', color: '#00C4D0' },
-  { key: 'general', label: 'General', emoji: '🧾', color: '#8A97A6' },
-  { key: 'other', label: 'Other', emoji: '📦', color: '#8A97A6' },
+  { key: 'food', icon: 'restaurant-outline', label: 'Food', emoji: '🍔', color: '#F5883C' },
+  { key: 'shopping', icon: 'bag-handle-outline', label: 'Shopping', emoji: '🛍️', color: '#B79CFF' },
+  { key: 'travel', icon: 'car-outline', label: 'Travel', emoji: '✈️', chip: '🚕', color: '#17E695' },
+  { key: 'utilities', icon: 'home-outline', label: 'Rent and bills', emoji: '🏠', color: '#4A7DF7' },
+  { key: 'fun', icon: 'film-outline', label: 'Fun', emoji: '🎬', color: '#F5B342' },
+  { key: 'health', icon: 'medkit-outline', label: 'Health', emoji: '💊', color: '#F87171' },
+  { key: 'education', icon: 'school-outline', label: 'Education', emoji: '📚', color: '#5BC0EB' },
+  { key: 'stay', icon: 'bed-outline', label: 'Stay', emoji: '🏨', color: '#00C4D0' },
+  { key: 'general', icon: 'receipt-outline', label: 'General', emoji: '🧾', color: '#8A97A6' },
+  { key: 'other', icon: 'cube-outline', label: 'Other', emoji: '📦', color: '#8A97A6' },
 ];
 
 // The chips on the add-expense screen: the seven the design shows, then "+ Other".
@@ -42,7 +42,7 @@ export const categoryOf = (category) => BY_KEY[spendingKey(category)] ?? { ...BY
  * null. Whole words or word starts, case ignored; the first list that matches wins.
  */
 const KEYWORDS = [
-  ['food', ['swiggy', 'zomato', 'dinner', 'lunch', 'breakfast', 'food', 'restaurant', 'cafe', 'coffee', 'chai', 'tea', 'pizza', 'burger', 'biryani', 'dominos', 'kfc', 'mcdonald', 'starbucks', 'snack', 'grocer', 'bigbasket', 'blinkit', 'zepto', 'instamart', 'dmart', 'milk', 'vegetable', 'fruit', 'bakery', 'dosa']],
+  ['food', ['sandwich', 'momos', 'momo', 'thali', 'dosa', 'idli', 'paratha', 'samosa', 'maggi', 'pasta', 'noodles', 'juice', 'icecream', 'dessert', 'cake', 'bakery', 'dhaba', 'meal', 'meals', 'groceries', 'grocery', 'blinkit', 'zepto', 'bigbasket', 'barbeque', 'bbq', 'drinks', 'swiggy', 'zomato', 'dinner', 'lunch', 'breakfast', 'food', 'restaurant', 'cafe', 'coffee', 'chai', 'tea', 'pizza', 'burger', 'biryani', 'dominos', 'kfc', 'mcdonald', 'starbucks', 'snack', 'grocer', 'bigbasket', 'blinkit', 'zepto', 'instamart', 'dmart', 'milk', 'vegetable', 'fruit', 'bakery', 'dosa']],
   ['travel', ['uber', 'ola', 'rapido', 'cab', 'taxi', 'auto', 'metro', 'bus', 'train', 'irctc', 'flight', 'indigo', 'petrol', 'diesel', 'fuel', 'parking', 'toll', 'fastag', 'makemytrip', 'redbus']],
   ['fun', ['netflix', 'prime', 'hotstar', 'spotify', 'movie', 'pvr', 'inox', 'bookmyshow', 'concert', 'game', 'gaming', 'youtube', 'party', 'pub', 'bar', 'beer']],
   ['shopping', ['amazon', 'flipkart', 'myntra', 'ajio', 'meesho', 'nykaa', 'shopping', 'clothes', 'shoes', 'shirt', 'jeans', 'gift', 'mall', 'decathlon', 'ikea']],

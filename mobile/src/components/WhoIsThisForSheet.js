@@ -17,6 +17,15 @@ const WORDS = {
     justMe: 'Only you can see it. Nobody else is reminded',
     or: 'Or add to a group',
   },
+  reminder: {
+    justMe: 'Rings only on your phone',
+    or: 'Or remind a whole group',
+  },
+  // View contributions: a group only, no "Just me".
+  contributions: {
+    title: 'Which group?',
+    or: 'Your groups',
+  },
 };
 
 // "3 members" under a group for an expense; its lists for a task ("Groceries · Chores · Bills").
@@ -39,6 +48,7 @@ const groupLine = (group, kind) => {
  *   onJustMe()   onGroup(group)   onClose()
  */
 const WhoIsThisForSheet = ({ visible, kind = 'expense', groups = [], onClose, onJustMe, onGroup }) => {
+  const showJustMe = kind !== 'contributions';
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const look = tasksLook(theme);
@@ -51,13 +61,14 @@ const WhoIsThisForSheet = ({ visible, kind = 'expense', groups = [], onClose, on
       <View style={styles.backdrop}>
         {/* Behind the sheet, not around it, so the list inside keeps slow drags. */}
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" />
-        <Animated.View style={[styles.sheet, { paddingBottom: bottom }, drag.sheetStyle]}>
+        <Animated.View style={[styles.sheet, { paddingBottom: bottom }, drag.sheetStyle]} {...drag.bodyProps}>
           <View {...drag.handleProps}>
             <View style={styles.grabber} />
-            <Text style={styles.title}>Who is this for?</Text>
+            <Text style={styles.title}>{words.title ?? 'Who is this for?'}</Text>
           </View>
 
-          <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
+          <ScrollView style={styles.list} showsVerticalScrollIndicator={false} {...drag.listProps}>
+            {showJustMe ? (
             <TouchableOpacity
               style={styles.justMe}
               activeOpacity={0.85}
@@ -66,7 +77,7 @@ const WhoIsThisForSheet = ({ visible, kind = 'expense', groups = [], onClose, on
               accessibilityLabel={`Just me. ${words.justMe}`}
             >
               <View style={styles.tile}>
-                <Text style={styles.tileEmoji}>{'\u{1F64B}'}</Text>
+                <Ionicons name="person" size={18} color={look.green} />
               </View>
               <View style={styles.body}>
                 <Text style={styles.name}>Just me</Text>
@@ -74,6 +85,7 @@ const WhoIsThisForSheet = ({ visible, kind = 'expense', groups = [], onClose, on
               </View>
               <View style={[styles.dot, { backgroundColor: look.greenFill }]} />
             </TouchableOpacity>
+            ) : null}
 
             {groups.length ? <Text style={styles.label}>{words.or}</Text> : null}
             {groups.map((group) => (
@@ -85,8 +97,12 @@ const WhoIsThisForSheet = ({ visible, kind = 'expense', groups = [], onClose, on
                 accessibilityRole="button"
                 accessibilityLabel={group.name}
               >
-                <View style={styles.tile}>
-                  <Text style={styles.tileEmoji}>{groupTypeMeta(group.groupType).emoji}</Text>
+                <View style={[styles.tile, { backgroundColor: `${groupTypeMeta(group.groupType).color}22` }]}>
+                  <Ionicons
+                    name={groupTypeMeta(group.groupType).icon}
+                    size={18}
+                    color={theme.ink(groupTypeMeta(group.groupType).color)}
+                  />
                 </View>
                 <View style={styles.body}>
                   <Text style={styles.name} numberOfLines={1}>

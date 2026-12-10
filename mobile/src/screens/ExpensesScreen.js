@@ -7,10 +7,12 @@ import {
   ActivityIndicator,
   RefreshControl,
   StyleSheet,
+  Animated,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import DarkScreen, { TOP_ONLY } from '../components/DarkScreen';
+import CollapsingHeader, { useCollapsingHeader } from '../components/CollapsingHeader';
 import Avatar from '../components/Avatar';
 import MySpendingView from '../components/MySpendingView';
 import WhoIsThisForSheet from '../components/WhoIsThisForSheet';
@@ -50,6 +52,12 @@ const ExpensesScreen = ({ navigation, route }) => {
   const [sections, setSections] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const header = useCollapsingHeader();
+  // Each tab is its own list and starts at the top, title showing.
+  const pickTab = (key) => {
+    header.reset();
+    setTab(key);
+  };
 
   // Opened again from a push ("November spending") or a Home card: go there.
   useEffect(() => {
@@ -165,30 +173,38 @@ const ExpensesScreen = ({ navigation, route }) => {
 
   return (
     <DarkScreen edges={TOP_ONLY}>
-      <View style={styles.titleRow}>
-        <Text style={styles.title}>Expenses</Text>
-        {tab === 'mine' ? (
-          <EmojiButton emoji={'\u{1F3AF}'} label="Budgets" onPress={() => navigation.navigate('Budgets')} />
-        ) : null}
-      </View>
-      <SegmentedTabs items={TABS} value={tab} onChange={setTab} style={styles.tabs} />
-
+      {/* The title scrolls away with the list; the two tabs stay pinned. */}
+      <View style={styles.flex}>
       {tab === 'mine' ? (
-        <MySpendingView month={month} onMonth={setMonth} onAdd={() => setAdding(true)} navigation={navigation} />
+        <MySpendingView
+          month={month}
+          onMonth={setMonth}
+          onAdd={() => setAdding(true)}
+          navigation={navigation}
+          onScroll={header.onScroll}
+          padTop={header.padTop}
+        />
       ) : loading ? (
         <View style={styles.loading}>
           <ActivityIndicator color={theme.accentGreen} />
         </View>
       ) : (
-      <SectionList
+      <Animated.SectionList
         sections={sections}
         keyExtractor={(item) => item._id}
         renderItem={renderExpense}
         stickySectionHeadersEnabled={false}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={[styles.list, { paddingTop: header.padTop }]}
         showsVerticalScrollIndicator={false}
+        onScroll={header.onScroll}
+        scrollEventThrottle={16}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.accentGreen} />
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={theme.accentGreen}
+            progressViewOffset={header.padTop}
+          />
         }
         renderSectionFooter={({ section }) =>
           section.hasMore ? (
@@ -237,6 +253,20 @@ const ExpensesScreen = ({ navigation, route }) => {
         }
       />
       )}
+      <CollapsingHeader
+        header={header}
+        background={theme.background}
+        top={
+          <View style={styles.titleRow}>
+            <Text style={styles.title}>Expenses</Text>
+            {tab === 'mine' ? (
+              <EmojiButton emoji={'\u{1F3AF}'} label="Budgets" onPress={() => navigation.navigate('Budgets')} />
+            ) : null}
+          </View>
+        }
+        sticky={<SegmentedTabs items={TABS} value={tab} onChange={pickTab} style={styles.tabs} />}
+      />
+      </View>
 
       <WhoIsThisForSheet
         visible={adding}
@@ -251,6 +281,7 @@ const ExpensesScreen = ({ navigation, route }) => {
 };
 
 const makeStyles = (theme) => StyleSheet.create({
+  flex: { flex: 1 },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   titleRow: {
     flexDirection: 'row',

@@ -19,7 +19,6 @@ import { afterTaskStatus } from '../utils/taskEffects';
 import { startTaskTimer } from '../utils/taskEdit';
 import { useAuth } from '../context/AuthContext';
 import { listLayout, listMeta, listOf, sectionLabel } from '../utils/taskLists';
-import TimerLengths from '../components/TimerLengths';
 import TaskEditSheet from '../components/TaskEditSheet';
 import { usd } from '../utils/format';
 import { radius, spacing, useStyles, useTheme } from '../theme';
@@ -197,9 +196,6 @@ const TaskDetailScreen = ({ route, navigation }) => {
         <Text style={styles.title}>{task.title}</Text>
 
         <View style={styles.chipRow}>
-          <View style={[styles.chip, { backgroundColor: `${priority.color}1F` }]}>
-            <Text style={[styles.chipText, { color: priority.color }]}>{priority.label}</Text>
-          </View>
           <View
             style={[
               styles.chip,
@@ -259,19 +255,6 @@ const TaskDetailScreen = ({ route, navigation }) => {
               {workerIsMe ? 'Your timer is running. Tap to open it' : `${worker.name ?? 'Someone'} is working on this`}
             </Text>
           </TouchableOpacity>
-        ) : null}
-
-        {!isDone && !workerIsMe ? (
-          <>
-            <Text style={styles.sectionLabel}>FOCUS TIMER</Text>
-            <TimerLengths
-              value={timerMinutes}
-              onChange={beginTimer}
-              confirmLabel="Start"
-              startIcon
-              style={styles.timerRow}
-            />
-          </>
         ) : null}
 
         <Text style={styles.sectionLabel}>DESCRIPTION & NOTES</Text>

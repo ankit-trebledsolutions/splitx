@@ -142,6 +142,13 @@ const ChatMessage = ({
         )}
         {content}
         <View style={[styles.stampRow, isMine && styles.stampRowMine]}>
+          {/* Set with Tell Daizo (server sends via: 'phone' | 'watch'). */}
+          {message.via ? (
+            <View style={styles.viaTag}>
+              <Ionicons name={message.via === 'watch' ? 'watch-outline' : 'mic-outline'} size={12} color={theme.textMuted} />
+              <Text style={styles.stamp}>Tell Daizo</Text>
+            </View>
+          ) : null}
           <Text style={styles.stamp}>{formatTime(message.createdAt)}</Text>
           {isMine && !message.deletedAt && (
             <Ionicons
@@ -617,6 +624,7 @@ const makeStyles = (theme) => StyleSheet.create({
   rowAvatarSpacer: { width: 30, marginRight: spacing.sm },
   rowBody: { maxWidth: '82%' },
   senderName: { fontSize: 12, fontWeight: '700', marginBottom: 4 },
+  viaTag: { flexDirection: 'row', alignItems: 'center', gap: 3, marginRight: 6 },
 
   bubble: { borderRadius: radius.lg, paddingHorizontal: spacing.md, paddingVertical: spacing.sm + 2 },
   bubbleTheirs: {

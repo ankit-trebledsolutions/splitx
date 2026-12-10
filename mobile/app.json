@@ -13,13 +13,17 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.daizo.app",
-      "buildNumber": "15",
+      "buildNumber": "29",
       "config": {
         "usesNonExemptEncryption": false
       },
       "infoPlist": {
         "NSAlarmKitUsageDescription": "Daizo rings your reminders like an alarm, so you don't miss them.",
-        "UIBackgroundModes": ["audio", "voip", "remote-notification"]
+        "UIBackgroundModes": [
+          "audio",
+          "voip",
+          "remote-notification"
+        ]
       },
       "splash": {
         "image": "./assets/splash-ios.png",
@@ -29,7 +33,11 @@
       "associatedDomains": [
         "applinks:srv2035255.hstgr.cloud"
       ],
-      "appleTeamId": "QRLU236DNK"
+      "appleTeamId": "QRLU236DNK",
+      "usesAppleSignIn": true,
+      "entitlements": {
+        "com.apple.developer.usernotifications.time-sensitive": true
+      }
     },
     "android": {
       "package": "com.splity.app",
@@ -123,7 +131,8 @@
       "./plugins/withReleaseSigning",
       "./plugins/withPodsDeploymentTarget",
       "./plugins/withSceneLifecycle",
-      "@bacons/apple-targets"
+      "@bacons/apple-targets",
+      "expo-apple-authentication"
     ]
   }
 }

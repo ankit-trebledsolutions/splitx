@@ -28,8 +28,9 @@ import AppAlert from './AppAlert';
 import { askByVoice, askByText, commitDraft } from '../api/assistant.api';
 import { syncReminderAlarms } from '../utils/reminderAlarms';
 import { startTimer } from '../utils/taskTimer';
-import { formatDateTime, usd } from '../utils/format';
+import { formatDateTime, rupees } from '../utils/format';
 import { radius, spacing, useStyles, useTheme } from '../theme';
+import useSheetDrag from '../hooks/useSheetDrag';
 
 /**
  * "Tell Daizo" (Tell Daizo voice spec, Dec 2026). Opens listening; the
@@ -81,7 +82,7 @@ const detailsOf = (draft) => {
   }
   if (draft.kind === 'expense' && draft.amount != null) {
     const by = draft.paidBy?.name ? `paid by ${draft.paidBy.name}` : 'paid by you';
-    lines.push(`${usd(draft.amount)} ${by}${draft.split?.type === 'equal' ? ', split equally' : ''}`);
+    lines.push(`${rupees(draft.amount)} ${by}${draft.split?.type === 'equal' ? ', split equally' : ''}`);
   }
   if (draft.kind === 'timer' && draft.minutes) lines.push(`${draft.minutes} min timer`);
   return lines;
@@ -99,6 +100,7 @@ const Body = ({ onClose, group, onDone }) => {
   const recState = useAudioRecorderState(recorder, 200);
   // listening | thinking | result | typing | error
   const [phase, setPhase] = useState('listening');
+  const drag = useSheetDrag({ visible: true, onClose });
   const [answer, setAnswer] = useState(null);
   const [error, setError] = useState(null);
   const [text, setText] = useState('');
@@ -173,8 +175,13 @@ const Body = ({ onClose, group, onDone }) => {
 
   const explain = (err) => {
     if (err.status === 404) return 'Tell Daizo is almost ready. It will work as soon as the server update is live.';
-    if (err.code === 'NEED_CREDITS' || err.status === 402) return "You've used today's free commands. Add credits to keep going.";
-    if (err.status === 413) return 'That was too long. Try a shorter sentence.';
+    if (err.code === 'NO_CREDITS' || err.code === 'NEED_CREDITS' || err.status === 402)
+      return 'Not enough credits for this. Your free credits top up every month.';
+    if (err.code === 'DRAFT_EXPIRED' || err.status === 410) return 'That one timed out. Tap the mic and say it again.';
+    if (err.code === 'AUDIO_TOO_LONG' || err.status === 413) return 'That was too long. Try a shorter sentence (under 30 seconds).';
+    if (err.status === 403) return "You're not in this group any more, so Daizo can't add things here.";
+    if (err.code === 'ASSISTANT_UNAVAILABLE' || err.status === 503)
+      return 'Tell Daizo is being switched on. Please try again a little later.';
     return err.message || 'Something went wrong. Try again.';
   };
 
@@ -231,6 +238,13 @@ const Body = ({ onClose, group, onDone }) => {
       if (rest.length) setAnswer({ ...answer, drafts: rest });
       else onClose();
     } catch (err) {
+      if (err.code === 'DRAFT_EXPIRED' || err.status === 410) {
+        // Drafts last 10 minutes: start over rather than leave a dead card.
+        setAnswer(null);
+        setError(explain(err));
+        setPhase('error');
+        return;
+      }
       AppAlert.alert('Could not save', explain(err));
     } finally {
       if (alive.current) setSaving(null);
@@ -244,7 +258,8 @@ const Body = ({ onClose, group, onDone }) => {
       <View style={styles.backdrop}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <View style={styles.sheet}>
+          <Animated.View style={[styles.sheet, drag.sheetStyle]}>
+            <View {...drag.handleProps}>
             <View style={styles.grabber} />
             <View style={styles.headerRow}>
               <View style={{ flex: 1 }}>
@@ -254,6 +269,7 @@ const Body = ({ onClose, group, onDone }) => {
               <TouchableOpacity style={styles.close} onPress={onClose} activeOpacity={0.7}>
                 <Ionicons name="close" size={18} color={theme.text} />
               </TouchableOpacity>
+            </View>
             </View>
 
             {phase === 'listening' && (
@@ -310,14 +326,14 @@ const Body = ({ onClose, group, onDone }) => {
                 <Ionicons name="alert-circle-outline" size={38} color={theme.textMuted} />
                 <Text style={styles.errorBig}>{error}</Text>
                 <Row>
-                  <SmallButton label="🎙  Try again" primary onPress={startListening} styles={styles} theme={theme} />
+                  <SmallButton label="Try again" primary onPress={startListening} styles={styles} theme={theme} />
                   <SmallButton label="Type instead" onPress={() => setPhase('typing')} styles={styles} />
                 </Row>
               </View>
             )}
 
             {phase === 'result' && (
-              <ScrollView style={{ maxHeight: 460 }} contentContainerStyle={{ paddingVertical: spacing.sm }}>
+              <ScrollView style={{ maxHeight: 460 }} contentContainerStyle={{ paddingVertical: spacing.sm }} {...drag.pullProps}>
                 {answer?.transcript ? <Text style={styles.transcript}>"{answer.transcript}"</Text> : null}
                 {answer?.spoken && (!drafts.length || answer.question) ? (
                   <Text style={styles.spoken}>{answer.question || answer.spoken}</Text>
@@ -350,7 +366,7 @@ const Body = ({ onClose, group, onDone }) => {
                 </Row>
               </ScrollView>
             )}
-          </View>
+          </Animated.View>
         </KeyboardAvoidingView>
       </View>
     </Modal>

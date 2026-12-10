@@ -21,6 +21,7 @@ const AttractionsTab = ({
   loading,
   currentUserId,
   onToggleSave,
+  onAddToDay,
   onDelete,
   focusId,
   onFocusDone,
@@ -76,7 +77,15 @@ const AttractionsTab = ({
         </View>
 
         <TouchableOpacity
-          style={[styles.bookmark, saved && styles.bookmarkSaved]}
+          style={styles.bookmark}
+          activeOpacity={0.8}
+          onPress={() => onAddToDay?.(item)}
+          accessibilityLabel={`Add ${item.name} to the itinerary`}
+        >
+          <Ionicons name="calendar-outline" size={16} color={theme.accentGreen} />
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.bookmark, styles.bookmarkGap, saved && styles.bookmarkSaved]}
           activeOpacity={0.8}
           onPress={() => onToggleSave?.(item)}
         >
@@ -184,6 +193,7 @@ const makeStyles = (theme) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  bookmarkGap: { marginLeft: 8 },
   bookmarkSaved: { backgroundColor: theme.accentFill, borderColor: theme.accentFill },
 });
 

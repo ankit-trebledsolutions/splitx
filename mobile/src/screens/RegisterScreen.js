@@ -12,16 +12,18 @@ import AuthFooter from '../components/AuthFooter';
 import GoogleIcon from '../assets/google.svg';
 import { radius, spacing, useStyles, useTheme } from '../theme';
 import AppAlert from '../components/AppAlert';
+import { Ionicons } from '@expo/vector-icons';
+import { PHONE_LOGIN_READY } from '../config/phoneLogin';
 import { phoneError } from '../utils/profileValidation';
 
-const RegisterScreen = ({ navigation, route }) => {
+const RegisterScreen = ({ navigation }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
-  const { register, loginWithGoogle } = useAuth();
+  const { register, loginWithGoogle, loginWithApple } = useAuth();
+  const [appleLoading, setAppleLoading] = useState(false);
   const { appName } = useBranding();
   const [name, setName] = useState('');
-  // Filled in when Log in found no account for the email typed there.
-  const [email, setEmail] = useState(route?.params?.email ?? '');
+  const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPass, setConfirmPass] = useState('');
@@ -79,7 +81,7 @@ const RegisterScreen = ({ navigation, route }) => {
     }
     setGoogleLoading(true);
     try {
-      await loginWithGoogle({ intent: 'signup' });
+      await loginWithGoogle();
     } catch (err) {
       if (!err.cancelled) AppAlert.alert('Google sign-up failed', err.message);
     } finally {
@@ -87,7 +89,19 @@ const RegisterScreen = ({ navigation, route }) => {
     }
   };
 
-  const busy = loading || googleLoading;
+  // Sign in with Apple (iPhone only): Apple requires it next to Google.
+  const handleApple = async () => {
+    setAppleLoading(true);
+    try {
+      await loginWithApple();
+    } catch (err) {
+      if (!err.cancelled) AppAlert.alert('Apple sign-up failed', err.message);
+    } finally {
+      setAppleLoading(false);
+    }
+  };
+
+  const busy = loading || googleLoading || appleLoading;
 
   return (
     <AuthLayout title="Create account" subtitle={`Sign up to start splitting with ${appName}`}>
@@ -162,6 +176,36 @@ const RegisterScreen = ({ navigation, route }) => {
         )}
       </TouchableOpacity>
 
+      {PHONE_LOGIN_READY && (
+        <TouchableOpacity
+          style={[styles.googleButton, styles.appleButton, busy && styles.googleDisabled]}
+          onPress={() => navigation.navigate('PhoneLogin')}
+          disabled={busy}
+          activeOpacity={0.8}
+        >
+          <Ionicons name="call-outline" size={20} color={theme.text} />
+          <Text style={styles.googleText}>Continue with phone number</Text>
+        </TouchableOpacity>
+      )}
+
+      {Platform.OS === 'ios' && (
+        <TouchableOpacity
+          style={[styles.googleButton, styles.appleButton, busy && styles.googleDisabled]}
+          onPress={handleApple}
+          disabled={busy}
+          activeOpacity={0.8}
+        >
+          {appleLoading ? (
+            <ActivityIndicator color={theme.text} />
+          ) : (
+            <>
+              <Ionicons name="logo-apple" size={22} color={theme.text} />
+              <Text style={styles.googleText}>Continue with Apple</Text>
+            </>
+          )}
+        </TouchableOpacity>
+      )}
+
       <AuthFooter
         text="Already have an account?"
         linkText="Log In"
@@ -195,6 +239,7 @@ const makeStyles = (theme) => StyleSheet.create({
   },
   googleDisabled: { opacity: 0.6 },
   googleText: { color: theme.text, fontSize: 16, fontWeight: '600' },
+  appleButton: { marginTop: spacing.sm },
 });
 
 export default RegisterScreen;

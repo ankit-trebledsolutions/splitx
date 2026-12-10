@@ -168,25 +168,6 @@ const ChatTab = ({
     return out.reverse();
   }, [messages]);
 
-  // Every photo in the chat so far, oldest first, so the full-screen viewer
-  // can swipe from one to the next. A photo still uploading, or deleted, is
-  // left out; tapping one that is not in the list opens it on its own.
-  const photoMessages = useMemo(
-    () => messages.filter((m) => m.type === 'image' && !m.deletedAt && !m.pending && m.attachment?.url),
-    [messages]
-  );
-  const viewerImages = useMemo(() => {
-    const toImage = (m) => ({
-      key: m._id,
-      uri: absoluteUrl(m.attachment?.url),
-      title: m.sender?._id === currentUserId ? 'You' : m.sender?.name,
-      caption: m.text,
-    });
-    const at = viewing ? photoMessages.findIndex((m) => m._id === viewing._id) : -1;
-    if (viewing && at < 0) return { list: [toImage(viewing)], messages: [viewing], index: 0 };
-    return { list: photoMessages.map(toImage), messages: photoMessages, index: at };
-  }, [photoMessages, viewing, currentUserId]);
-
   // A message that arrives while the reader is scrolled up lights the jump button.
   const newestId = messages.length ? messages[messages.length - 1]._id : null;
   const awayRef = useRef(false);
@@ -699,9 +680,13 @@ const ChatTab = ({
       )}
 
       <ImageViewer
-        images={viewerImages.list}
-        index={viewing ? viewerImages.index : null}
-        onIndexChange={(i) => viewerImages.messages[i] && setViewing(viewerImages.messages[i])}
+        image={
+          viewing && {
+            uri: absoluteUrl(viewing.attachment?.url),
+            title: viewing.sender?._id === currentUserId ? 'You' : viewing.sender?.name,
+            caption: viewing.text,
+          }
+        }
         onClose={() => setViewing(null)}
         onSave={() => saveImage(viewing)}
         saving={savingImage}

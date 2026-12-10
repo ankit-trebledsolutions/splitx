@@ -23,12 +23,14 @@ import {
   nameError,
   bioError,
 } from '../utils/profileValidation';
-import { spacing, useStyles } from '../theme';
+import { spacing, useStyles, useTheme } from '../theme';
 import AppAlert from '../components/AppAlert';
+import { PHONE_LOGIN_READY } from '../config/phoneLogin';
 
 const EditProfileScreen = ({ navigation }) => {
   const styles = useStyles(makeStyles);
   const { user, updateProfile } = useAuth();
+  const theme = useTheme();
   // The real saved values only: the design placeholders in data/profile must
   // never be saved over someone's profile.
   const [form, setForm] = useState({
@@ -144,6 +146,20 @@ const EditProfileScreen = ({ navigation }) => {
             maxLength={20}
             error={errors.phone}
           />
+          {/* Numbers typed here were never checked, so they can't be used to
+              sign in. Confirming by SMS (POST /auth/phone/link) makes it one. */}
+          {PHONE_LOGIN_READY &&
+            (user?.verifiedPhone ? (
+              <View style={styles.phoneConfirmed}>
+                <Ionicons name="checkmark-circle" size={16} color={theme.accentGreen} />
+                <Text style={styles.phoneConfirmedText}>{`${user.verifiedPhone} confirmed. You can sign in with it.`}</Text>
+              </View>
+            ) : (
+              <TouchableOpacity style={styles.confirmPhone} onPress={() => navigation.navigate('ConfirmPhone')} activeOpacity={0.7}>
+                <Ionicons name="shield-checkmark-outline" size={16} color={theme.accentGreen} />
+                <Text style={styles.confirmPhoneText}>Confirm my number by SMS</Text>
+              </TouchableOpacity>
+            ))}
           <TextField
             label="Bio (optional)"
             value={form.bio}
@@ -195,6 +211,10 @@ const makeStyles = (theme) => StyleSheet.create({
   },
   bioInput: { height: 110, paddingTop: spacing.md },
   readOnly: { opacity: 0.6 },
+  confirmPhone: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: -spacing.sm, marginBottom: spacing.md },
+  confirmPhoneText: { color: theme.accentGreen, fontSize: 14, fontWeight: '700' },
+  phoneConfirmed: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: -spacing.sm, marginBottom: spacing.md },
+  phoneConfirmedText: { color: theme.textMuted, fontSize: 13, flex: 1 },
   button: { marginTop: spacing.md },
 });
 

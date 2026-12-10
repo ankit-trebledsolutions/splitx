@@ -57,8 +57,9 @@ const EnterOtpScreen = ({ route, navigation }) => {
     return () => clearInterval(timer);
   }, [secondsLeft]);
 
-  const handleVerify = async () => {
-    if (otp.length !== OTP_LENGTH) {
+  const handleVerify = async (entered = otp) => {
+    if (loading) return;
+    if (entered.length !== OTP_LENGTH) {
       AppAlert.alert('Incomplete code', `Enter the ${OTP_LENGTH}-digit code.`);
       return;
     }
@@ -66,9 +67,9 @@ const EnterOtpScreen = ({ route, navigation }) => {
     try {
       if (isSignup) {
         // Success sets the signed-in user, and the navigator swaps to the app.
-        await verifyEmail(email, otp);
+        await verifyEmail(email, entered);
       } else {
-        const { resetToken } = await verifyOtpRequest(email, otp);
+        const { resetToken } = await verifyOtpRequest(email, entered);
         navigation.navigate('ResetPassword', { resetToken });
       }
     } catch (err) {
@@ -128,7 +129,12 @@ const EnterOtpScreen = ({ route, navigation }) => {
           ref={inputRef}
           value={otp}
           // No maxLength: a pasted "Your code is 482913" must reach the digit filter whole.
-          onChangeText={(text) => setOtp(text.replace(/\D/g, '').slice(0, OTP_LENGTH))}
+          onChangeText={(text) => {
+            const digits = text.replace(/\D/g, '').slice(0, OTP_LENGTH);
+            setOtp(digits);
+            // Autofilled or typed in full: carry on without the button.
+            if (digits.length === OTP_LENGTH && digits !== otp) handleVerify(digits);
+          }}
           keyboardType="number-pad"
           textContentType="oneTimeCode"
           autoComplete="one-time-code"
@@ -155,7 +161,7 @@ const EnterOtpScreen = ({ route, navigation }) => {
       <View style={styles.spacer} />
       <GradientButton
         title={isSignup ? 'Verify & Continue' : 'Verify'}
-        onPress={handleVerify}
+        onPress={() => handleVerify()}
         loading={loading}
       />
       <AuthFooter

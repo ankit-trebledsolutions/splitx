@@ -213,8 +213,8 @@ const GroupDetailScreen = ({ route, navigation }) => {
       'Simplify debts',
       'Settles the group in fewer payments. Nobody owes more or less overall, ' +
         'but you may be asked to pay someone other than the person who paid for you.\n\n' +
-        'Example: Bob lends Ana $10 and Charlie lends Bob $10. With Simplify debts on, ' +
-        'Ana pays Charlie $10 and Bob does nothing: one payment instead of two.\n\n' +
+        'Example: Rahul lends Priya ₹500 and Aman lends Rahul ₹500. With Simplify debts on, ' +
+        'Priya pays Aman ₹500 and Rahul does nothing: one payment instead of two.\n\n' +
         'This changes it for everyone in the group.'
     );
 

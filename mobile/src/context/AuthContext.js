@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useMemo, useState, useCallback } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { ACCOUNT_SUSPENDED, setAccountSuspendedHandler, onNextServerAnswer } from '../api/client';
+import { ACCOUNT_SUSPENDED, setAccountSuspendedHandler, setAccountDeletedHandler, onNextServerAnswer } from '../api/client';
 import { clearToken, hasToken, setToken } from '../api/sessionToken';
 import { syncWatch } from '../utils/watchSync';
 import {
@@ -9,9 +9,14 @@ import {
   verifyEmailRequest,
   meRequest,
   googleLoginRequest,
+  appleLoginRequest,
+  phoneLoginRequest,
+  emailCodeLoginRequest,
+  phoneLinkRequest,
   updateMeRequest,
 } from '../api/auth.api';
 import { signInWithGoogle, signOutOfGoogle } from '../utils/googleSignIn';
+import { signInWithApple } from '../utils/appleSignIn';
 import { unregisterFromPush } from '../utils/pushNotifications';
 import { clearReminderAlarms } from '../utils/reminderAlarms';
 
@@ -156,23 +161,43 @@ export const AuthProvider = ({ children }) => {
   // Google covers both sign-up and log-in: the backend finds the account by
   // Google id / email (or creates it) and issues the same JWT as email login,
   // so from here on the app can't tell the two apart.
-  //
-  // intent 'login' (the Log in screen) makes no account for somebody new: the
-  // error comes back with code NO_ACCOUNT and a createAccount() that finishes
-  // with the same Google answer, so saying yes needs no second account picker.
-  const loginWithGoogle = useCallback(async ({ intent } = {}) => {
+  const loginWithGoogle = useCallback(async () => {
     const idToken = await signInWithGoogle();
-    const finish = async (asked) => {
-      const { user: googleUser, token } = await googleLoginRequest(idToken, asked);
-      await saveSession(token, googleUser);
-      setUser(googleUser);
-    };
-    try {
-      await finish(intent);
-    } catch (err) {
-      if (err.code === 'NO_ACCOUNT') err.createAccount = () => finish('signup');
-      throw err;
+    const { user: googleUser, token } = await googleLoginRequest(idToken);
+    await saveSession(token, googleUser);
+    setUser(googleUser);
+  }, []);
+
+  // Phone number: the server checks the SMS code (MSG91), finds or creates the
+  // account by the number and issues the same token as every other login.
+  const loginWithPhone = useCallback(async (phone, code) => {
+    const { user: phoneUser, token } = await phoneLoginRequest(phone, code);
+    await saveSession(token, phoneUser);
+    setUser(phoneUser);
+  }, []);
+
+  // The same, with a code sent by email (no SMS outside India, or SMS not arriving).
+  const loginWithEmailCode = useCallback(async (email, code) => {
+    const { user: emailUser, token } = await emailCodeLoginRequest(email, code);
+    await saveSession(token, emailUser);
+    setUser(emailUser);
+  }, []);
+
+  // Edit Profile → Confirm my number: adds an SMS-checked number to this account.
+  const linkPhone = useCallback(async (phone, code) => {
+    const result = await phoneLinkRequest(phone, code);
+    const fresh = result?.user ?? (await meRequest().then((r) => r.user).catch(() => null));
+    if (fresh) {
+      setUser(fresh);
+      AsyncStorage.setItem(USER_KEY, JSON.stringify(fresh)).catch(() => {});
     }
+  }, []);
+
+  const loginWithApple = useCallback(async () => {
+    const credential = await signInWithApple();
+    const { user: appleUser, token } = await appleLoginRequest(credential);
+    await saveSession(token, appleUser);
+    setUser(appleUser);
   }, []);
 
   // Saves to the server first and only then shows the change, so a refused
@@ -206,8 +231,8 @@ export const AuthProvider = ({ children }) => {
    * announce the block again and leave the person stuck on a screen that no
    * longer works. Nothing here talks to the server.
    */
-  const forceSignOut = useCallback(async (reason) => {
-    setSuspendedNotice(reason || 'Your account has been blocked by an administrator.');
+  const forceSignOut = useCallback(async (reason, quiet = false) => {
+    if (!quiet) setSuspendedNotice(reason || 'Your account has been blocked by an administrator.');
     try {
       await clearSession();
       // Local only, like the rest of this: the alarms are on the phone.
@@ -230,6 +255,15 @@ export const AuthProvider = ({ children }) => {
     return () => setAccountSuspendedHandler(null);
   }, [forceSignOut]);
 
+  // Deleted accounts sign out with no notice (they asked for it). Also used by
+  // the Delete account screen: the old token no longer works for logout()'s
+  // push sign-off.
+  const signOutDeleted = useCallback(() => forceSignOut(null, true), [forceSignOut]);
+  useEffect(() => {
+    setAccountDeletedHandler(signOutDeleted);
+    return () => setAccountDeletedHandler(null);
+  }, [signOutDeleted]);
+
   const clearSuspendedNotice = useCallback(() => setSuspendedNotice(null), []);
 
   const value = useMemo(
@@ -240,7 +274,12 @@ export const AuthProvider = ({ children }) => {
       register,
       verifyEmail,
       loginWithGoogle,
+      loginWithApple,
+      loginWithPhone,
+      loginWithEmailCode,
+      linkPhone,
       logout,
+      signOutDeleted,
       updateProfile,
       suspendedNotice,
       clearSuspendedNotice,
@@ -252,7 +291,12 @@ export const AuthProvider = ({ children }) => {
       register,
       verifyEmail,
       loginWithGoogle,
+      loginWithApple,
+      loginWithPhone,
+      loginWithEmailCode,
+      linkPhone,
       logout,
+      signOutDeleted,
       updateProfile,
       suspendedNotice,
       clearSuspendedNotice,

@@ -12,6 +12,7 @@ import {
   TextInput,
   TouchableOpacity,
   View,
+  Animated,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import DarkScreen from '../components/DarkScreen';
@@ -25,6 +26,7 @@ import { fetchBudgets, fetchSpending, saveBudgets } from '../api/spending.api';
 import { SPENDING_CATEGORIES, categoryOf, currentMonth, daysLeftInMonth } from '../utils/spending';
 import { rupees } from '../utils/format';
 import { useStyles, useTheme } from '../theme';
+import useSheetDrag from '../hooks/useSheetDrag';
 
 const RING_AT = [50, 80, 100];
 // Shown with "+ Set budget" when nothing has a budget or a spend yet.
@@ -48,6 +50,9 @@ const BudgetsScreen = ({ navigation }) => {
   // The category whose limit is being set: { category, value } or null.
   const [editing, setEditing] = useState(null);
   const [choosing, setChoosing] = useState(false);
+  // Both sheets close when pulled down, like every other sheet.
+  const limitDrag = useSheetDrag({ visible: Boolean(editing), onClose: () => setEditing(null) });
+  const chooseDrag = useSheetDrag({ visible: choosing, onClose: () => setChoosing(false) });
   const saving = useRef(Promise.resolve());
   const sheetBottom = useSheetBottom(20);
   // Keeps the limit sheet between the status bar and the keyboard.
@@ -228,17 +233,20 @@ const BudgetsScreen = ({ navigation }) => {
           <Pressable style={StyleSheet.absoluteFill} onPress={() => setEditing(null)} accessibilityLabel="Close" />
           <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={frame.wrapStyle}>
             {editing ? (
+              <Animated.View style={limitDrag.sheetStyle}>
               <ScrollView
                 style={styles.limitSheet}
                 contentContainerStyle={{ paddingBottom: frame.keyboardOpen ? 12 : sheetBottom }}
                 keyboardShouldPersistTaps="handled"
                 showsVerticalScrollIndicator={false}
-                bounces={false}
+                {...limitDrag.pullProps}
               >
+                <View {...limitDrag.handleProps}>
                 <View style={styles.grabber} />
                 <View style={styles.sheetHead}>
                   <CategoryTile category={editing.category} size={34} />
                   <Text style={styles.sheetTitle}>{`${categoryOf(editing.category).label} budget`}</Text>
+                </View>
                 </View>
                 <Text style={styles.sheetMeta}>The most you want to spend on it in a month, your share of groups included.</Text>
                 <View style={styles.input}>
@@ -270,6 +278,7 @@ const BudgetsScreen = ({ navigation }) => {
                   </TouchableOpacity>
                 ) : null}
               </ScrollView>
+              </Animated.View>
             ) : null}
           </KeyboardAvoidingView>
         </View>
@@ -279,10 +288,10 @@ const BudgetsScreen = ({ navigation }) => {
       <Modal visible={choosing} transparent animationType="slide" onRequestClose={() => setChoosing(false)}>
         <View style={styles.backdrop}>
           <Pressable style={StyleSheet.absoluteFill} onPress={() => setChoosing(false)} accessibilityLabel="Close" />
-          <View style={[styles.sheet, { paddingBottom: sheetBottom }]}>
+          <Animated.View style={[styles.sheet, { paddingBottom: sheetBottom }, chooseDrag.sheetStyle]} {...chooseDrag.bodyProps}>
             <View style={styles.grabber} />
             <Text style={styles.sheetTitle}>Budget for</Text>
-            <ScrollView style={styles.chooseList} showsVerticalScrollIndicator={false}>
+            <ScrollView style={styles.chooseList} showsVerticalScrollIndicator={false} {...chooseDrag.listProps}>
               {others.map((key) => (
                 <TouchableOpacity
                   key={key}
@@ -299,7 +308,7 @@ const BudgetsScreen = ({ navigation }) => {
                 </TouchableOpacity>
               ))}
             </ScrollView>
-          </View>
+          </Animated.View>
         </View>
       </Modal>
     </DarkScreen>

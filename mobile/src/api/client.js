@@ -78,6 +78,15 @@ export const setAccountSuspendedHandler = (handler) => {
 // for the same reason as above; UpdateWall shows the screen.
 export const APP_UPDATE_REQUIRED = 'APP_UPDATE_REQUIRED';
 
+// The account was deleted (here, or on another phone): the server answers
+// every request with 401 ACCOUNT_DELETED. AuthContext signs out quietly.
+export const ACCOUNT_DELETED = 'ACCOUNT_DELETED';
+
+let accountDeletedHandler = null;
+export const setAccountDeletedHandler = (handler) => {
+  accountDeletedHandler = handler;
+};
+
 let updateRequiredHandler = null;
 export const setUpdateRequiredHandler = (handler) => {
   updateRequiredHandler = handler;
@@ -116,6 +125,7 @@ client.interceptors.response.use(
 
     if (failure.code === ACCOUNT_SUSPENDED) accountSuspendedHandler?.(message);
     if (failure.code === APP_UPDATE_REQUIRED) updateRequiredHandler?.(body);
+    if (failure.code === ACCOUNT_DELETED) accountDeletedHandler?.();
     // A refusal is an answer too. A timeout, or no connection, is not.
     if (error.response) serverAnswered();
 

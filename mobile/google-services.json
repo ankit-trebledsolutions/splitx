@@ -12,20 +12,7 @@
           "package_name": "com.splity.app"
         }
       },
-      "oauth_client": [
-        {
-          "client_id": "65833212507-s5pgqpge98dn1s080973c1psjd7cdr4f.apps.googleusercontent.com",
-          "client_type": 1,
-          "android_info": {
-            "package_name": "com.splity.app",
-            "certificate_hash": "c20b89c25393e87776d8ea6870e101613b489409"
-          }
-        },
-        {
-          "client_id": "65833212507-ht4l4h5c67b8i4ahr5bbfkdnlqf157oe.apps.googleusercontent.com",
-          "client_type": 3
-        }
-      ],
+      "oauth_client": [],
       "api_key": [
         {
           "current_key": "AIzaSyAlEDPxvP3K96TNaWQ8VCaWXjnCYN9h_xA"
@@ -33,19 +20,7 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": [
-            {
-              "client_id": "65833212507-ht4l4h5c67b8i4ahr5bbfkdnlqf157oe.apps.googleusercontent.com",
-              "client_type": 3
-            },
-            {
-              "client_id": "65833212507-hvi3joo3qg1r0kikd4f5ms69cmdnrtdu.apps.googleusercontent.com",
-              "client_type": 2,
-              "ios_info": {
-                "bundle_id": "com.daizo.app"
-              }
-            }
-          ]
+          "other_platform_oauth_client": []
         }
       }
     }

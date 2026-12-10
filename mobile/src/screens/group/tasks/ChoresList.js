@@ -87,7 +87,7 @@ const ChoresList = ({ tasks, members = [], currentUserId, onToggle, onOpenTask }
     if (!task.dueAt) return turn;
     const due = new Date(task.dueAt);
     const when = isToday(task.dueAt) ? formatTime(due) : `${DAYS[due.getDay()]} ${formatTime(due)}`;
-    return `${turn} · ${when}${task.alert ? ' \u{1F514}' : ''}`;
+    return `${turn} · ${when}${task.alert ? ' · reminder' : ''}`;
   };
 
   return (
@@ -174,7 +174,7 @@ const makeStyles = (theme) => {
     row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14 },
     rowLine: { borderBottomWidth: 1, borderBottomColor: look.line },
     body: { flex: 1 },
-    title: { color: theme.text, fontSize: 17, fontWeight: '600' },
+    title: { color: theme.text, fontSize: 15, fontWeight: '700' },
     sub: { color: theme.textMuted, fontSize: 14, marginTop: 3 },
     nobody: {
       width: 28,

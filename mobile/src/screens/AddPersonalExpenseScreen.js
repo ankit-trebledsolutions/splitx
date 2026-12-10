@@ -22,7 +22,8 @@ import AppAlert from '../components/AppAlert';
 import { BackButton } from '../components/spendingUi';
 import { tasksLook } from '../components/tasksUi';
 import useKeyboardLift from '../hooks/useKeyboardLift';
-import { createPersonalExpense, updatePersonalExpense, uploadReceipt } from '../api/spending.api';
+import { createPersonalExpense, updatePersonalExpense, uploadReceipt, scanReceipt } from '../api/spending.api';
+import { isNoCredits, showNoCredits } from '../components/NoCreditsSheet';
 import { API_ORIGIN } from '../api/client';
 import {
   CHIP_CATEGORIES,
@@ -33,6 +34,7 @@ import {
   spendingKey,
 } from '../utils/spending';
 import { useStyles, useTheme } from '../theme';
+import { ensureCamera, PICK_COMPATIBLE } from '../utils/mediaAccess';
 
 const MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
 
@@ -89,6 +91,8 @@ const AddPersonalExpenseScreen = ({ navigation, route }) => {
   const [receipt, setReceipt] = useState(editing?.receipt ? { url: editing.receipt } : null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  // Bill scan: 'reading' while the server looks at the photo, then what it found.
+  const [scan, setScan] = useState(null);
   // Once a category is tapped, typing no longer changes it.
   const pickedByHand = useRef(Boolean(editing));
   const amountRef = useRef(null);
@@ -117,29 +121,58 @@ const AddPersonalExpenseScreen = ({ navigation, route }) => {
   };
 
   const pickFrom = async (camera) => {
-    const permission = camera
-      ? await ImagePicker.requestCameraPermissionsAsync()
-      : await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      AppAlert.alert('Permission needed', camera ? 'Allow the camera to take a photo of the receipt.' : 'Allow photo access to attach the receipt.');
-      return;
-    }
+    if (camera && !(await ensureCamera('take a photo of the receipt'))) return;
     const result = camera
       ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.7 })
-      : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7 });
+      : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7, ...PICK_COMPATIBLE });
     if (result.canceled || !result.assets?.length) return;
     const asset = result.assets[0];
     if (asset.fileSize && asset.fileSize > MAX_RECEIPT_BYTES) {
       AppAlert.alert('Photo too large', 'Pick a receipt photo under 10 MB.');
       return;
     }
-    setReceipt({ uri: asset.uri, name: asset.fileName ?? `receipt-${Date.now()}.jpg`, type: asset.mimeType ?? 'image/jpeg' });
+    const file = { uri: asset.uri, name: asset.fileName ?? `receipt-${Date.now()}.jpg`, type: asset.mimeType ?? 'image/jpeg' };
+    setReceipt(file);
+    readBill(file);
+  };
+
+  // Suggests the total and a title from the bill. Nothing is filled in until
+  // "Use this" is tapped, and every field can still be changed after.
+  const readBill = async (file) => {
+    setScan('reading');
+    let found = null;
+    try {
+      found = await scanReceipt(file);
+    } catch (err) {
+      setScan(null);
+      if (isNoCredits(err)) showNoCredits(err);
+      return;
+    }
+    const amount = Number(found?.amount);
+    if (!(amount > 0) && !found?.title) {
+      setScan(null);
+      return;
+    }
+    setScan({ amount: amount > 0 ? amount : null, title: found?.title ?? '', category: found?.category ?? null });
+  };
+
+  const applyScan = () => {
+    if (!scan || scan === 'reading') return;
+    if (scan.amount) setTyped(cleanAmount(String(scan.amount)));
+    if (scan.title) onDescription(scan.title);
+    const key = scan.category ? spendingKey(scan.category) : null;
+    if (key && !pickedByHand.current) {
+      setCategory(key);
+      if (MORE_CATEGORIES.includes(key)) setMoreOpen(true);
+    }
+    if (error) setError('');
+    setScan(null);
   };
 
   const addReceipt = () => {
     if (receipt) {
       AppAlert.alert('Receipt photo', null, [
-        { text: 'Remove it', style: 'destructive', onPress: () => setReceipt(null) },
+        { text: 'Remove it', style: 'destructive', onPress: () => { setReceipt(null); setScan(null); } },
         { text: 'Pick another', onPress: () => pickFrom(false) },
         { text: 'Cancel', style: 'cancel' },
       ]);
@@ -303,7 +336,13 @@ const AddPersonalExpenseScreen = ({ navigation, route }) => {
           </View>
 
           <View style={styles.line}>
-            <Text style={styles.lineText}>{'\u{1F501}  Repeat every month'}</Text>
+            <View style={styles.lineLabel}>
+              <Ionicons name="repeat-outline" size={18} color={theme.textMuted} />
+              <Text style={styles.lineText}>Repeat every month</Text>
+            </View>
+            {/* Own box, centred: iOS 26 draws the switch taller than the frame
+                React Native gives it, which pushed it above the row's middle. */}
+            <View style={styles.switchBox}>
             <Switch
               value={repeat}
               onValueChange={setRepeat}
@@ -312,19 +351,47 @@ const AddPersonalExpenseScreen = ({ navigation, route }) => {
               ios_backgroundColor="rgba(255,255,255,0.14)"
               accessibilityLabel="Repeat every month"
             />
+            </View>
           </View>
           {repeat ? (
             <Text style={styles.hint}>{`Added again on the ${date.getDate()}${ordinal(date.getDate())} of every month.`}</Text>
           ) : null}
 
           <TouchableOpacity style={styles.line} activeOpacity={0.8} onPress={addReceipt} accessibilityRole="button">
-            <Text style={styles.lineText}>{'\u{1F4F7}  Add receipt photo'}</Text>
+            <View style={styles.lineLabel}>
+              <Ionicons name="camera-outline" size={18} color={theme.textMuted} />
+              <Text style={styles.lineText}>Add receipt photo</Text>
+            </View>
             {receipt ? (
               <Image source={{ uri: receipt.uri ?? absolute(receipt.url) }} style={styles.thumb} />
             ) : (
-              <Text style={styles.optional}>optional</Text>
+              <Text style={styles.optional}>Fills the amount for you</Text>
             )}
           </TouchableOpacity>
+          {scan === 'reading' ? (
+            <View style={styles.scanRow}>
+              <ActivityIndicator size="small" color={look.green} />
+              <Text style={styles.scanText}>Reading the bill…</Text>
+            </View>
+          ) : scan ? (
+            <View style={styles.scanCard}>
+              <Ionicons name="sparkles-outline" size={18} color={look.green} />
+              <View style={styles.scanBody}>
+                <Text style={styles.scanLabel}>Found on the bill</Text>
+                <Text style={styles.scanValue} numberOfLines={1}>
+                  {[scan.amount ? `₹${Number(scan.amount).toLocaleString('en-IN')}` : null, scan.title || null]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </Text>
+              </View>
+              <TouchableOpacity style={styles.scanUse} onPress={applyScan} activeOpacity={0.85}>
+                <Text style={styles.scanUseText}>Use this</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => setScan(null)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                <Ionicons name="close" size={18} color={theme.textMuted} />
+              </TouchableOpacity>
+            </View>
+          ) : null}
         </ScrollView>
 
         <View style={styles.bottom}>
@@ -405,7 +472,27 @@ const makeStyles = (theme) => {
       marginTop: 12,
     },
     lineText: { flexShrink: 1, color: theme.text, fontSize: 14 },
+    lineLabel: { flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 },
+    switchBox: { height: 50, justifyContent: 'center', alignItems: 'flex-end' },
     optional: { color: theme.textMuted, fontSize: 12 },
+    scanRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10, paddingHorizontal: 4 },
+    scanText: { color: theme.textMuted, fontSize: 13 },
+    scanCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      marginTop: 10,
+      padding: 12,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: look.green,
+      backgroundColor: field,
+    },
+    scanBody: { flex: 1 },
+    scanLabel: { color: theme.textMuted, fontSize: 11, fontWeight: '700', letterSpacing: 0.6 },
+    scanValue: { color: theme.text, fontSize: 15, fontWeight: '700', marginTop: 2 },
+    scanUse: { backgroundColor: look.green, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 7 },
+    scanUseText: { color: '#04121C', fontSize: 13, fontWeight: '800' },
     hint: { color: theme.textMuted, fontSize: 12, marginTop: 6, marginLeft: 4 },
     thumb: { width: 34, height: 34, borderRadius: 8 },
     bottom: { paddingHorizontal: 20, paddingBottom: 8 },

@@ -6,6 +6,7 @@ import ChoresList from './tasks/ChoresList';
 import PackingList from './tasks/PackingList';
 import WorkBoard from './tasks/WorkBoard';
 import PlainList from './tasks/PlainList';
+import { Ionicons } from '@expo/vector-icons';
 import { SegmentedTabs, tasksLook } from '../../components/tasksUi';
 import { listLayout, listMeta, listOf, tabsFor, tripCountdown } from '../../utils/taskLists';
 import { useStyles, useTheme } from '../../theme';
@@ -89,14 +90,14 @@ const TasksTab = ({
               </Text>
             ) : null}
           </View>
-          <Text style={styles.countdownEmoji}>{'\u{1F3D6}️'}</Text>
+          <Ionicons name="airplane-outline" size={24} color={look.green} />
         </LinearGradient>
       ) : null}
 
       {tabs.length > 1 ? (
         <SegmentedTabs
           style={styles.tabs}
-          items={tabs.map((key) => ({ key, label: listMeta(key).label, emoji: listMeta(key).emoji }))}
+          items={tabs.map((key) => ({ key, label: listMeta(key).label, icon: listMeta(key).icon }))}
           value={active}
           onChange={onListChange}
         />

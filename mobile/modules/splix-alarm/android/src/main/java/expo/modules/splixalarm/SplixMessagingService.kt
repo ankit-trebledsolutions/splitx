@@ -8,10 +8,6 @@ import expo.modules.notifications.service.ExpoFirebaseMessagingService
  * rings (or stops ringing) for them right here, with no JavaScript involved,
  * so the phone rings within a moment of the push even when the app is closed.
  *
- * Chat messages are shown here too, stacked one notification per chat with
- * Reply, Mark as read and Mute on it (ChatNotifications). Only those from a
- * server that sends what stacking needs; others are left to expo-notifications.
- *
  * Everything else is handed on untouched to expo-notifications, whose service
  * this one extends and stands in front of (a higher priority in the manifest):
  * it shows the notification, runs the app's background task, and looks after
@@ -28,22 +24,7 @@ class SplixMessagingService : ExpoFirebaseMessagingService() {
     when (signal) {
       is CallSignal.Ring -> CallCenter.ring(applicationContext, signal.call)
       is CallSignal.End -> CallCenter.end(applicationContext, signal.groupId, signal.at)
-      null -> if (!showChat(remoteMessage)) super.onMessageReceived(remoteMessage)
-    }
-  }
-
-  // True when it was a chat message and is now on screen in its chat's notification.
-  private fun showChat(remoteMessage: RemoteMessage): Boolean {
-    val push = try {
-      ChatPush.fromPush(remoteMessage.data)
-    } catch (_: Exception) {
-      null
-    } ?: return false
-    return try {
-      ChatNotifications.show(applicationContext, push)
-    } catch (_: Exception) {
-      // Shown the old way rather than lost.
-      false
+      null -> super.onMessageReceived(remoteMessage)
     }
   }
 }

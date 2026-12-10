@@ -87,6 +87,7 @@ const FormSheet = ({
                 keyboardShouldPersistTaps="handled"
                 showsVerticalScrollIndicator={false}
                 nestedScrollEnabled
+                {...drag.pullProps}
                 {...reveal.scrollProps}
               >
                 <RevealContext.Provider value={reveal.reveal}>{children}</RevealContext.Provider>

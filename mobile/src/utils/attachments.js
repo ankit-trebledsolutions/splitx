@@ -1,6 +1,7 @@
 import { requireOptionalNativeModule } from 'expo';
 import * as ImagePicker from 'expo-image-picker';
 import { API_ORIGIN } from '../api/client';
+import { PICK_COMPATIBLE } from './mediaAccess';
 
 // Matches the server's upload limit.
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
@@ -54,11 +55,9 @@ const withinLimit = (files) => {
 
 /** Photos from the phone's library, as [{ uri, name, type, size }]. */
 export const pickChatPhotos = async () => {
-  const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-  if (!permission.granted) {
-    throw new PickerPermissionError('Allow photo library access to send pictures.');
-  }
+  // The system picker needs no library permission (see utils/mediaAccess).
   const result = await ImagePicker.launchImageLibraryAsync({
+    ...PICK_COMPATIBLE,
     mediaTypes: ['images'],
     allowsMultipleSelection: true,
     selectionLimit: MAX_PER_PICK,

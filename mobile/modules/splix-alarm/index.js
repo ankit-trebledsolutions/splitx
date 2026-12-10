@@ -55,17 +55,6 @@ import { requireOptionalNativeModule } from 'expo';
  * A call is { groupId, groupName, callerId, callerName, video, at }: `video`
  * is null when the caller's app did not say, `at` is when the server sent the
  * ring, in epoch milliseconds.
- *
- * Chat notifications, Android only (missing on a build from before they were
- * stacked: check for the function). One notification per chat, built on the
- * phone from the server's push, with Reply, Mark as read and Mute that work
- * with the app closed (ChatNotifications.kt).
- *
- *   setChatApi(url)        the API's address (".../api/v1"), for those buttons
- *   clearChat(chatKey)     a chat is on screen: 'g:<groupId>' or 'd:<conversationId>'
- *   takeChatOpen()         the chat whose notification was tapped; once
- *                          { type: 'chat', groupId } | { type: 'dm', conversationId } | null
- *   addListener('onChatEvent', ({ type, chat }) => {})   type: 'open'
  */
 const native = requireOptionalNativeModule('SplixAlarm');
 
@@ -75,8 +64,3 @@ export default Platform.OS === 'ios' && native && !native.isSupported ? null : n
 // Group calls, on both platforms. The module is older than calls, so its
 // presence is not enough: the functions are checked for.
 export const SplixCalls = native && typeof native.showIncomingCall === 'function' ? native : null;
-
-// Stacked chat notifications (Android). Older builds show chat pushes the
-// ordinary way and have none of this.
-export const SplixChats =
-  Platform.OS === 'android' && native && typeof native.clearChat === 'function' ? native : null;

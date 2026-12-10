@@ -23,10 +23,6 @@ import expo.modules.kotlin.modules.ModuleDefinition
  * Incoming group calls: they ring without JavaScript (SplixMessagingService,
  * CallCenter). JavaScript is told when one was accepted, so it can join it,
  * and says which call the person is in.
- *
- * Chat notifications: shown without JavaScript too (ChatNotifications).
- * JavaScript says where the server is, takes down a chat's notification when
- * the chat is opened, and is told which chat a tapped notification is for.
  */
 class SplixAlarmModule : Module() {
   private val context: Context
@@ -63,7 +59,7 @@ class SplixAlarmModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("SplixAlarm")
 
-    Events(EVENT, CALL_EVENT, CHAT_EVENT)
+    Events(EVENT, CALL_EVENT)
 
     OnCreate {
       AlarmEvents.add(listener)
@@ -91,17 +87,6 @@ class SplixAlarmModule : Module() {
         intent.removeExtra(CallNotifications.EXTRA_OPEN)
         openedCall = call
         notifyJsOfCall(CallCenter.OPEN, call)
-      }
-      val chat = ChatOpen.fromJsonOrNull(intent.getStringExtra(ChatNotifications.EXTRA_OPEN))
-      if (chat != null) {
-        intent.removeExtra(ChatNotifications.EXTRA_OPEN)
-        openedChat = chat
-        ChatNotifications.cancel(context, ChatPush.keyOf(chat.isGroup, chat.targetId))
-        try {
-          sendEvent(CHAT_EVENT, mapOf("type" to "open", "chat" to chat.toMap()))
-        } catch (_: Exception) {
-          // No JavaScript to tell. It asks when it next starts (takeChatOpen).
-        }
       }
     }
 
@@ -164,9 +149,6 @@ class SplixAlarmModule : Module() {
       // Their groups' calls as well, until someone signs in again.
       openedCall = null
       CallCenter.signedOut(context)
-      // And their chats' notifications, with what they kept.
-      openedChat = null
-      ChatNotifications.cancelEverything(context)
     }
 
     Function("getScheduled") {
@@ -279,34 +261,6 @@ class SplixAlarmModule : Module() {
      */
     Function("setActiveCall") { groupId: String? ->
       CallCenter.setInCall(context, groupId)
-    }
-
-    // ---- Chat notifications -------------------------------------------------
-
-    /** The API's address (".../api/v1"): where the buttons on a chat's notification go. */
-    Function("setChatApi") { url: String ->
-      ChatNotifications.setApi(context, url)
-    }
-
-    /** A chat is on screen: its notification, and what it kept, go. "g:<groupId>" or "d:<conversationId>". */
-    Function("clearChat") { chatKey: String ->
-      val parts = chatKey.split(":")
-      if (parts.size == 2 && parts[0] in setOf("g", "d") && ServerId.isValid(parts[1])) {
-        ChatNotifications.cancel(context, chatKey)
-      }
-    }
-
-    // The chat whose notification was tapped, to open it. Once.
-    Function("takeChatOpen") {
-      val intent = appContext.currentActivity?.intent
-      val carried = ChatOpen.fromJsonOrNull(intent?.getStringExtra(ChatNotifications.EXTRA_OPEN))
-      if (carried != null) {
-        intent?.removeExtra(ChatNotifications.EXTRA_OPEN)
-        ChatNotifications.cancel(context, ChatPush.keyOf(carried.isGroup, carried.targetId))
-      }
-      val opened = openedChat ?: carried
-      openedChat = null
-      opened?.toMap()
     }
   }
 
@@ -422,13 +376,9 @@ class SplixAlarmModule : Module() {
   private companion object {
     const val EVENT = "onAlarmEvent"
     const val CALL_EVENT = "onCallEvent"
-    const val CHAT_EVENT = "onChatEvent"
 
     // A missed call tapped while the app was running, until JavaScript collects it.
     @Volatile
     var openedCall: IncomingCall? = null
-
-    // A chat notification tapped while the app was running, until JavaScript takes it.
-    var openedChat: ChatOpen? = null
   }
 }

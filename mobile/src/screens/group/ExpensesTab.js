@@ -1,12 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, ActivityIndicator, RefreshControl, StyleSheet } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, ActivityIndicator, RefreshControl, StyleSheet, Switch } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Avatar from '../../components/Avatar';
 import MemberAvatars from '../../components/MemberAvatars';
 import StatTile from '../../components/StatTile';
 import { radius, spacing, useStyles, useTheme } from '../../theme';
-import { usd, formatDate } from '../../utils/format';
+import { rupees, formatDate } from '../../utils/format';
 import { categoryIcon } from '../../utils/expenseCategory';
+import AppAlert from '../../components/AppAlert';
+import { SegmentedTabs } from '../../components/tasksUi';
 
 const CATEGORY_LABEL = {
   general: 'General',
@@ -33,7 +35,17 @@ const OWE_COLOR = '#F5883C';
  * transfer of money: people pay each other however they like, and this only
  * records it.
  */
-const BalancesCard = ({ debts, simplified, currentUserId, onSettle, settling }) => {
+const explainSimplify = () =>
+  AppAlert.alert(
+    'Simplify debts',
+    'Settles the group in fewer payments. Nobody owes more or less overall, ' +
+      'but you may be asked to pay someone other than the person who paid for you.\n\n' +
+      'Example: Rahul lends Priya ₹500 and Aman lends Rahul ₹500. With Simplify debts on, ' +
+      'Priya pays Aman ₹500 and Rahul does nothing: one payment instead of two.\n\n' +
+      'This changes it for everyone in the group.'
+  );
+
+const BalancesCard = ({ debts, simplified, currentUserId, onSettle, settling, onToggleSimplify, simplifyBusy }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const [showAll, setShowAll] = useState(false);
@@ -44,7 +56,31 @@ const BalancesCard = ({ debts, simplified, currentUserId, onSettle, settling }) 
     <View style={styles.balanceCard}>
       <View style={styles.balanceHead}>
         <Text style={styles.balanceTitle}>Balances</Text>
-        {simplified ? (
+        {onToggleSimplify ? (
+          <View style={styles.simplifyRow}>
+            <TouchableOpacity
+              style={styles.simplifyLabel}
+              onPress={explainSimplify}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="What is Simplify debts?"
+            >
+              <Text style={styles.simplifyText}>Simplify debts</Text>
+              <Ionicons name="information-circle-outline" size={14} color={theme.textMuted} />
+            </TouchableOpacity>
+            {simplifyBusy ? <ActivityIndicator size="small" color={theme.accentGreen} style={styles.simplifySpin} /> : null}
+            <Switch
+              value={simplified}
+              onValueChange={onToggleSimplify}
+              disabled={simplifyBusy}
+              trackColor={{ false: theme.border, true: theme.accentGreen }}
+              thumbColor="#FFFFFF"
+              ios_backgroundColor={theme.border}
+              style={styles.simplifySwitch}
+              accessibilityLabel="Simplify debts"
+            />
+          </View>
+        ) : simplified ? (
           <View style={styles.simplifiedChip}>
             <Ionicons name="git-merge-outline" size={11} color={theme.accentGreen} />
             <Text style={styles.simplifiedText}>Simplified</Text>
@@ -68,7 +104,7 @@ const BalancesCard = ({ debts, simplified, currentUserId, onSettle, settling }) 
                   {iOwe ? `You owe ${other?.name}` : `${other?.name} owes you`}
                 </Text>
                 <Text style={[styles.debtAmount, { color: iOwe ? OWE_COLOR : theme.accentGreen }]}>
-                  {usd(debt.amount)}
+                  {rupees(debt.amount)}
                 </Text>
               </View>
               <TouchableOpacity
@@ -100,7 +136,7 @@ const BalancesCard = ({ debts, simplified, currentUserId, onSettle, settling }) 
                   <Text style={styles.otherLine} numberOfLines={1}>
                     {debt.from?.name} owes {debt.to?.name}
                   </Text>
-                  <Text style={styles.otherAmount}>{usd(debt.amount)}</Text>
+                  <Text style={styles.otherAmount}>{rupees(debt.amount)}</Text>
                 </View>
               ))
             : null}
@@ -126,9 +162,21 @@ const ExpensesTab = ({
   settling,
   refreshing,
   onRefresh,
+  onToggleSimplify,
+  simplifyBusy,
 }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
+  // All expenses, or only the ones I added.
+  const [filter, setFilter] = useState('all');
+  const addedByMe = (expense) => {
+    const creator = expense.createdBy ?? expense.addedBy;
+    return creator ? String(idOf(creator)) === String(currentUserId) : String(idOf(expense.paidBy)) === String(currentUserId);
+  };
+  const shown = useMemo(
+    () => (filter === 'mine' ? expenses.filter(addedByMe) : expenses),
+    [filter, expenses, currentUserId]
+  );
   const totals = useMemo(() => {
     if (serverTotals) return serverTotals;
     let spent = 0;
@@ -151,75 +199,55 @@ const ExpensesTab = ({
     return { spent, youOwe, owedYou };
   }, [serverTotals, expenses, currentUserId]);
 
-  const renderExpense = ({ item }) => {
+  // One line per expense, as people know it from Splitwise: what it was, who
+  // paid and when, and on the right what it means for me (lent / borrowed).
+  const renderExpense = ({ item, index }) => {
     const payer = item.paidBy;
-    const iPaid = (payer?._id ?? payer) === currentUserId;
-    const mySplit = item.splits?.find((s) => (s.user?._id ?? s.user) === currentUserId);
-    const perHead = item.splits?.length ? item.amount / item.splits.length : 0;
-    const isEqual = item.splits?.every((s) => Math.abs(s.amount - perHead) < 0.01);
-    // "Settled" here means nothing is outstanding for me on this expense.
-    const settled = iPaid
-      ? (item.splits ?? []).every((s) => s.settled || (s.user?._id ?? s.user) === currentUserId)
-      : !mySplit || mySplit.settled;
+    const iPaid = idOf(payer) === currentUserId;
+    const splits = item.splits ?? [];
+    const mySplit = splits.find((s) => idOf(s.user) === currentUserId);
+    const othersOpen = splits.filter((s) => idOf(s.user) !== currentUserId && !s.settled);
+    const lent = othersOpen.reduce((sum, s) => sum + s.amount, 0);
+
+    let note = 'not involved';
+    let value = null;
+    let color = theme.textMuted;
+    if (iPaid) {
+      if (lent > 0) {
+        note = 'you lent';
+        value = lent;
+        color = theme.accentGreen;
+      } else note = 'settled';
+    } else if (mySplit) {
+      if (mySplit.settled) note = 'settled';
+      else {
+        note = 'you borrowed';
+        value = mySplit.amount;
+        color = OWE_COLOR;
+      }
+    }
 
     return (
       <TouchableOpacity
-        style={styles.card}
+        style={styles.row}
         activeOpacity={0.85}
         onPress={() => onOpenExpense?.(item)}
+        accessibilityLabel={`${item.description}, ${rupees(item.amount)}, ${note}${value != null ? ` ${rupees(value)}` : ''}`}
       >
-        <View style={styles.cardTop}>
-          <View style={styles.categoryIcon}>
-            <Ionicons
-              name={categoryIcon(item.category)}
-              size={17}
-              color={theme.text}
-            />
-          </View>
-
-          <View style={styles.cardHead}>
-            <View style={styles.titleRow}>
-              <Text style={styles.title} numberOfLines={1}>
-                {item.description}
-              </Text>
-              <View style={styles.categoryChip}>
-                <Text style={styles.categoryText}>
-                  {CATEGORY_LABEL[item.category] ?? 'General'}
-                </Text>
-              </View>
-            </View>
-            <Text style={styles.date}>{formatDate(item.date)}</Text>
-          </View>
-
-          <View style={styles.amountColumn}>
-            <Text style={styles.amount}>{usd(item.amount)}</Text>
-            {settled ? (
-              <Text style={styles.settled}>✓ Settled</Text>
-            ) : (
-              <Text style={styles.owed}>
-                {iPaid ? 'You are owed' : `Your share ${usd(mySplit?.amount ?? 0)}`}
-              </Text>
-            )}
-          </View>
+        <View style={styles.categoryIcon}>
+          <Ionicons name={categoryIcon(item.category)} size={17} color={theme.text} />
         </View>
-
-        <View style={styles.cardBottom}>
-          <View style={styles.payerBlock}>
-            <Avatar name={payer?.name} size={22} solid />
-            <View style={styles.payerText}>
-              <Text style={styles.payerLabel}>PAID BY</Text>
-              <Text style={styles.payerName}>{iPaid ? 'You' : payer?.name}</Text>
-            </View>
-          </View>
-
-          <View style={styles.splitBlock}>
-            <Text style={styles.payerLabel}>SPLIT BETWEEN</Text>
-            <MemberAvatars users={(item.splits ?? []).map((s) => s.user)} size={20} max={5} />
-            <Text style={styles.splitNote}>
-              {item.splits?.length ?? 0} people
-              {isEqual ? ` · ${usd(perHead)} each` : ' · custom'}
-            </Text>
-          </View>
+        <View style={styles.rowBody}>
+          <Text style={styles.title} numberOfLines={2}>
+            {item.description}
+          </Text>
+          <Text style={styles.meta} numberOfLines={2}>
+            {iPaid ? 'You' : payer?.name ?? 'Someone'} paid {rupees(item.amount)} · {formatDate(item.date)}
+          </Text>
+        </View>
+        <View style={styles.amountColumn}>
+          <Text style={[styles.note, { color }]}>{note}</Text>
+          {value != null ? <Text style={[styles.amount, { color }]}>{rupees(value)}</Text> : null}
         </View>
       </TouchableOpacity>
     );
@@ -235,7 +263,7 @@ const ExpensesTab = ({
 
   return (
     <FlatList
-      data={expenses}
+      data={shown}
       keyExtractor={(item) => item._id}
       renderItem={renderExpense}
       contentContainerStyle={styles.list}
@@ -253,9 +281,9 @@ const ExpensesTab = ({
       ListHeaderComponent={
         <View>
           <View style={styles.statRow}>
-            <StatTile value={usd(totals.spent)} label="Total Spent" />
-            <StatTile value={usd(totals.youOwe)} label="You Owe" color={OWE_COLOR} />
-            <StatTile value={usd(totals.owedYou)} label="Owed You" color={theme.accentGreen} />
+            <StatTile value={rupees(totals.spent)} label="Total Spent" />
+            <StatTile value={rupees(totals.youOwe)} label="You Owe" color={OWE_COLOR} />
+            <StatTile value={rupees(totals.owedYou)} label="Owed You" color={theme.accentGreen} />
           </View>
           {/* A server from before Simplify debts sends no debts: no card. */}
           {Array.isArray(totals.debts) ? (
@@ -265,13 +293,27 @@ const ExpensesTab = ({
               currentUserId={currentUserId}
               onSettle={onSettle}
               settling={settling}
+              onToggleSimplify={onToggleSimplify}
+              simplifyBusy={simplifyBusy}
             />
           ) : null}
-          <Text style={styles.sectionLabel}>All Expenses</Text>
+          <SegmentedTabs
+            style={styles.filter}
+            items={[
+              { key: 'all', label: 'All expenses' },
+              { key: 'mine', label: 'My expenses' },
+            ]}
+            value={filter}
+            onChange={setFilter}
+          />
         </View>
       }
       ListEmptyComponent={
-        <Text style={styles.empty}>No expenses yet — tap + to add the first one.</Text>
+        <Text style={styles.empty}>
+          {filter === 'mine' && expenses.length
+            ? 'You have not added any expenses here yet.'
+            : 'No expenses yet. Tap + to add the first one.'}
+        </Text>
       }
     />
   );
@@ -319,6 +361,12 @@ const makeStyles = (theme) => StyleSheet.create({
     paddingVertical: 3,
   },
   simplifiedText: { color: theme.accentGreen, fontSize: 10, fontWeight: '700' },
+  simplifyRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  simplifyLabel: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  simplifyText: { color: theme.text, fontSize: 12, fontWeight: '600' },
+  simplifySpin: { transform: [{ scale: 0.7 }] },
+  simplifySwitch: { transform: [{ scale: 0.75 }], marginVertical: -6, marginRight: -6 },
+  filter: { marginTop: spacing.lg, marginBottom: spacing.sm },
   balanceEmpty: { color: theme.textMuted, fontSize: 13, marginTop: spacing.sm },
   debtRow: { flexDirection: 'row', alignItems: 'center', marginTop: spacing.sm + 2, gap: spacing.sm },
   debtText: { flex: 1 },
@@ -342,55 +390,32 @@ const makeStyles = (theme) => StyleSheet.create({
   otherLine: { flex: 1, color: theme.text, fontSize: 13 },
   otherAmount: { color: theme.text, fontSize: 13, fontWeight: '700' },
 
-  card: {
+  // One box per expense, like the Group expenses list on the Expenses tab.
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    marginBottom: spacing.sm,
     backgroundColor: theme.surface,
     borderWidth: 1,
     borderColor: theme.border,
     borderRadius: radius.lg,
-    padding: spacing.md,
-    marginBottom: spacing.sm,
   },
-  cardTop: { flexDirection: 'row', alignItems: 'flex-start' },
   categoryIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     backgroundColor: theme.overlay,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: spacing.sm + 2,
   },
-  cardHead: { flex: 1 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  title: { color: theme.text, fontSize: 15, fontWeight: '700', flexShrink: 1 },
-  categoryChip: {
-    backgroundColor: theme.overlay,
-    borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  categoryText: { color: theme.textMuted, fontSize: 9, fontWeight: '700' },
-  date: { color: theme.textMuted, fontSize: 11, marginTop: 3 },
+  rowBody: { flex: 1, marginRight: spacing.sm },
+  title: { color: theme.text, fontSize: 15, fontWeight: '700' },
+  meta: { color: theme.textMuted, fontSize: 12, marginTop: 3 },
   amountColumn: { alignItems: 'flex-end' },
-  amount: { color: theme.text, fontSize: 16, fontWeight: '800' },
-  settled: { color: theme.accentGreen, fontSize: 10, marginTop: 3 },
-  owed: { color: theme.danger, fontSize: 10, marginTop: 3 },
-
-  cardBottom: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: spacing.md,
-    paddingTop: spacing.sm + 2,
-    borderTopWidth: 1,
-    borderTopColor: theme.border,
-    gap: spacing.md,
-  },
-  payerBlock: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  payerText: {},
-  payerLabel: { color: theme.textMuted, fontSize: 8, fontWeight: '800', letterSpacing: 0.6 },
-  payerName: { color: theme.text, fontSize: 12, fontWeight: '600' },
-  splitBlock: { flex: 1, alignItems: 'flex-start', gap: 3 },
-  splitNote: { color: theme.textMuted, fontSize: 10 },
+  note: { fontSize: 11, fontWeight: '600' },
+  amount: { fontSize: 15, fontWeight: '800', marginTop: 2 },
 });
 
 export default ExpensesTab;

@@ -20,6 +20,7 @@ import { createReport, deviceInfo } from '../api/support.api';
 import { MAX_ATTACHMENT_BYTES } from '../utils/attachments';
 import { MAX_SCREENSHOTS, REPORT_CATEGORIES } from '../data/support';
 import { radius, spacing, useStyles, useTheme } from '../theme';
+import { PICK_COMPATIBLE } from '../utils/mediaAccess';
 
 const TILE = 84;
 
@@ -52,12 +53,8 @@ const ReportProblemScreen = ({ navigation }) => {
   const pickScreenshots = async () => {
     const room = MAX_SCREENSHOTS - screenshots.length;
     if (room <= 0) return;
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      AppAlert.alert('Permission needed', 'Allow photo library access to attach screenshots.');
-      return;
-    }
     const result = await ImagePicker.launchImageLibraryAsync({
+      ...PICK_COMPATIBLE,
       mediaTypes: ['images'],
       allowsMultipleSelection: true,
       selectionLimit: room,

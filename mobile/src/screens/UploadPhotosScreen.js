@@ -18,6 +18,7 @@ import { formatDuration } from '../utils/attachments';
 import { MAX_VIDEO_BYTES, makePoster } from '../utils/video';
 import { radius, spacing, useStyles, useTheme } from '../theme';
 import AppAlert from '../components/AppAlert';
+import { PICK_COMPATIBLE } from '../utils/mediaAccess';
 
 const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
 
@@ -79,12 +80,8 @@ const UploadPhotosScreen = ({ route, navigation }) => {
   };
 
   const pick = async () => {
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      AppAlert.alert('Permission needed', `Allow photo library access to upload ${kind.noun}s.`);
-      return;
-    }
     const result = await ImagePicker.launchImageLibraryAsync({
+      ...PICK_COMPATIBLE,
       mediaTypes: kind.mediaTypes,
       allowsMultipleSelection: true,
       selectionLimit: kind.selectionLimit,

@@ -1,9 +1,7 @@
 import client from './client';
 
-// stacksChats: this phone stacks chat messages itself (Android, SplixChats),
-// so the server sends it chat messages data-only.
-export const registerPushToken = async (token, { stacksChats = false } = {}) => {
-  await client.post('/notifications/push-token', { token, ...(stacksChats ? { stacksChats: true } : {}) });
+export const registerPushToken = async (token) => {
+  await client.post('/notifications/push-token', { token });
 };
 
 export const removePushToken = async (token) => {

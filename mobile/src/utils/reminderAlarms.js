@@ -134,6 +134,10 @@ const scheduleFallbackNotifications = async (reminders) => {
         body: reminder.subtitle || reminder.groupName || 'Reminder',
         // The Daizo tone, bundled by the alarm module's podspec (iOS).
         sound: Platform.OS === 'ios' ? 'daizo_alarm_v2.caf' : 'default',
+        // iPhones without AlarmKit (below iOS 26): break through Focus and
+        // stay on the lock screen, the closest a notification gets to an alarm.
+        ...(Platform.OS === 'ios' ? { interruptionLevel: 'timeSensitive' } : {}),
+        priority: 'max',
         // The same shape a push carries, so a tap is routed the same way.
         data: {
           type: 'reminder',
