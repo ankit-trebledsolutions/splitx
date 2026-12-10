@@ -281,7 +281,7 @@ const MyGroupsScreen = ({ navigation, route }) => {
 
   return (
     <DarkScreen edges={TOP_ONLY}>
-      {/* Top bar: back, search and options stay put. */}
+      {/* Top bar: back and search stay put. */}
       <View style={styles.headerRow}>
         {navigation.canGoBack() ? (
           <TouchableOpacity
@@ -305,13 +305,6 @@ const MyGroupsScreen = ({ navigation, route }) => {
               <Ionicons name={searching ? 'close' : 'search'} size={17} color={theme.text} />
             </TouchableOpacity>
           )}
-          <TouchableOpacity
-            style={styles.circleButton}
-            onPress={() => navigation.navigate('Profile')}
-            activeOpacity={0.7}
-          >
-            <Ionicons name="options-outline" size={17} color={theme.text} />
-          </TouchableOpacity>
         </View>
       </View>
 

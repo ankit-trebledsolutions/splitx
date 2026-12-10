@@ -1933,8 +1933,6 @@ const GroupChatScreen = ({ route, navigation }) => {
 
     </>
   );
-  // The wide layout's left pane (a phone draws each tab in its swipe page).
-  const othersEl = wide ? renderOthers(shown) : null;
   const fabEl = (
     <>
       {/* In the chat the button floats above the composer so it never covers
@@ -2075,7 +2073,17 @@ const GroupChatScreen = ({ route, navigation }) => {
         <View style={styles.split}>
           <View style={[styles.sidePane, { paddingBottom: insets.bottom }]}>
 {tabBarEl}
-{othersEl}
+            {/* The same sideways swipe as on a phone, through the tabs of
+                this pane (the chat stays put on the right). */}
+            <SwipePager
+              index={Math.max(0, pageKeys.indexOf(shown))}
+              count={pageKeys.length}
+              pageKey={(i) => pageKeys[i]}
+              renderPage={(i) => renderOthers(pageKeys[i])}
+              onIndexChange={(i) => setTab(pageKeys[i])}
+              edgeGuard={30}
+              keepVisited={false}
+            />
 {fabEl}
           </View>
           <View style={styles.paneDivider} />

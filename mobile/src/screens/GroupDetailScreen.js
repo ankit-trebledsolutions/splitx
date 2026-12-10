@@ -34,6 +34,7 @@ import { presenceFrom } from '../utils/presence';
 import { syncReminderAlarms } from '../utils/reminderAlarms';
 import { useGroupPresence } from '../hooks/useGroupPresence';
 import AppAlert from '../components/AppAlert';
+import AppSwitch from '../components/AppSwitch';
 
 // "Group Info" screen, opened by tapping the group name in the chat header.
 const GroupDetailScreen = ({ route, navigation }) => {
@@ -378,7 +379,7 @@ const GroupDetailScreen = ({ route, navigation }) => {
                       <Text style={styles.prefTitle}>{meta.label}</Text>
                       {meta.hint ? <Text style={styles.prefHint}>{meta.hint}</Text> : null}
                     </View>
-                    <Switch
+                    <AppSwitch
                       value={groupLists.includes(key)}
                       onValueChange={() => toggleList(key)}
                       trackColor={{ false: theme.overlayStrong, true: '#22C55E' }}
@@ -399,7 +400,7 @@ const GroupDetailScreen = ({ route, navigation }) => {
               <Ionicons name="notifications-off-outline" size={16} color={theme.textMuted} />
             </View>
             <Text style={styles.prefText}>Mute notifications</Text>
-            <Switch
+            <AppSwitch
               value={muted}
               onValueChange={toggleMuted}
               trackColor={{ false: theme.overlayStrong, true: '#22C55E' }}
@@ -420,7 +421,7 @@ const GroupDetailScreen = ({ route, navigation }) => {
                 </View>
                 <Text style={styles.prefHint}>Fewer payments to settle the group</Text>
               </TouchableOpacity>
-              <Switch
+              <AppSwitch
                 value={simplify}
                 onValueChange={toggleSimplify}
                 trackColor={{ false: theme.overlayStrong, true: '#22C55E' }}

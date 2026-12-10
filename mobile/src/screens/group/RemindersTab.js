@@ -14,6 +14,7 @@ import StatTile from '../../components/StatTile';
 import { radius, spacing, useStyles, useTheme } from '../../theme';
 import { formatDateTime, formatTime, isToday } from '../../utils/format';
 import { nextRingAt, repeatOf } from '../../utils/reminderAlarms';
+import AppSwitch from '../../components/AppSwitch';
 
 
 // On for me: not switched off for everybody, and not by me for myself.
@@ -144,7 +145,7 @@ const RemindersTab = ({
         {done ? (
           <Ionicons name="checkmark-done-outline" size={18} color={theme.textMuted} />
         ) : (
-          <Switch
+          <AppSwitch
             value={on}
             onValueChange={() => onToggle?.(item)}
             trackColor={{ false: theme.overlayStrong, true: theme.accentFill }}

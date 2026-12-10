@@ -9,6 +9,7 @@ import { rupees, formatDate } from '../../utils/format';
 import { categoryIcon } from '../../utils/expenseCategory';
 import AppAlert from '../../components/AppAlert';
 import { SegmentedTabs } from '../../components/tasksUi';
+import AppSwitch from '../../components/AppSwitch';
 
 const CATEGORY_LABEL = {
   general: 'General',
@@ -69,7 +70,7 @@ const BalancesCard = ({ debts, simplified, currentUserId, onSettle, settling, on
               <Ionicons name="information-circle-outline" size={14} color={theme.textMuted} />
             </TouchableOpacity>
             {simplifyBusy ? <ActivityIndicator size="small" color={theme.accentGreen} style={styles.simplifySpin} /> : null}
-            <Switch
+            <AppSwitch
               value={simplified}
               onValueChange={onToggleSimplify}
               disabled={simplifyBusy}

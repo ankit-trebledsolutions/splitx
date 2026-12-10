@@ -36,6 +36,7 @@ import {
   listOf,
   minutesLabel,
 } from '../utils/taskLists';
+import AppSwitch from './AppSwitch';
 
 // "Make sure it gets done": nothing, a reminder that rings at the due time,
 // or a timer started later from the task.
@@ -721,7 +722,7 @@ const NewTaskSheet = ({
                   <Text style={styles.lineLabel}>Remind me</Text>
                   <Text style={styles.switchMeta}>Rings like an alarm when it's due</Text>
                 </View>
-                <Switch
+                <AppSwitch
                   value={ensure === 'reminder'}
                   onValueChange={(on) => pickEnsure(on ? 'reminder' : 'none')}
                   trackColor={{ false: theme.overlayStrong, true: theme.accentFill }}
@@ -738,7 +739,7 @@ const NewTaskSheet = ({
                       <Text style={personal ? styles.lineLabel : styles.switchTitle}>Also ring 1 hour before</Text>
                       {personal ? null : <Text style={styles.switchMeta}>A heads-up before the due time</Text>}
                     </View>
-                    <Switch
+                    <AppSwitch
                       value={early}
                       onValueChange={setEarly}
                       trackColor={{ false: theme.overlayStrong, true: theme.accentFill }}

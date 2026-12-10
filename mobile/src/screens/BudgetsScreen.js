@@ -27,6 +27,7 @@ import { SPENDING_CATEGORIES, categoryOf, currentMonth, daysLeftInMonth } from '
 import { rupees } from '../utils/format';
 import { useStyles, useTheme } from '../theme';
 import useSheetDrag from '../hooks/useSheetDrag';
+import AppSwitch from '../components/AppSwitch';
 
 const RING_AT = [50, 80, 100];
 // Shown with "+ Set budget" when nothing has a budget or a spend yet.
@@ -211,7 +212,7 @@ const BudgetsScreen = ({ navigation }) => {
 
         <View style={styles.line}>
           <Text style={styles.lineText}>{'\u{1F4C5}  Monthly summary on the 1st'}</Text>
-          <Switch
+          <AppSwitch
             value={settings.monthlySummary}
             onValueChange={(on) => save({ ...settings, monthlySummary: on })}
             trackColor={{ false: theme.overlayStrong, true: look.greenFill }}

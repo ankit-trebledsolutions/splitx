@@ -13,7 +13,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.daizo.app",
-      "buildNumber": "29",
+      "buildNumber": "33",
       "config": {
         "usesNonExemptEncryption": false
       },

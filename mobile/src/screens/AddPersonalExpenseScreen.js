@@ -35,6 +35,7 @@ import {
 } from '../utils/spending';
 import { useStyles, useTheme } from '../theme';
 import { ensureCamera, PICK_COMPATIBLE } from '../utils/mediaAccess';
+import AppSwitch from '../components/AppSwitch';
 
 const MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
 
@@ -343,7 +344,7 @@ const AddPersonalExpenseScreen = ({ navigation, route }) => {
             {/* Own box, centred: iOS 26 draws the switch taller than the frame
                 React Native gives it, which pushed it above the row's middle. */}
             <View style={styles.switchBox}>
-            <Switch
+            <AppSwitch
               value={repeat}
               onValueChange={setRepeat}
               trackColor={{ false: theme.overlayStrong, true: look.greenFill }}
