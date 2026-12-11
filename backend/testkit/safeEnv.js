@@ -64,6 +64,11 @@ Object.assign(process.env, {
   GEOAPIFY_API_KEY: 'fake-ok',
   GEOAPIFY_BASE_URL: 'http://127.0.0.1:9',
   GEOAPIFY_TIMEOUT_MS: '1500',
+  // No Google Places key: searches run on the fake Geoapify unless a test sets
+  // one and stubs googlePlaces.service's outside.fetch.
+  GOOGLE_PLACES_API_KEY: '',
+  GOOGLE_PLACES_BASE_URL: 'http://127.0.0.1:9',
+  GOOGLE_PLACES_TIMEOUT_MS: '1500',
   // No face service: Face Scan answers "not available" unless a test points
   // env.faceScan.serviceUrl at its own fake (scripts/fake-face.js).
   FACE_SERVICE_URL: '',
@@ -113,6 +118,9 @@ const assertSafe = (env) => {
   }
   if (!isLocal(env.geoapify.baseUrl)) {
     throw new Error('safeEnv: GEOAPIFY_BASE_URL does not point at this machine. Refusing to run.');
+  }
+  if (!isLocal(env.googlePlaces.baseUrl)) {
+    throw new Error('safeEnv: GOOGLE_PLACES_BASE_URL does not point at this machine. Refusing to run.');
   }
   // Optional like the service itself; a test may point it at a local fake.
   const faceServiceUrl = env.faceScan?.serviceUrl;

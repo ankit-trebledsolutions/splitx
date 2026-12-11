@@ -628,6 +628,24 @@ Each new name in a destination is one provider call, cached for `PLACES_CACHE_HO
 | `PLACES_SEARCH_LIMIT` | 429 | The caller searched more new names today than the per-account cap | `retryAfter` (seconds) |
 | `PLACES_BUSY` / `PLACES_UNAVAILABLE` | 503 | As for suggestions | |
 
+**On Google Places (Dec 2026).** When the server has a Google Places key (admin panel → Third-Party APIs → Google Places, or `GOOGLE_PLACES_API_KEY`), the search asks Google first: Places API (New) **Autocomplete**, leaning towards the destination (its box, or 20 km round its centre), kept to its country when the destination was picked from the lists, hotels only for `type=stay` (towns and roads are dropped for `type=attraction`). At most 5 items, in Google's order. The answer has the same shape, with `provider: { name: "Google", attribution: "Google Maps", url }`; Google items carry `source: "google"`, `lat`/`lon` `null` (they come from the details call below) and `distanceKm` only for a typed city.
+
+- Google's answers are **never cached** (Google's terms); every search is one Google call. The per-account search cap above still applies.
+- Geoapify answers instead (its own items, cache and caps, as before) when Google fails, when Google refused the key (for 10 minutes; the log names the calling IP address), or when Google has had `GOOGLE_PLACES_DAILY_CAP` (3,000, admin panel) calls, searches and details together, in the last 24 hours.
+- Optional `session`: the app's own Google session token (a UUID; 8–64 letters, digits, `-` or `_`), the same for every search of one typing session and for the details of the place picked. Without it the server keeps one per person and group (a new one after 3 minutes without searching, or after a pick).
+
+### `GET /groups/:groupId/places/details/:placeId?session=<token>`
+
+The place a member picked from a Google search: `{ "data": { "place": { placeId, name, address, lat, lon }, "cached": false } }`. Asks Google Place Details for only the name, address, location and ID, under the search's session token (`session`, or the one the server kept), which ends that session.
+
+The coordinates are kept for 29 days (Google allows 30; nothing else is kept). A place someone picked in that time answers with no Google call: `cached: true`, `name` and `address` `null` (keep the search row's). Members only, trip groups only.
+
+| Code | HTTP | When |
+| --- | --- | --- |
+| `PLACE_NOT_FOUND` | 404 | Google does not know this place ID |
+| `PLACES_SEARCH_LIMIT` | 429 | The caller looked up more places today than the per-account search cap |
+| `PLACES_UNAVAILABLE` / `PLACES_BUSY` | 503 | No Google key, Google refused it or failed, or the daily Google cap is reached |
+
 ### `GET /places/countries` and `GET /places/countries/:code/states`
 
 The lists a trip's destination is picked from. `/places/countries` answers `{ "data": { "countries": [{ "code": "IN", "name": "India" }, …] } }`, every country by name with its ISO 3166-1 alpha-2 code. `/places/countries/IN/states` answers `{ "data": { "countryCode": "IN", "states": [{ "code": "RJ", "name": "Rajasthan" }, …] } }`, that country's states or provinces by name; `404` for a code not on the list. Both are served with `Cache-Control: private, max-age=86400`; the data ships with the server (the `country-region-data` package), so a change reaches every app build.

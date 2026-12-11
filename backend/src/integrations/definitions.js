@@ -272,6 +272,46 @@ const INTEGRATIONS = [
     ],
   },
   {
+    key: 'googlePlaces',
+    name: 'Google Places',
+    purpose:
+      'Finds hotels and places by name in the search box on the Stays and Attractions tabs, including small businesses Geoapify does not know. Without a key, past the daily limit, or when Google fails, the search uses Geoapify instead.',
+    steps: [
+      {
+        title: 'Create or open the Google Cloud project',
+        body: 'Billing must be on in the project, and Places API (New) enabled in its API Library.',
+        link: { label: 'Open Google Cloud', url: 'https://console.cloud.google.com/apis/library/places.googleapis.com' },
+      },
+      {
+        title: 'Create a key and restrict it',
+        body: "Under APIs & Services > Credentials, create an API key. Restrict it to Places API (New) and to the server's IP addresses. The key stays on the server: the app never sees it.",
+        link: { label: 'Open Credentials', url: 'https://console.cloud.google.com/apis/credentials' },
+      },
+      {
+        title: 'Paste the key here and set the limit',
+        body: 'The limit counts every call to Google (searches and picked places) for everyone in any 24 hours. Past it, the search uses Geoapify until the next day.',
+      },
+    ],
+    fields: [
+      {
+        key: 'apiKey',
+        label: 'API key',
+        type: 'secret',
+        pattern: /^AIza[0-9A-Za-z_-]{30,60}$/,
+        patternHint: 'Copy the key exactly as Google Cloud shows it (it starts with AIza)',
+        fromEnv: () => env.googlePlaces.apiKey,
+      },
+      {
+        key: 'dailyCap',
+        label: 'Google calls for everyone, per day',
+        type: 'number',
+        min: 0,
+        max: 100000,
+        fromEnv: () => env.googlePlaces.dailyCap,
+      },
+    ],
+  },
+  {
     key: 'r2',
     name: 'Cloudflare R2',
     purpose: 'Stores the photos and files people upload, in the gallery and in chat.',

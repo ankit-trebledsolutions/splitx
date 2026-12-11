@@ -115,6 +115,20 @@ const geoapify = {
   searchUserDailyCap: intEnv('PLACES_SEARCH_USER_DAILY_CAP', 150),
   searchGlobalDailyCap: intEnv('PLACES_SEARCH_GLOBAL_DAILY_CAP', 2000),
 };
+// The name search on the Stays and Attractions tabs, on Google Places (New):
+// autocomplete while typing, Place Details for the one picked
+// (services/googlePlaces.service.js). Optional: without a key, or past the
+// daily cap, or when Google fails, the search runs on Geoapify as before.
+const GOOGLE_PLACES_OFFICIAL = 'https://places.googleapis.com';
+const googlePlaces = {
+  apiKey: process.env.GOOGLE_PLACES_API_KEY || '',
+  timeoutMs: intEnv('GOOGLE_PLACES_TIMEOUT_MS', 5000),
+  // Tests only. Ignored in production, like GEOAPIFY_BASE_URL.
+  baseUrl: isProduction ? GOOGLE_PLACES_OFFICIAL : process.env.GOOGLE_PLACES_BASE_URL || GOOGLE_PLACES_OFFICIAL,
+  // Google calls (searches and details) for everyone, in any 24 hours.
+  dailyCap: intEnv('GOOGLE_PLACES_DAILY_CAP', 3000),
+};
+
 if (!geoapify.apiKey && isProduction) {
   console.warn('[places] GEOAPIFY_API_KEY is not set: stay and attraction suggestions are off');
 }
@@ -361,6 +375,7 @@ module.exports = {
   email,
   openai,
   geoapify,
+  googlePlaces,
   faceScan,
   rekognition,
   port: parseInt(process.env.PORT || '4000', 10),

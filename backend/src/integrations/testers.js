@@ -253,6 +253,37 @@ const geoapify = async ({ apiKey, baseUrl = env.geoapify.baseUrl }) => {
   return ok('Geoapify accepted the key.');
 };
 
+// One autocomplete request. A refused key (wrong, not allowed for Places API
+// (New), or called from an IP address the key does not list) answers 403;
+// Google's message names the calling IP address, which is shown as it is.
+const googlePlaces = async ({ apiKey, baseUrl = env.googlePlaces.baseUrl }) => {
+  if (!apiKey) return failed('Enter the API key.');
+
+  let res;
+  try {
+    res = await outside.fetch(new URL('/v1/places:autocomplete', baseUrl).toString(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': apiKey },
+      body: JSON.stringify({ input: 'Goa', languageCode: 'en' }),
+    });
+  } catch {
+    return unreachable('Google');
+  }
+
+  if (res.ok) return ok('Google accepted the key.');
+  let message = '';
+  try {
+    message = String((await res.json())?.error?.message || '').slice(0, 300);
+  } catch {
+    message = '';
+  }
+  if (res.status === 400 || res.status === 401 || res.status === 403) {
+    return failed(`Google did not accept this key${message ? `: ${message}` : '.'}`);
+  }
+  if (res.status === 429) return failed('Google accepted the key, but the project is over its quota. Try again later.');
+  return failed(`Google answered with an error (${res.status}). Try again in a moment.`);
+};
+
 // Google has nothing to ask: a client ID is only proven when a phone signs in
 // with it. What can be checked is that each one has the shape of a client ID,
 // which definitions.js already does.
@@ -391,4 +422,4 @@ const rekognition = async ({ accessKeyId, secretAccessKey, region }) => {
   return ok(`Connected to Amazon Rekognition in ${where}. Face Scan uses it from now on.`);
 };
 
-module.exports = { outside, resend, openai, r2, stream, geoapify, apns, google, firebase, msg91, appleSignIn, revenuecat, rekognition };
+module.exports = { outside, resend, openai, r2, stream, geoapify, googlePlaces, apns, google, firebase, msg91, appleSignIn, revenuecat, rekognition };

@@ -11,7 +11,11 @@ const placeLookupSchema = new mongoose.Schema(
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     group: { type: mongoose.Schema.Types.ObjectId, ref: 'Group', required: true },
     // 'search' is a name search on one of the tabs; it has its own caps.
-    type: { type: String, required: true, enum: ['stay', 'attraction', 'search'] },
+    // 'details' is one picked place looked up on Google.
+    type: { type: String, required: true, enum: ['stay', 'attraction', 'search', 'details'] },
+    // Who answered: Geoapify (rows from before this field have none) or
+    // Google, whose calls have a daily cap of their own.
+    provider: { type: String, enum: ['geoapify', 'google'] },
     key: { type: String, required: true },
     at: { type: Date, required: true, default: Date.now },
   },
@@ -20,6 +24,7 @@ const placeLookupSchema = new mongoose.Schema(
 
 placeLookupSchema.index({ user: 1, at: -1 });
 placeLookupSchema.index({ at: -1 });
+placeLookupSchema.index({ provider: 1, at: -1 });
 // Two days is enough for a 24-hour window with room for clock drift.
 placeLookupSchema.index({ at: 1 }, { expireAfterSeconds: 2 * 24 * 60 * 60 });
 

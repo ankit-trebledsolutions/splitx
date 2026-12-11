@@ -389,13 +389,27 @@ const destinationSchema = {
     .refine((body) => body.location || body.destination, { message: 'Add a destination' }),
 };
 
+const placeSession = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/, 'Not a session token');
+
 // The name search on the Stays and Attractions tabs, within the trip's destination.
 const placeSearchSchema = {
   params: groupParams.params,
   query: z.object({
     type: z.enum(['stay', 'attraction']),
     q: z.string().trim().min(1, 'Type a name to search for').max(60),
+    // Optional: the app's own Google session token (a UUID), sent with every
+    // search of one typing session and with the details of the place picked.
+    session: placeSession.optional(),
   }),
+};
+
+// One picked Google place's details (name, address, location).
+const placeDetailsSchema = {
+  params: z.object({
+    groupId: objectId,
+    placeId: z.string().regex(/^[A-Za-z0-9_-]{10,300}$/, 'Not a place ID'),
+  }),
+  query: z.object({ session: placeSession.optional() }),
 };
 
 router.post('/', validate(createGroupSchema), groupController.createGroup);
@@ -495,6 +509,12 @@ router.post('/:groupId/attractions', validate(createAttractionSchema), attractio
 
 router.get('/:groupId/suggestions/:type', placesLimiter, validate(placeSuggestionsSchema), placeController.suggestions);
 router.get('/:groupId/places/search', placesLimiter.search, validate(placeSearchSchema), placeController.search);
+router.get(
+  '/:groupId/places/details/:placeId',
+  placesLimiter.search,
+  validate(placeDetailsSchema),
+  placeController.details
+);
 router.patch('/:groupId/destination', validate(destinationSchema), groupController.setDestination);
 
 router.get('/:groupId/stays', validate(groupParams), stayController.listStays);

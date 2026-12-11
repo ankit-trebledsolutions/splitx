@@ -48,6 +48,7 @@ test('assertSafe refuses anything that is not this machine', () => {
     mongoUri: 'mongodb://127.0.0.1:27017/splix_test',
     openai: { baseUrl: 'http://localhost:4010/v1' },
     geoapify: { baseUrl: 'http://127.0.0.1:4011' },
+    googlePlaces: { baseUrl: 'http://127.0.0.1:9' },
   };
   assert.doesNotThrow(() => assertSafe(local));
   assert.throws(() => assertSafe({ ...local, nodeEnv: 'development' }), /NODE_ENV/);
@@ -55,6 +56,7 @@ test('assertSafe refuses anything that is not this machine', () => {
   assert.throws(() => assertSafe({ ...local, mongoUri: 'mongodb://127.0.0.1:27017,db.example.com:27017/splix' }), /MONGODB_URI/);
   assert.throws(() => assertSafe({ ...local, openai: { baseUrl: 'https://api.openai.com/v1' } }), /OPENAI_BASE_URL/);
   assert.throws(() => assertSafe({ ...local, geoapify: { baseUrl: 'https://api.geoapify.com' } }), /GEOAPIFY_BASE_URL/);
+  assert.throws(() => assertSafe({ ...local, googlePlaces: { baseUrl: 'https://places.googleapis.com' } }), /GOOGLE_PLACES_BASE_URL/);
   // The face service is optional: none, or a local one, is fine.
   assert.doesNotThrow(() => assertSafe({ ...local, faceScan: { serviceUrl: '' } }));
   assert.doesNotThrow(() => assertSafe({ ...local, faceScan: { serviceUrl: 'http://127.0.0.1:4020' } }));

@@ -190,6 +190,9 @@ const revenuecat = () => valuesOf('revenuecat');
 // stay in config/env; the key and the caps can come from the panel.
 const geoapify = () => ({ ...env.geoapify, ...valuesOf('geoapify') });
 
+// The same for Google Places: the key and the daily cap can come from the panel.
+const googlePlaces = () => ({ ...env.googlePlaces, ...valuesOf('googlePlaces') });
+
 /**
  * Every client ID a Google sign-in may have been issued for.
  *
@@ -220,5 +223,6 @@ module.exports = {
   appleSignIn,
   revenuecat,
   geoapify,
+  googlePlaces,
   googleClientIds,
 };

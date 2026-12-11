@@ -1,5 +1,6 @@
 const PlaceCache = require('../models/PlaceCache');
 const PlaceLookup = require('../models/PlaceLookup');
+const PlaceLocation = require('../models/PlaceLocation');
 const Stay = require('../models/Stay');
 const Attraction = require('../models/Attraction');
 const ApiError = require('../utils/ApiError');
@@ -7,6 +8,7 @@ const integrations = require('../integrations/store');
 const groupService = require('./group.service');
 const regions = require('./regions.service');
 const places = require('./places.service');
+const googlePlaces = require('./googlePlaces.service');
 
 /**
  * "Suggested in Rajasthan": the hotels and sights the Stays and Attractions
@@ -24,13 +26,19 @@ const places = require('./places.service');
  * make the server look up a thousand states. Name searches are cached the
  * same way, per (type, destination, name), under caps of their own.
  *
- * Nothing here knows which provider answers: places.service does.
+ * Nothing here knows how a provider is asked: places.service (Geoapify) and
+ * googlePlaces.service do. The name search tries Google first when it has a
+ * key, and falls back to Geoapify when Google fails, is switched off for a
+ * refused key, or has made its daily number of calls. Google's answers are
+ * never cached (its terms forbid it): only a picked place's coordinates are.
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 // A resolved destination is a fact about the world; keep it for a month.
 const DESTINATION_TTL_MS = 30 * DAY_MS;
+// Google allows keeping a place's coordinates up to 30 days: a day's margin.
+const LOCATION_TTL_MS = 29 * DAY_MS;
 // A destination the geocoder did not know: asked again after a few hours,
 // not on every open of the tab.
 const UNKNOWN_TTL_MS = 6 * HOUR_MS;
@@ -99,10 +107,28 @@ const assertWithinCaps = async (userId, { kinds, userCap, globalCap, limitCode }
       data: { retryAfter: mine.length ? retryAfterSeconds(mine[0].at) : DAY_MS / 1000 },
     });
   }
-  if ((await PlaceLookup.countDocuments(counted)) >= Number(globalCap)) {
+  // Geoapify's own allowance: Google's calls are counted by googleWithinCap.
+  if ((await PlaceLookup.countDocuments({ ...counted, provider: { $ne: 'google' } })) >= Number(globalCap)) {
     throw unavailable();
   }
 };
+
+// Whether Google may be called once more today (all users, any 24 hours).
+const googleWithinCap = async () => {
+  const cap = Number(integrations.googlePlaces().dailyCap);
+  if (!(cap > 0)) return false;
+  const used = await PlaceLookup.countDocuments({ provider: 'google', at: { $gte: new Date(Date.now() - DAY_MS) } });
+  return used < cap;
+};
+
+// One person's own daily limit, on whichever provider answers.
+const assertWithinPersonalCap = (userId, kinds) =>
+  assertWithinCaps(userId, {
+    kinds,
+    userCap: integrations.geoapify().searchUserDailyCap,
+    globalCap: Infinity,
+    limitCode: 'PLACES_SEARCH_LIMIT',
+  });
 
 // The suggestion lookups (a destination's hotels, a destination's sights) and
 // the name searches each have their own pair of caps.
@@ -188,7 +214,7 @@ const addedPlaceIds = async (groupId, type, items) => {
   return Model.find({ group: groupId, placeId: { $in: ids } }).distinct('placeId');
 };
 
-const present = async ({ groupId, type, destination, entry, reason = null, query }) => ({
+const present = async ({ groupId, type, destination, entry, reason = null, query, provider = places.PROVIDER }) => ({
   configured: true,
   type,
   ...(query !== undefined ? { query } : {}),
@@ -199,7 +225,7 @@ const present = async ({ groupId, type, destination, entry, reason = null, query
   fetchedAt: entry?.fetchedAt ?? null,
   items: entry?.items ?? [],
   addedPlaceIds: entry?.items?.length ? await addedPlaceIds(groupId, type, entry.items) : [],
-  provider: places.PROVIDER,
+  provider,
 });
 
 /**
@@ -259,12 +285,59 @@ const suggest = async ({ groupId, userId, type, refresh = false }) => {
  * second person typing "Taj" in Rajasthan costs nothing. Answers the
  * Suggestions shape plus `query`, the name as it was typed.
  */
-const search = async ({ groupId, userId, type, query }) => {
+/**
+ * The name search on Google: autocomplete under a session token (the app's,
+ * or the one the server keeps for this person and group). Resolves to the
+ * answer, or null when Google is not to be used right now and Geoapify should
+ * answer instead. Throws only the person's own daily limit.
+ */
+const searchWithGoogle = async ({ groupId, userId, type, name, nameKey, scope, session }) => {
+  if (!googlePlaces.isConfigured() || googlePlaces.isBreakerOpen()) return null;
+  if (!(await googleWithinCap())) return null;
+  await assertWithinPersonalCap(userId, ['search']);
+
+  // Where the destination is, from the cache or Geoapify, to bias towards it.
+  // Unknown (or Geoapify off): the destination goes into the words instead.
+  let resolved = null;
+  if (places.isConfigured()) {
+    try {
+      resolved = await resolveScope(scope);
+    } catch (err) {
+      if (!(err instanceof places.PlacesError)) throw err;
+    }
+  }
+
+  await PlaceLookup.create({ user: userId, group: groupId, type: 'search', provider: 'google', key: `${type}|${nameKey}` });
+  try {
+    const items = await googlePlaces.autocomplete({
+      type,
+      input: resolved ? name : `${name} ${scope.text}`,
+      resolved,
+      regionCode: scope.region?.countryCode,
+      sessionToken: session || googlePlaces.sessionFor(`${userId}|${groupId}`),
+    });
+    return present({
+      groupId,
+      type,
+      destination: scope.text,
+      entry: { items, fetchedAt: new Date() },
+      query: name,
+      provider: googlePlaces.PROVIDER,
+    });
+  } catch (err) {
+    if (!(err instanceof googlePlaces.GooglePlacesError)) throw err;
+    return null;
+  }
+};
+
+const search = async ({ groupId, userId, type, query, session }) => {
   const group = await groupService.getGroupForMember(groupId, userId);
   groupService.assertTripGroup(group, 'Only trip groups have places to search.');
 
   const name = String(query ?? '').trim();
-  if (!places.isConfigured()) return { configured: false, type, query: name, items: [], provider: places.PROVIDER };
+  if (!places.isConfigured() && !googlePlaces.isConfigured()) {
+    return { configured: false, type, query: name, items: [], provider: places.PROVIDER };
+  }
 
   const scope = scopeOf(group);
   if (!scope) return present({ groupId, type, destination: null, reason: 'NO_DESTINATION', query: name });
@@ -273,6 +346,10 @@ const search = async ({ groupId, userId, type, query }) => {
   if (nameKey.length < SEARCH_MIN_LENGTH) {
     return present({ groupId, type, destination, entry: { items: [] }, query: name });
   }
+  const fromGoogle = await searchWithGoogle({ groupId, userId, type, name, nameKey, scope, session });
+  if (fromGoogle) return fromGoogle;
+  if (!places.isConfigured()) throw unavailable();
+
   const key = cacheKey('search', `${type}|${scopeKeyOf(scope)}|${nameKey}`);
 
   const cached = cacheHoursOf() > 0 ? await liveEntry(key) : null;
@@ -280,7 +357,7 @@ const search = async ({ groupId, userId, type, query }) => {
 
   if (places.isBreakerOpen()) throw unavailable();
   await assertWithinSearchCaps(userId);
-  await PlaceLookup.create({ user: userId, group: groupId, type: 'search', key: `${type}|${nameKey}` });
+  await PlaceLookup.create({ user: userId, group: groupId, type: 'search', provider: 'geoapify', key: `${type}|${nameKey}` });
 
   let items;
   try {
@@ -301,9 +378,52 @@ const search = async ({ groupId, userId, type, query }) => {
   return present({ groupId, type, destination, entry, query: name });
 };
 
+/**
+ * One picked Google place: { place: { placeId, name, address, lat, lon }, cached }.
+ * Ends the search session (the app's token, or the one the server kept), so
+ * Google counts the typing before it as one session. A place picked before
+ * (by anyone) in the last 29 days answers from its kept coordinates, with no
+ * call: then `name` and `address` are null and the app keeps the search row's.
+ */
+const placeDetails = async ({ groupId, userId, placeId, session }) => {
+  const group = await groupService.getGroupForMember(groupId, userId);
+  groupService.assertTripGroup(group, 'Only trip groups have places to search.');
+
+  const kept = await PlaceLocation.findOne({ placeId, expiresAt: { $gt: new Date() } }).lean();
+  if (kept) return { place: { placeId, name: null, address: null, lat: kept.lat, lon: kept.lon }, cached: true };
+
+  if (!googlePlaces.isConfigured() || googlePlaces.isBreakerOpen() || !(await googleWithinCap())) {
+    throw unavailable();
+  }
+  await assertWithinPersonalCap(userId, ['details']);
+  await PlaceLookup.create({ user: userId, group: groupId, type: 'details', provider: 'google', key: placeId });
+
+  const sessionKey = `${userId}|${groupId}`;
+  let place;
+  try {
+    place = await googlePlaces.details(placeId, session || googlePlaces.currentSession(sessionKey));
+  } catch (err) {
+    if (!(err instanceof googlePlaces.GooglePlacesError)) throw err;
+    if (err.kind === 'NOT_FOUND') throw new ApiError(404, 'This place could not be found.', { code: 'PLACE_NOT_FOUND' });
+    throw unavailable(codeFor(err.kind));
+  } finally {
+    if (!session) googlePlaces.endSession(sessionKey);
+  }
+
+  if (typeof place.lat === 'number' && typeof place.lon === 'number') {
+    await PlaceLocation.updateOne(
+      { placeId },
+      { $set: { placeId, lat: place.lat, lon: place.lon, expiresAt: new Date(Date.now() + LOCATION_TTL_MS) } },
+      { upsert: true }
+    );
+  }
+  return { place, cached: false };
+};
+
 module.exports = {
   suggest,
   search,
+  placeDetails,
   // For tests.
   normalizeDestination,
   cacheKey,

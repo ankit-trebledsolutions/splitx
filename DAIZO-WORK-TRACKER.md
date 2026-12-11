@@ -313,7 +313,9 @@ Server (brief items in Rishi's order):
 - [x] 2. Tell Daizo faster (11 Dec, me): the model's thinking is off by default (admin panel, OpenAI card, new "Tell Daizo thinking": none / low / medium; was low). The answer no longer waits for the log to be saved; open tasks are read while the credit is taken and the speech step runs. Each command now logs how long speech to text and understanding took (scripts/assistant-costs.js [count] --latest). 790 server tests pass. Not measured on real OpenAI yet
 - [x] 2. Checked OpenAI's docs (11 Dec): no faster model for a finished recording than gpt-transcribe (the others shut down 26 Feb 2027). Transcript + group context were already one call. The real route under 2 s is gpt-live-transcribe while the person speaks (app streams the mic, about 4x the speech price): told Rishi
 - [ ] You: OK to push, redeploy, say a few commands, then run the cost script with --latest to see the times
-- [ ] 3. Place search on Google Places (needs a Google Cloud key with billing; check Google's rules on keeping results for 24 h first)
+- [x] 3. Place search on Google Places (11 Dec, me), as Rishi's follow-up asked: Autocomplete with session tokens (server keeps one per person + group when the app sends none), Place Details for a picked place (new GET /groups/:id/places/details/:placeId, name/address/location/ID only), coordinates kept 29 days (Google allows 30; names/addresses can't be kept), search answers never cached, Geoapify fallback on failure / refused key / 3,000 Google calls a day, "Google Maps" credit, key in the admin panel (Third-Party APIs → Google Places) or GOOGLE_PLACES_API_KEY. Suggestion cards stay on Geoapify. 17 tests. Never run on real Google. Note: daizo-notes/MESSAGE-TO-RISHI-10.md
+- [ ] You: OK to push, redeploy, then put the key in the admin panel and press Test
+- [ ] Rishi: app calls the details endpoint when a Google result is tapped (and sends its own session token)
 - [ ] 5. Stream: 720p cap (call type setting) + Rishi on the Stream dashboard (you, on Stream's site)
 - [ ] 7. Admin panel, when 1.1.1 is on the App Store: iOS latestBuild 37 + App Store link (you)
 - [x] 8. Chat with the AI planner (11 Dec, me): `POST /groups/:id/itinerary/ai/chat` {message, history, tz} → {reply, changes, proposalId}, nothing saved; `POST .../ai/chat/apply` {proposalId, changes} writes the picked changes from the server's own copy and charges the AI plan price once. Answers in one go (no jobId). Messages free but capped (30 a person a day, admin panel; 100 a group; 3,000 server); no credits for an Apply = no chat. API.md has both. 13 tests, all 803 server tests pass. Never run on real OpenAI. Not committed or deployed
@@ -332,7 +334,8 @@ Rishi's ask (links) + yours (seen by, ticks, emoji reactions). Built on the buil
 - [x] 15 new server tests, all 818 pass; Android + iOS bundles build. Not tried on a phone. Not committed or deployed
 - [x] Pushed 11 Dec (server 912d139, app cba226a)
 - [x] Me: Android build versionCode 11 / 1.1.1 with this work, release key (SHA-256 EE:44:DA…), APK + AAB in Downloads as daizo-android-v11.apk/.aab. Not tried on a phone
-- [ ] You: redeploy the server; try it on a phone
+- [x] You: redeployed 11 Dec (checked: /links answers on the live server)
+- [ ] You: try v11 on a phone
 - [ ] You: send Rishi the app zip + note 9 (daizo-notes)
 - [ ] Rishi (optional): iPhone Notification Service Extension to report "delivered" while the app is closed (now only when the app opens)
 
