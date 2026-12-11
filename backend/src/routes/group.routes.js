@@ -122,6 +122,12 @@ const inviteContactsSchema = {
 
 const removeMemberSchema = { params: z.object({ groupId: objectId, memberId: objectId }) };
 
+// More than one admin per group: make a member an admin too, or a member again.
+const memberRoleSchema = {
+  params: z.object({ groupId: objectId, memberId: objectId }),
+  body: z.object({ role: z.enum(['admin', 'member']) }).strict(),
+};
+
 const muteGroupSchema = {
   params: z.object({ groupId: objectId }),
   body: z.object({ muted: z.boolean() }),
@@ -372,6 +378,7 @@ router.post('/:groupId/members', validate(addMemberSchema), inviteController.add
 // Contacts who are not on the app yet: remembered until they sign up.
 router.post('/:groupId/invites', validate(inviteContactsSchema), inviteController.inviteContacts);
 router.delete('/:groupId/members/:memberId', validate(removeMemberSchema), groupController.removeMember);
+router.patch('/:groupId/members/:memberId/role', validate(memberRoleSchema), groupController.setMemberRole);
 router.put('/:groupId/mute', validate(muteGroupSchema), groupController.setMuted);
 router.get('/:groupId/balances', validate(groupParams), groupController.getBalances);
 router.put('/:groupId/simplify', validate(simplifyDebtsSchema), groupController.setSimplifyDebts);

@@ -49,6 +49,17 @@ const removeMember = asyncHandler(async (req, res) => {
   res.json({ success: true, message: 'Member removed' });
 });
 
+// Admins only: "Make group admin" / "Dismiss as admin" on a member's profile.
+const setMemberRole = asyncHandler(async (req, res) => {
+  const group = await groupService.setMemberRole(
+    req.params.groupId,
+    req.user._id,
+    req.params.memberId,
+    req.body.role
+  );
+  res.json({ success: true, data: { group } });
+});
+
 const setMuted = asyncHandler(async (req, res) => {
   const data = await groupService.setMuted(req.params.groupId, req.user._id, req.body.muted);
   res.json({ success: true, data });
@@ -89,6 +100,7 @@ module.exports = {
   leaveGroup,
   deleteGroup,
   removeMember,
+  setMemberRole,
   setMuted,
   setDestination,
   getBalances,

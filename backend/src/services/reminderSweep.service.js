@@ -9,14 +9,18 @@ const { WITH, audienceOf, ringersOf, alarmOf, repeatUntilFor, repeatKind, oneTur
  * (see reminderSync.service), so this is the backup and the bookkeeping:
  *
  *  - the reminder goes into the in-app notification list of everyone it is for;
- *  - anyone whose phone never confirmed the alarm gets a plain push instead;
+ *  - anyone whose phone never confirmed the alarm gets a visible push with
+ *    sound instead, marked time-sensitive for iPhones (never a silent one:
+ *    iOS delays or drops those, above all when the app was swiped away);
  *  - a weekly reminder moves on a week, until the trip is over.
  *
  * Switched on by config (env.reminderSweep), never by default outside
  * production: a developer's machine pointed at the shared database must not
  * start sending pushes to real people.
  */
-const SWEEP_EVERY_MS = 30 * 1000;
+// Often enough that the backup push goes out within seconds of the minute.
+// One indexed query (firedAt, remindAt) a time, so it costs next to nothing.
+const SWEEP_EVERY_MS = 5 * 1000;
 // Found later than this (the server was asleep, or the reminder is older than
 // this feature) it is closed quietly: a "due now" for something long past
 // helps nobody.
@@ -86,6 +90,7 @@ const tell = async (reminder) => {
   pushService.sendToUsers(pushed, {
     title: '⏰ Reminder',
     body: text.pushed,
+    interruptionLevel: 'time-sensitive',
     data: {
       type: 'reminder',
       reminderId: String(reminder._id),

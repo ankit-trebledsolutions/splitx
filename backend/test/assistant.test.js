@@ -50,6 +50,7 @@ const blank = {
   category: '',
   description: '',
   minutes: 0,
+  inMinutes: 0,
   taskId: '',
 };
 
@@ -575,4 +576,69 @@ withDb('not set up: 503; signed out: 401', async () => {
   assert.equal(res.status, 503);
   assert.equal(res.body.code, 'ASSISTANT_UNAVAILABLE');
   assert.equal((await call('POST', '/assistant/text', { body: { text: 'hello' } })).status, 401);
+});
+
+// --- Reminders after midnight (server brief 12 Dec 2026, item 4) --------------------
+
+withDb('"in 1 minute" from the Watch is saved for a minute later today, and every phone it rings on is told', async () => {
+  const { rishi, aman, group } = await flat();
+  const pushService = require('../src/services/push.service');
+  const realSend = pushService.sendToUsers;
+  const pushes = [];
+  pushService.sendToUsers = async (ids, content, options) => {
+    pushes.push({ ids: ids.map(String), content, options });
+  };
+  try {
+    script['remind me and Aman in 1 minute'] = () => ({
+      language: 'en',
+      question: '',
+      spoken: 'Okay.',
+      drafts: [{ ...blank, kind: 'reminder', groupId: String(group._id), title: 'Test', inMinutes: 1, forIds: [String(rishi._id), String(aman._id)] }],
+    });
+    const before = Date.now();
+    const res = await call('POST', '/assistant/text', {
+      as: rishi,
+      body: { text: 'remind me and Aman in 1 minute', groupId: String(group._id), tz: 'Asia/Kolkata', source: 'watch' },
+    });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const at = new Date(res.data.drafts[0].remindAt).getTime();
+    assert.ok(at >= before + 59 * 1000 && at <= Date.now() + 61 * 1000, 'a minute from when it was said, not a day');
+
+    const done = await call('POST', '/assistant/commit', { as: rishi, body: { draftId: res.data.drafts[0].draftId, source: 'watch' } });
+    assert.equal(done.status, 201, JSON.stringify(done.body));
+    const saved = await Reminder.findById(done.data.created.reminder._id).lean();
+    assert.equal(saved.remindAt.getTime(), at);
+    assert.equal(saved.via, 'watch');
+
+    // The same silent alarm push an app-made reminder sends, to both phones.
+    const sync = pushes.find((p) => p.content.data?.type === 'reminder-sync' && p.content.data.action === 'upsert');
+    assert.ok(sync, 'reminder-sync push sent');
+    assert.equal(sync.options?.silent, true);
+    assert.deepEqual([...sync.ids].sort(), [String(rishi._id), String(aman._id)].sort());
+    assert.equal(sync.content.data.reminder._id, String(saved._id));
+  } finally {
+    pushService.sendToUsers = realSend;
+  }
+});
+
+withDb('"Set it" tapped after the minute has passed rings straight away instead of failing', async () => {
+  const { rishi, group } = await flat();
+  script['remind me in 1 minute'] = () => ({
+    language: 'en',
+    question: '',
+    spoken: 'Okay.',
+    drafts: [{ ...blank, kind: 'reminder', groupId: String(group._id), title: 'Late tap', inMinutes: 1 }],
+  });
+  const res = await call('POST', '/assistant/text', {
+    as: rishi,
+    body: { text: 'remind me in 1 minute', groupId: String(group._id), tz: 'Asia/Kolkata' },
+  });
+  const { draftId } = res.data.drafts[0];
+  // As if they waited three minutes before tapping.
+  assistant._drafts.get(draftId).draft.remindAt = new Date(Date.now() - 2 * 60 * 1000);
+  const done = await call('POST', '/assistant/commit', { as: rishi, body: { draftId } });
+  assert.equal(done.status, 201, JSON.stringify(done.body));
+  const saved = await Reminder.findById(done.data.created.reminder._id).lean();
+  assert.ok(saved.remindAt.getTime() > Date.now(), 'still ahead, so the phones can arm it');
+  assert.ok(saved.remindAt.getTime() < Date.now() + 60 * 1000, 'and soon');
 });

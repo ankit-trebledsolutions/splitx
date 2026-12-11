@@ -58,7 +58,8 @@ One command can hold several drafts ("doodh lena hai aur Meera ko kal 7 baje yaa
 Fields (use "" , 0 or [] for anything that does not apply):
 - groupId: the group it belongs to. When the context has a group, always that group's id. With no group: the id of a group the person names ("Flat 302 mein"), or the one group that has a person they name; if a named person is in several of their groups, set question asking which group and leave groupId ""; otherwise "" (personal, "Just me").
 - title: short, in English or as said ("Pay rent", "Wake up", "Doodh" can be "Milk"). For an expense, title is "".
-- when: local date and time as "YYYY-MM-DD HH:mm" in the person's time zone, worked out from "now". Understand kal (tomorrow, or yesterday only for money already spent), parso, subah (morning), dopahar, shaam (evening), raat (night), "10 baje", "aadhe ghante mein", "next week", weekday names. A time already past today means the next day. A reminder with no time: 09:00. A task with no time: "".
+- inMinutes: when the time is said relative to now ("in 1 minute", "after 2 hours", "aadhe ghante mein", "10 minute baad"), how many minutes from now (1 minute = 1, 2 hours = 120, half an hour = 30), and leave when "". Otherwise 0.
+- when: local date and time as "YYYY-MM-DD HH:mm" in the person's time zone, worked out from "now", for a time said as a clock time or day ("at 4", "kal 9 baje", "on Saturday at 10"), never for "in so many minutes" (use inMinutes). Understand kal (tomorrow, or yesterday only for money already spent), parso, subah (morning), dopahar, shaam (evening), raat (night), "10 baje", "next week", weekday names. A time already past today means the next day. A reminder with no time: 09:00. A task with no time: "".
 - repeat: "daily", "weekly", "monthly" or "".
 - forIds: member ids the reminder or task is for, matched by name from the group's members. Nicknames and spellings count ("Amaan", "aman bhai" match Aman). "me", "mujhe", "main" is the person themself (their id). If a name matches nobody or more than one member, leave forIds [] and set question, for example "Which Aman? Aman Gupta or Aman Shah". With no group, forIds is [].
 - list: for list_items, one of the group's lists: "grocery" for food and shopping if the group has it, otherwise "todo". With no group: "grocery" for shopping, else "todo".
@@ -86,6 +87,7 @@ const draftSchema = {
     groupId: { type: 'string' },
     title: { type: 'string' },
     when: { type: 'string' },
+    inMinutes: { type: 'integer' },
     repeat: { type: 'string', enum: ['', 'daily', 'weekly', 'monthly'] },
     forIds: { type: 'array', items: { type: 'string' } },
     list: { type: 'string' },
@@ -103,6 +105,7 @@ const draftSchema = {
     'groupId',
     'title',
     'when',
+    'inMinutes',
     'repeat',
     'forIds',
     'list',

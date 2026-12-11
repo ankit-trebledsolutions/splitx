@@ -9,6 +9,7 @@ const reminderSync = require('./reminderSync.service');
 const realtime = require('../realtime/socket');
 
 const { addPeriod } = require('../utils/spendingRules');
+const { isGroupAdmin } = require('../utils/groupAdmins');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Room for the request to travel and for a phone clock that runs a little fast.
@@ -18,7 +19,7 @@ const RECENT_MS = 30 * DAY_MS;
 
 const WITH = [
   { path: 'createdBy', select: 'name email' },
-  { path: 'group', select: 'name startDate totalDays mutedBy members admin createdBy' },
+  { path: 'group', select: 'name startDate totalDays mutedBy members admins admin createdBy' },
 ];
 
 const sameId = (a, b) => String(a) === String(b);
@@ -531,8 +532,8 @@ const removeEverywhere = async (reminder) => {
 
 const deleteReminder = async (reminderId, userId) => {
   const reminder = await getReminderFor(reminderId, userId);
-  const isAdmin = reminder.group && sameId(reminder.group.adminId, userId);
-  // The admin too: otherwise a shared reminder outlives a creator who left.
+  const isAdmin = reminder.group && isGroupAdmin(reminder.group, userId);
+  // Admins too: otherwise a shared reminder outlives a creator who left.
   if (!sameId(creatorId(reminder), userId) && !isAdmin) {
     throw ApiError.forbidden('Only the reminder creator can delete it');
   }

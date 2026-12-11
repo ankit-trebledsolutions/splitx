@@ -120,7 +120,11 @@ const checkReceipts = async (tokenByTicket) => {
 // A push the person sees, on the "default" channel the app creates.
 // `categoryId` names a set of buttons the app has registered (a chat message's
 // "Reply" and "Mark as read"); a phone that does not know it shows none.
-const visibleMessage = ({ title, body, data, categoryId }) => ({
+// interruptionLevel (iPhone only): 'time-sensitive' breaks through Focus and
+// a quiet Summary, for something due right now such as a reminder. iOS honours
+// it only for an app with the Time Sensitive Notifications capability; without
+// it the push still arrives as an ordinary one.
+const visibleMessage = ({ title, body, data, categoryId, interruptionLevel }) => ({
   title,
   body,
   data,
@@ -128,6 +132,7 @@ const visibleMessage = ({ title, body, data, categoryId }) => ({
   priority: 'high',
   channelId: 'default',
   ...(categoryId ? { categoryId } : {}),
+  ...(interruptionLevel ? { interruptionLevel } : {}),
 });
 
 // A push nobody sees: no title or body, so the phone hands it to the app's
@@ -171,8 +176,8 @@ const deliverAll = async (entries) => {
 // Sends one message to these Expo tokens.
 const deliver = (tokens, message) => deliverAll(tokens.map((to) => ({ to, ...message })));
 
-const messageOf = ({ title, body, data = {}, categoryId }, { silent = false, ttl } = {}) => {
-  const message = silent ? silentMessage({ data }) : visibleMessage({ title, body, data, categoryId });
+const messageOf = ({ title, body, data = {}, categoryId, interruptionLevel }, { silent = false, ttl } = {}) => {
+  const message = silent ? silentMessage({ data }) : visibleMessage({ title, body, data, categoryId, interruptionLevel });
   if (ttl !== undefined) message.ttl = ttl;
   return message;
 };

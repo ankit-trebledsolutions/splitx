@@ -20,6 +20,7 @@ const walletService = require('./wallet.service');
 const spendingService = require('./spending.service');
 const storage = require('../storage');
 const realtime = require('../realtime/socket');
+const { isGroupAdmin } = require('../utils/groupAdmins');
 
 // Everything that belongs to a group and has no life outside it.
 const CHILD_MODELS = [
@@ -69,8 +70,8 @@ const storedFilesOf = async (groupId) => {
  */
 const deleteGroup = async (groupId, userId) => {
   const group = await groupService.getGroupForMember(groupId, userId);
-  if (group.adminId.toString() !== userId.toString()) {
-    throw ApiError.forbidden('Only the group admin can delete this group');
+  if (!isGroupAdmin(group, userId)) {
+    throw ApiError.forbidden('Only a group admin can delete this group');
   }
 
   const admin = group.members.find((m) => m._id.equals(userId));

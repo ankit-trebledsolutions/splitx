@@ -18,6 +18,7 @@ const {
   dayBounds,
 } = require('../utils/taskRules');
 const { nextTurn } = require('../utils/spendingRules');
+const { isGroupAdmin } = require('../utils/groupAdmins');
 
 const USER_FIELDS = 'name email';
 const POPULATE = [
@@ -333,7 +334,7 @@ const nextOfRepeating = async (task, tz) => {
  * the database, so two phones tapping at the same moment cannot both win.
  */
 const setClaim = async (task, wanted, userId, group) => {
-  const problem = claimProblem({ task, wanted, userId, adminId: group.adminId });
+  const problem = claimProblem({ task, wanted, userId, isAdmin: isGroupAdmin(group, userId) });
   if (problem) throw claimError(problem);
   if (wanted === null) {
     task.claimedBy = null;

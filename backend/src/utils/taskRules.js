@@ -51,13 +51,14 @@ const firstStage = ({ list, stage }) => stage ?? (list === 'work' ? 'todo' : nul
 /**
  * "I'll bring it". Anyone in the group may claim a free item, but only for
  * themselves, and nobody can take over an item that is already claimed.
- * Taking a claim back is for the claimer, whoever made the task, or the admin.
+ * Taking a claim back is for the claimer, whoever made the task, or an admin
+ * (`isAdmin`; `adminId` is the older way of saying the same).
  * Returns why it is not allowed ('NOT_YOURS', 'NOT_SELF', 'TAKEN'), or null.
  */
-const claimProblem = ({ task, wanted, userId, adminId }) => {
+const claimProblem = ({ task, wanted, userId, adminId, isAdmin = false }) => {
   if (wanted === null) {
     if (!task.claimedBy || sameId(task.claimedBy, userId)) return null;
-    if (sameId(task.createdBy, userId) || sameId(adminId, userId)) return null;
+    if (sameId(task.createdBy, userId) || isAdmin || (adminId && sameId(adminId, userId))) return null;
     return 'NOT_YOURS';
   }
   if (!sameId(wanted, userId)) return 'NOT_SELF';

@@ -157,21 +157,30 @@ const deleteUser = async (userId, { force = false } = {}) => {
   // Groups nobody else is in go through the existing group cascade, which also
   // clears their stored files — those would otherwise sit in storage forever.
   for (const group of plan.groupsToDelete) {
+    // Alone in it, they run it, even where the admins it had left before them
+    // (only an admin may delete a group).
+    await Group.updateOne({ _id: group.id }, { $set: { admin: userId, admins: [userId] } });
     await groupDeletion.deleteGroup(group.id, userId);
   }
 
   // Shared groups keep existing; the person simply stops being in them.
   await Group.updateMany(
     { members: userId },
-    { $pull: { members: userId, mutedBy: userId } }
+    { $pull: { members: userId, mutedBy: userId, admins: userId } }
   );
   // A group whose admin just left would have nobody able to manage it, so the
   // creator takes over — and where the creator IS the one leaving, the first
   // remaining member does.
-  const orphaned = await Group.find({ admin: userId }).select('members createdBy');
+  // Where other admins stay, the first of them simply becomes `admin`.
+  const orphaned = await Group.find({ admin: userId }).select('members createdBy admins');
   for (const group of orphaned) {
-    const heir = String(group.createdBy) === String(userId) ? group.members[0] : group.createdBy;
-    group.admin = heir || null;
+    if (group.admins.length) {
+      [group.admin] = group.admins;
+    } else {
+      const heir = String(group.createdBy) === String(userId) ? group.members[0] : group.createdBy;
+      group.admin = heir || null;
+      group.admins = group.admin ? [group.admin] : [];
+    }
     await group.save({ validateBeforeSave: false });
   }
 

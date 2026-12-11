@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const { newInviteCode } = require('../utils/inviteCode');
+const { adminIdsOf } = require('../utils/groupAdmins');
 
 // Where a trip is going, as picked from the app's country and state lists
 // (services/regions.service.js). The state is optional: a country alone is a
@@ -40,8 +41,14 @@ const groupSchema = new mongoose.Schema(
     location: { type: String, trim: true, maxlength: 120, default: '' },
     destination: { type: destinationSchema, default: null },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-    // Starts as the creator and can be handed over. Groups created before this
-    // field existed have none, so always read it through `adminId`.
+    // Everyone who runs the group (Dec 2026: more than one admin, like
+    // WhatsApp). Starts as the creator. Never empty once filled: the last
+    // admin cannot be dismissed. Groups made before it are filled in at
+    // start-up (migrations/groupAdmins.js); read it through utils/groupAdmins.
+    admins: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+    // The first of `admins`, kept for app builds that know only one admin.
+    // Groups created before this field existed have none, so read it through
+    // `adminId`.
     admin: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     // Members who silenced this group's push notifications.
     mutedBy: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
@@ -58,14 +65,18 @@ const groupSchema = new mongoose.Schema(
 // "Which groups am I in" runs on nearly every screen and every live connection.
 groupSchema.index({ members: 1 });
 
+// The first admin. For "is this person an admin?" use isGroupAdmin: there can
+// be several.
 groupSchema.virtual('adminId').get(function adminId() {
-  return this.admin ?? this.createdBy;
+  return adminIdsOf(this)[0] ?? null;
 });
 
-// Clients always get a concrete `admin`, even for groups that predate the field.
+// Clients always get a concrete `admin` and `admins`, even for groups that
+// predate the fields.
 groupSchema.set('toJSON', {
   transform(_doc, ret) {
-    ret.admin = ret.admin ?? ret.createdBy;
+    ret.admins = adminIdsOf(ret);
+    ret.admin = ret.admin ?? ret.admins[0] ?? ret.createdBy;
     if (!ret.lists?.length) ret.lists = [...DEFAULT_LISTS];
     return ret;
   },

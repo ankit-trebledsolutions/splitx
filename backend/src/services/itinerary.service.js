@@ -8,6 +8,7 @@ const groupService = require('./group.service');
 const messageService = require('./message.service');
 const notificationService = require('./notification.service');
 const aiItineraryService = require('./aiItinerary.service');
+const { isGroupAdmin } = require('../utils/groupAdmins');
 
 const USER_FIELDS = 'name email';
 const POPULATE = [{ path: 'createdBy', select: USER_FIELDS }];
@@ -152,12 +153,12 @@ const removeActivity = async (dayId, activityId, userId) => {
   return day.populate(POPULATE);
 };
 
-// The day's creator or the group admin. AI-planned days all belong to whoever
+// The day's creator or a group admin. AI-planned days all belong to whoever
 // asked for the plan, so creator-only would lock everyone else out of them.
 const deleteDay = async (dayId, userId) => {
   const { day, group } = await getDayForEdit(dayId, userId);
-  if (!sameId(day.createdBy?._id, userId) && !sameId(group.adminId, userId)) {
-    throw new ApiError(403, 'Only the group admin or the member who added this day can delete it.', {
+  if (!sameId(day.createdBy?._id, userId) && !isGroupAdmin(group, userId)) {
+    throw new ApiError(403, 'Only a group admin or the member who added this day can delete it.', {
       code: 'DAY_DELETE_FORBIDDEN',
     });
   }

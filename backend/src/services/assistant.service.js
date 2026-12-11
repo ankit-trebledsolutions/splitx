@@ -82,15 +82,44 @@ const parseLocal = (text, zone) => {
   return Number.isNaN(at.getTime()) ? null : at;
 };
 
-// A reminder time: in the future, 9 AM when none was said (spec 2.3).
-const reminderTime = (when, zone, now = new Date()) => {
+// The longest "in so many minutes" taken as such: a week.
+const MAX_IN_MINUTES = 7 * 24 * 60;
+// A named time this close behind "now" was meant as now ("at 3:48", said at
+// 3:48:20), not as the same time tomorrow.
+const JUST_NOW_MS = 2 * 60 * 1000;
+// How far ahead "now" rings, so every phone has the alarm before it is due.
+const SOON_MS = 30 * 1000;
+
+// "In 1 minute", "after 2 hours" (`inMinutes`): exactly that long after the
+// moment it was said, to the second. No calendar involved, so the date cannot
+// slip. Null when no such duration was said.
+const fromNow = (inMinutes, now) => {
+  const minutes = Number(inMinutes);
+  if (!(minutes >= 1 && minutes <= MAX_IN_MINUTES)) return null;
+  return new Date(now.getTime() + Math.round(minutes) * 60 * 1000);
+};
+
+/**
+ * A reminder time (spec 2.3). Said relative to now: see fromNow. Otherwise the
+ * local time named, worked out in the person's time zone (never the server's
+ * clock or UTC), or 9 AM when none was said. It moves on a day only when it
+ * is really in the past, comparing two moments: "at 9 AM" said at 10 AM is
+ * tomorrow, but "in 1 minute" said at 3:48:35 AM (which the model may write
+ * as 03:49) stays today. Before Dec 2026 anything less than 30 seconds ahead
+ * moved a day, which is how Rishi's 3:49 AM reminder ended up on the next day.
+ */
+const reminderTime = (when, zone, now = new Date(), inMinutes = 0) => {
+  const soon = fromNow(inMinutes, now);
+  if (soon) return soon;
   let at = parseLocal(when, zone);
   if (!at) {
     const wall = wallClock(now, zone);
     at = instantOf(wall - (wall % DAY_MS) + 9 * 60 * 60 * 1000, zone);
   }
+  if (at.getTime() > now.getTime()) return at;
+  if (now.getTime() - at.getTime() < JUST_NOW_MS) return new Date(now.getTime() + SOON_MS);
   // "A time already past today means the next day."
-  for (let i = 0; i < 400 && at.getTime() <= now.getTime() + 30 * 1000; i += 1) {
+  for (let i = 0; i < 400 && at.getTime() <= now.getTime(); i += 1) {
     at = new Date(at.getTime() + DAY_MS);
   }
   return at;
@@ -145,7 +174,7 @@ const contextFor = ({ user, scope, zone, openTasks }) => ({
  * people from that group, a group the person is in, a list the group has, a
  * task that is open. Null for a draft that cannot be confirmed as it is.
  */
-const shapeDraft = (raw, { user, scope, zone, openTasks }) => {
+const shapeDraft = (raw, { user, scope, zone, openTasks, now = new Date() }) => {
   const kind = brain.KINDS.includes(raw?.kind) ? raw.kind : 'unknown';
   if (!COMMITTABLE.has(kind)) return null;
 
@@ -187,7 +216,7 @@ const shapeDraft = (raw, { user, scope, zone, openTasks }) => {
 
   if (kind === 'reminder') {
     if (!title) return null;
-    draft.remindAt = reminderTime(raw.when, zone);
+    draft.remindAt = reminderTime(raw.when, zone, now, raw.inMinutes);
     draft.repeat = repeat;
     draft.summary = `${title}${forText()} · ${whenText(draft.remindAt, zone)}${repeat ? ` · every ${repeat.replace('ly', '').replace('dai', 'day')}` : ''}`;
     return draft;
@@ -195,7 +224,7 @@ const shapeDraft = (raw, { user, scope, zone, openTasks }) => {
 
   if (kind === 'task') {
     if (!title) return null;
-    const due = parseLocal(raw.when, zone);
+    const due = fromNow(raw.inMinutes, now) ?? parseLocal(raw.when, zone);
     draft.remindAt = due;
     draft.summary = `${title}${forText()}${due ? ` · ${whenText(due, zone)}` : ''}`;
     return draft;
@@ -362,7 +391,8 @@ const ask = async ({ user, text, audio, groupId, tz, source }) => {
     }
 
     const openTasks = await openTasksOf(user, scope.group);
-    const ctx = { user, scope, zone, openTasks };
+    // "In 1 minute" counts from when they asked, not from when the model answered.
+    const ctx = { user, scope, zone, openTasks, now: new Date(started) };
     let thought;
     try {
       thought = await brain.understand(transcript, contextFor(ctx));
@@ -473,6 +503,11 @@ const commit = async ({ user, draftId, edits, source }) => {
   const zone = entry.zone;
   const via = source === 'watch' || source === 'phone' ? source : entry.via;
   const draft = applyEdits(entry.draft, edits, zone);
+  // "In 1 minute" with Set it tapped two minutes later: ring now rather than
+  // refuse a time in the past. A time they picked themselves is checked as usual.
+  if (draft.kind === 'reminder' && edits?.remindAt === undefined && draft.remindAt.getTime() <= Date.now()) {
+    draft.remindAt = new Date(Date.now() + SOON_MS);
+  }
   const me = idOf(user);
   const { groupId } = draft;
   // A group they have left since is refused here, like on any screen.
@@ -593,4 +628,4 @@ const commit = async ({ user, draftId, edits, source }) => {
 // Tests only.
 const _drafts = drafts;
 
-module.exports = { ask, commit, shapeDraft, reminderTime, parseLocal, whenText, todaySpoken, _drafts };
+module.exports = { ask, commit, shapeDraft, reminderTime, parseLocal, localNow, whenText, todaySpoken, _drafts };

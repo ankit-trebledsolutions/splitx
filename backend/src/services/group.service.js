@@ -10,6 +10,7 @@ const regions = require('./regions.service');
 const balanceService = require('./balance.service');
 const { shareOf } = require('../utils/debts');
 const { rupees } = require('../utils/spendingRules');
+const { adminIdsOf, isGroupAdmin } = require('../utils/groupAdmins');
 
 const MEMBER_FIELDS = 'name email lastSeenAt';
 
@@ -40,6 +41,7 @@ const createGroup = async (userId, { name, description, groupType, totalDays, st
     ...(groupType === 'trip' ? destinationFields({ destination, location }) : { destination: null, location: '' }),
     createdBy: userId,
     admin: userId,
+    admins: [userId],
     members: [userId],
   });
   return group.populate('members', MEMBER_FIELDS);
@@ -223,6 +225,13 @@ const outstandingFor = async (group, userId) => {
 const detachMember = async (group, userId) => {
   group.members = group.members.filter((m) => !sameId(m._id, userId));
   group.mutedBy = group.mutedBy.filter((m) => !sameId(m, userId));
+  // Off the admin list too. Callers make sure someone is left on it (leaving
+  // hands over first; removing is done by an admin who stays).
+  const admins = adminIdsOf(group).filter((id) => !sameId(id, userId));
+  if (admins.length) {
+    group.admins = admins;
+    [group.admin] = admins;
+  }
   await group.save();
   // Required lazily: the realtime layer, message service and reminder service
   // all depend on this module.
@@ -236,8 +245,10 @@ const detachMember = async (group, userId) => {
 const postSystem = (groupId, text) => require('./message.service').postSystem(groupId, text);
 
 /**
- * Leave a group. An admin hands the role over on the way out: automatically
- * when only one other member remains, otherwise to the `newAdminId` they chose.
+ * Leave a group. When other admins stay, nobody needs to take over. The last
+ * admin hands the role over on the way out: automatically when only one other
+ * member remains, otherwise to the `newAdminId` they chose. An admin who
+ * chooses someone anyway (older app builds always ask) makes them an admin too.
  */
 const leaveGroup = async (groupId, userId, { newAdminId } = {}) => {
   const group = await getGroupForMember(groupId, userId);
@@ -248,21 +259,30 @@ const leaveGroup = async (groupId, userId, { newAdminId } = {}) => {
   const leaver = group.members.find((m) => sameId(m._id, userId));
   const others = group.members.filter((m) => !sameId(m._id, userId));
 
+  const admins = adminIdsOf(group);
+  const staying = admins.filter((id) => !sameId(id, userId));
   let nextAdmin = null;
-  if (sameId(group.adminId, userId) && others.length) {
-    if (others.length === 1) [nextAdmin] = others;
-    else {
-      if (!newAdminId) throw ApiError.badRequest('Choose a new admin before leaving the group');
+  if (admins.some((id) => sameId(id, userId)) && others.length) {
+    if (!staying.length && others.length === 1) [nextAdmin] = others;
+    else if (newAdminId) {
       nextAdmin = others.find((m) => sameId(m._id, newAdminId));
       if (!nextAdmin) throw ApiError.badRequest('The new admin must be a member of this group');
+    } else if (!staying.length) {
+      throw ApiError.badRequest('Choose a new admin before leaving the group');
     }
-    group.admin = nextAdmin._id;
+    // Someone who already runs the group is not news.
+    if (nextAdmin && staying.some((id) => sameId(id, nextAdmin._id))) nextAdmin = null;
+    if (nextAdmin) staying.push(String(nextAdmin._id));
+  }
+  if (others.length && staying.length) {
+    group.admins = staying;
+    [group.admin] = staying;
   }
 
   await detachMember(group, userId);
 
   await postSystem(groupId, `${leaver.name} left the group`);
-  if (nextAdmin) await postSystem(groupId, `${nextAdmin.name} is now the group admin`);
+  if (nextAdmin) await postSystem(groupId, `${nextAdmin.name} is now a group admin`);
 
   await notificationService.notifyGroup({
     groupId,
@@ -270,7 +290,7 @@ const leaveGroup = async (groupId, userId, { newAdminId } = {}) => {
     type: 'member',
     title: 'Member Left',
     body: nextAdmin
-      ? `${leaver.name} left "${group.name}". ${nextAdmin.name} is now the admin.`
+      ? `${leaver.name} left "${group.name}". ${nextAdmin.name} is now an admin.`
       : `${leaver.name} left "${group.name}".`,
   });
 
@@ -280,8 +300,8 @@ const leaveGroup = async (groupId, userId, { newAdminId } = {}) => {
 // Admin only. The removed person is told directly, since they are no longer in the group.
 const removeMember = async (groupId, adminId, memberId) => {
   const group = await getGroupForMember(groupId, adminId);
-  if (!sameId(group.adminId, adminId)) {
-    throw ApiError.forbidden('Only the group admin can remove members');
+  if (!isGroupAdmin(group, adminId)) {
+    throw ApiError.forbidden('Only a group admin can remove members');
   }
   if (sameId(memberId, adminId)) throw ApiError.badRequest('Use leave group to remove yourself');
 
@@ -313,6 +333,81 @@ const removeMember = async (groupId, adminId, memberId) => {
   return group;
 };
 
+/**
+ * Makes a member a group admin too (`role` 'admin'), or a plain member again
+ * ('member'), like WhatsApp's "Make group admin" / "Dismiss as admin". Admins
+ * only. A group always keeps at least one admin: dismissing the last one is
+ * 400 LAST_ADMIN. Asking for what is already so changes nothing and says
+ * nothing in the chat. Resolves to the group as GET /groups/:id gives it.
+ *
+ * Both changes are made in one step in the database, so two admins
+ * dismissing each other at the same moment cannot leave the group with none.
+ */
+const setMemberRole = async (groupId, actorId, memberId, role) => {
+  let group = await getGroupForMember(groupId, actorId);
+  if (!isGroupAdmin(group, actorId)) {
+    throw new ApiError(403, 'Only a group admin can change who is an admin.', { code: 'ADMIN_ONLY' });
+  }
+  const member = group.members.find((m) => sameId(m._id, memberId));
+  if (!member) throw ApiError.notFound('That person is not a member of this group');
+  const actor = group.members.find((m) => sameId(m._id, actorId));
+
+  // Groups the start-up step has not reached yet get their list written
+  // first, so the steps below work on the real one.
+  const current = adminIdsOf(group);
+  if (!group.admins?.length) {
+    await Group.updateOne(
+      { _id: group._id, $or: [{ admins: { $exists: false } }, { admins: { $size: 0 } }] },
+      { $set: { admins: current, admin: current[0] } }
+    );
+  }
+
+  const makeAdmin = role === 'admin';
+  if (makeAdmin === current.includes(String(memberId))) return group;
+
+  let changed;
+  if (makeAdmin) {
+    changed = await Group.updateOne(
+      { _id: group._id, members: member._id },
+      { $addToSet: { admins: member._id } }
+    );
+  } else {
+    // Only while somebody else is still an admin after it.
+    changed = await Group.updateOne(
+      { _id: group._id, admins: { $all: [member._id], $elemMatch: { $ne: member._id } } },
+      { $pull: { admins: member._id } }
+    );
+  }
+  group = await getGroupForMember(groupId, actorId);
+  if (!changed.modifiedCount) {
+    const nowAdmin = isGroupAdmin(group, memberId);
+    if (nowAdmin === makeAdmin) return group; // someone else got there first
+    if (!makeAdmin) {
+      throw new ApiError(400, 'A group needs at least one admin. Make someone else an admin first.', {
+        code: 'LAST_ADMIN',
+      });
+    }
+    throw ApiError.notFound('That person is not a member of this group');
+  }
+
+  // `admin` stays the first admin, for app builds that know only one.
+  const [first] = adminIdsOf(group);
+  if (!sameId(group.admin ?? '', first)) {
+    await Group.updateOne({ _id: group._id }, { $set: { admin: first } });
+    group.admin = first;
+  }
+
+  const who = actor?.name ?? 'Someone';
+  const text = makeAdmin
+    ? `${who} made ${member.name} an admin`
+    : sameId(memberId, actorId)
+      ? `${who} is no longer an admin`
+      : `${who} dismissed ${member.name} as admin`;
+  await postSystem(groupId, text);
+  require('../realtime/socket').emitToGroup(String(group._id), 'group:changed', { groupId: String(group._id) });
+  return group;
+};
+
 // Muting silences device pushes and other members' reminder alarms; the in-app
 // notification list still fills.
 const setMuted = async (groupId, userId, muted) => {
@@ -335,8 +430,8 @@ const setMuted = async (groupId, userId, muted) => {
 const setDestination = async (groupId, userId, body) => {
   const group = await getGroupForMember(groupId, userId);
   assertTripGroup(group, 'Only trip groups have a destination.');
-  if (!sameId(group.adminId, userId)) {
-    throw new ApiError(403, 'Only the group admin can change the destination.', {
+  if (!isGroupAdmin(group, userId)) {
+    throw new ApiError(403, 'Only a group admin can change the destination.', {
       code: 'DESTINATION_FORBIDDEN',
     });
   }
@@ -354,8 +449,8 @@ const setDestination = async (groupId, userId, body) => {
  */
 const updateGroup = async (groupId, userId, { lists }) => {
   const group = await getGroupForMember(groupId, userId);
-  if (!sameId(group.adminId, userId)) {
-    throw new ApiError(403, 'Only the group admin can change the lists.', { code: 'LISTS_FORBIDDEN' });
+  if (!isGroupAdmin(group, userId)) {
+    throw new ApiError(403, 'Only a group admin can change the lists.', { code: 'LISTS_FORBIDDEN' });
   }
   if (lists !== undefined) group.lists = lists;
   // Not activity in the group: it must not jump to the top of the list.
@@ -627,6 +722,7 @@ module.exports = {
   addMemberToGroup,
   leaveGroup,
   removeMember,
+  setMemberRole,
   setMuted,
   setDestination,
   updateGroup,

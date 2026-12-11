@@ -18,6 +18,7 @@ const reminderSync = require('./reminderSync.service');
 const appleRevoke = require('./appleRevoke.service');
 const firebaseAuth = require('./firebaseAuth.service');
 const realtime = require('../realtime/socket');
+const { isGroupAdmin } = require('../utils/groupAdmins');
 
 /**
  * DELETE /users/me: a person deletes their own account from the app.
@@ -51,23 +52,31 @@ const same = (a, b) => String(a) === String(b);
 // Groups: those with nobody else in them go entirely; from the rest the person
 // is removed, and a group they ran gets a new admin.
 const leaveGroups = async (userId) => {
-  const groups = await Group.find({ members: userId }).select('members admin').lean();
+  const groups = await Group.find({ members: userId }).select('members admins admin createdBy').lean();
 
   for (const group of groups.filter((g) => g.members.length <= 1)) {
-    // Only the admin may delete a group; somebody alone in one is its admin
-    // in all but name if the admin it had left before them.
-    if (!same(group.admin, userId)) await Group.updateOne({ _id: group._id }, { $set: { admin: userId } });
+    // Only an admin may delete a group; somebody alone in one is its admin
+    // in all but name if the admins it had left before them.
+    if (!isGroupAdmin(group, userId)) {
+      await Group.updateOne({ _id: group._id }, { $set: { admin: userId, admins: [userId] } });
+    }
     await groupDeletion.deleteGroup(group._id, userId);
   }
 
-  await Group.updateMany({ members: userId }, { $pull: { members: userId, mutedBy: userId } });
+  await Group.updateMany({ members: userId }, { $pull: { members: userId, mutedBy: userId, admins: userId } });
 
-  // The creator takes over if they are still in the group, otherwise the
-  // longest-standing member.
-  const orphaned = await Group.find({ admin: userId }).select('members createdBy');
+  // Where other admins stay, the first of them becomes `admin`. Where they
+  // were the only one, the creator takes over if they are still in the group,
+  // otherwise the longest-standing member.
+  const orphaned = await Group.find({ admin: userId }).select('members createdBy admins');
   for (const group of orphaned) {
-    const creatorStays = group.createdBy && group.members.some((m) => same(m, group.createdBy));
-    group.admin = creatorStays ? group.createdBy : group.members[0] || null;
+    if (group.admins.length) {
+      [group.admin] = group.admins;
+    } else {
+      const creatorStays = group.createdBy && group.members.some((m) => same(m, group.createdBy));
+      group.admin = creatorStays ? group.createdBy : group.members[0] || null;
+      group.admins = group.admin ? [group.admin] : [];
+    }
     await group.save({ validateBeforeSave: false });
   }
   // The groups that carry on without them.

@@ -18,6 +18,7 @@ const notificationService = require('./notification.service');
 const walletService = require('./wallet.service');
 const { buildFacts, MAX_DAYS } = require('./aiItinerary.prompt');
 const { sanitizeItinerary } = require('./aiItinerary.sanitizer');
+const { isGroupAdmin } = require('../utils/groupAdmins');
 
 /**
  * AI itinerary planning as a background job.
@@ -444,11 +445,11 @@ const start = async (userId, groupId, body) => {
   }
   // Same rule as deleting a day: replacing deletes every one of them.
   const mayReplace =
-    sameId(group.adminId, userId) || existing.every((day) => sameId(day.createdBy, userId));
+    isGroupAdmin(group, userId) || existing.every((day) => sameId(day.createdBy, userId));
   if (!mayReplace) {
     throw new ApiError(
       403,
-      'Only the group admin, or the member who added every existing day, can replace the itinerary.',
+      'Only a group admin, or the member who added every existing day, can replace the itinerary.',
       { code: 'AI_REPLACE_FORBIDDEN' }
     );
   }
