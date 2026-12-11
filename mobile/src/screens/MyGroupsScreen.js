@@ -29,32 +29,26 @@ import useTourTarget from '../tour/useTourTarget';
 
 // Matches the "You Owe" tile on the Expenses tab.
 
-// What the user still owes, and is still owed, in one group. Both can be true
-// at once (they paid for one thing, someone else for another), so each gets
-// its own line. A group with nothing outstanding says so. The server sends
-// the balance with the group; until it does, the row keeps its arrow.
+// One net figure per group: what the user gets back (teal) or owes (orange)
+// after everything in the group is netted out. The full split stays on the
+// group's Expenses tab. A group with nothing outstanding says so. The server
+// sends the balance with the group; until it does, the row keeps its arrow.
 const GroupBalance = ({ balance }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   if (!balance) return <Ionicons name="chevron-forward" size={18} color={theme.textMuted} />;
-  const youOwe = balance.youOwe ?? 0;
-  const owedToYou = balance.owedToYou ?? 0;
-  if (youOwe < 0.005 && owedToYou < 0.005) {
+  const net = (balance.owedToYou ?? 0) - (balance.youOwe ?? 0);
+  if (Math.abs(net) < 0.005) {
     return <Text style={styles.settled}>Settled up</Text>;
   }
+  const gets = net > 0;
   return (
     <View style={styles.balance}>
-      {youOwe >= 0.005 && (
-        <Text style={styles.balanceLine}>
-          You owe <Text style={[styles.balanceValue, { color: theme.owe }]}>{usd(youOwe)}</Text>
-        </Text>
-      )}
-      {owedToYou >= 0.005 && (
-        <Text style={styles.balanceLine}>
-          You get{' '}
-          <Text style={[styles.balanceValue, { color: theme.accentGreen }]}>{usd(owedToYou)}</Text>
-        </Text>
-      )}
+      <Text style={[styles.balanceValue, { color: gets ? theme.accentGreen : theme.owe }]} numberOfLines={1}>
+        {gets ? '+' : '\u2212'}
+        {usd(Math.abs(net))}
+      </Text>
+      <Text style={styles.balanceLine}>{gets ? 'you get' : 'you owe'}</Text>
     </View>
   );
 };
@@ -210,7 +204,9 @@ const MyGroupsScreen = ({ navigation, route }) => {
         </View>
 
         <View style={styles.cardBody}>
-          <Text style={styles.cardTitle}>{item.name}</Text>
+          <Text style={styles.cardTitle} numberOfLines={1}>
+            {item.name}
+          </Text>
           <Text style={styles.cardSubtitle} numberOfLines={1}>
             {subtitle}
           </Text>
@@ -500,8 +496,8 @@ const makeStyles = (theme) => StyleSheet.create({
   cardTitle: { color: theme.text, fontSize: 16, fontWeight: '700' },
   cardSubtitle: { color: theme.textMuted, fontSize: 12, marginTop: 2 },
   balance: { alignItems: 'flex-end', marginLeft: spacing.sm },
-  balanceLine: { color: theme.textMuted, fontSize: 12, lineHeight: 18 },
-  balanceValue: { fontSize: 13, fontWeight: '700' },
+  balanceLine: { color: theme.textMuted, fontSize: 11, marginTop: 1 },
+  balanceValue: { fontSize: 15, fontWeight: '800' },
   settled: { color: theme.textMuted, fontSize: 12, marginLeft: spacing.sm },
   empty: { alignItems: 'center', paddingVertical: spacing.xl * 2 },
   emptyTitle: { color: theme.text, fontSize: 17, fontWeight: '700' },

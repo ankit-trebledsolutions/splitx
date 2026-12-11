@@ -3,7 +3,7 @@
     "name": "Daizo",
     "slug": "splity",
     "scheme": "splix",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -13,7 +13,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.daizo.app",
-      "buildNumber": "33",
+      "buildNumber": "37",
       "config": {
         "usesNonExemptEncryption": false
       },
@@ -41,7 +41,7 @@
     },
     "android": {
       "package": "com.daizo.app",
-      "versionCode": 9,
+      "versionCode": 10,
       "allowBackup": false,
       "permissions": [
         "android.permission.FOREGROUND_SERVICE",

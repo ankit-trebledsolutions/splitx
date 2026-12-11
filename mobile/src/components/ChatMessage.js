@@ -5,6 +5,7 @@ import Avatar, { avatarColor } from './Avatar';
 import MemberAvatars from './MemberAvatars';
 import { radius, spacing, useStyles, useTheme } from '../theme';
 import { usd, formatTime, formatDateTime } from '../utils/format';
+import { parseGifMessage } from '../utils/gif';
 import {
   absoluteUrl,
   canUseVoiceNotes,
@@ -240,6 +241,25 @@ const ChatMessage = ({
         )}
       </TouchableOpacity>
     );
+
+    // A GIPHY link sent from the GIF picker: the GIF itself, no bubble text.
+    const gif = type === 'text' ? parseGifMessage(message.text) : null;
+    if (gif) {
+      // WhatsApp-sized: fit inside 200 x 160, keeping the shape (very tall or
+      // very wide GIFs are cropped a little rather than blown up).
+      const ratio = Math.max(0.8, Math.min(1.8, (gif.width || 4) / (gif.height || 3)));
+      const w = Math.round(Math.min(200, 160 * ratio));
+      const h = Math.round(w / ratio);
+      return wrapper(
+        <TouchableOpacity style={[bubble, styles.imageBubble, isMine && styles.imageBubbleMine]} {...press}>
+          {quote && <View style={[styles.imageInset, { width: w }]}>{quote}</View>}
+          <Image source={{ uri: gif.uri }} style={[styles.image, { width: w, height: h }]} resizeMode="cover" />
+          <View style={styles.gifBadge}>
+            <Text style={styles.gifBadgeText}>GIF</Text>
+          </View>
+        </TouchableOpacity>
+      );
+    }
 
     if (type === 'text') {
       return wrapper(
@@ -667,6 +687,16 @@ const makeStyles = (theme) => StyleSheet.create({
   imageBubbleMine: { borderColor: 'rgba(0,196,208,0.55)' },
   imageInset: { width: 220, paddingHorizontal: spacing.sm, paddingTop: spacing.sm },
   image: { width: 220, height: 220, backgroundColor: theme.raised },
+  gifBadge: {
+    position: 'absolute',
+    left: 6,
+    bottom: 6,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    borderRadius: 4,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+  },
+  gifBadgeText: { color: '#fff', fontSize: 10, fontWeight: '800', letterSpacing: 0.5 },
   imagePending: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(0,0,0,0.45)',

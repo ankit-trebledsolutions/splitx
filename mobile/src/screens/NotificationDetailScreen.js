@@ -73,7 +73,6 @@ const NotificationDetailScreen = ({ route, navigation }) => {
 
   // ---- the breakdown rows, worked out from the expense ------------------
   const adder = expense?.createdBy ?? expense?.paidBy;
-  const adderFirstName = adder?.name?.split(' ')[0];
   const splits = expense?.splits ?? [];
   const mySplit = splits.find((s) => idOf(s.user) === me);
   const iPaid = idOf(expense?.paidBy) === me;
@@ -182,15 +181,6 @@ const NotificationDetailScreen = ({ route, navigation }) => {
               style={styles.primary}
               onPress={() => navigation.navigate('ExpenseDetail', { expenseId: expense._id })}
             />
-            {adder && idOf(adder) !== me && (
-              <TouchableOpacity
-                style={styles.secondary}
-                activeOpacity={0.85}
-                onPress={() => navigation.navigate('DirectChat', { peer: adder })}
-              >
-                <Text style={styles.secondaryText}>Chat with {adderFirstName}</Text>
-              </TouchableOpacity>
-            )}
           </>
         )}
 

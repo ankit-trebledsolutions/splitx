@@ -40,7 +40,7 @@ const openInMaps = (item) => {
  * as the card. `item` is one entry of the Suggestions answer; `added` says the
  * group already has it.
  */
-const PlaceDetailSheet = ({ visible, type, item, destination, added, attribution, onClose, onAdd }) => {
+const PlaceDetailSheet = ({ visible, type, item, destination, added, attribution, onClose, onAdd, onAddToDay }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const sheetBottom = useSheetBottom(spacing.lg);
@@ -126,6 +126,13 @@ const PlaceDetailSheet = ({ visible, type, item, destination, added, attribution
               ) : (
                 <GradientButton title={copy.add} onPress={() => onAdd?.(item)} style={styles.addButton} />
               )}
+
+              {onAddToDay && type === 'attraction' ? (
+                <TouchableOpacity style={styles.mapsButton} activeOpacity={0.8} onPress={() => onAddToDay(item)}>
+                  <Ionicons name="calendar-outline" size={15} color={theme.accentGreen} />
+                  <Text style={styles.mapsText}>Add to itinerary</Text>
+                </TouchableOpacity>
+              ) : null}
 
               {attribution ? <Text style={styles.attribution}>{attribution}</Text> : null}
             </>

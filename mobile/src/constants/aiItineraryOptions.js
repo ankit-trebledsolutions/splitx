@@ -79,8 +79,8 @@ export const AI_ALERTS = {
   ],
   running: ['AI is planning this itinerary', 'Try again in a moment.'],
   replaceForbidden: [
-    'Only the admin can replan',
-    'Only the group admin, or the member who added every existing day, can replace the itinerary.',
+    'Only an admin can replan',
+    'Only a group admin, or the member who added every existing day, can replace the itinerary.',
   ],
 };
 

@@ -43,14 +43,20 @@ import useSheetDrag from '../hooks/useSheetDrag';
 
 const MAX_MS = 30000;
 const MIN_MS = 600;
+// Stops on its own once the speaker has gone quiet for this long (after
+// they have said something), so there is no need to tap to finish.
+const SILENCE_MS = 2000;
+// Microphone level (dBFS) that counts as speech. Room noise sits well below.
+const SPEECH_DB = -38;
+const RECORDING_OPTIONS = { ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true };
 
 const EXAMPLES = [
-  '"Aman ko Sunday 10 baje rent yaad dilao"',
-  '"Doodh aur ande lene hain"',
-  '"Maine 450 ka khana diya"',
-  '"Kal subah 6 baje uthana"',
-  '"25 minute ka timer, kitchen saaf karna"',
-  '"Aaj kya karna hai?"',
+  '"Remind Aman about rent on Sunday at 10"',
+  '"Add milk and eggs to the list"',
+  '"I paid 450 for dinner"',
+  '"Wake me up at 6 tomorrow"',
+  '"25 minute timer to clean the kitchen"',
+  '"What do I have today?"',
 ];
 
 const KIND_ICON = {
@@ -96,7 +102,7 @@ const TellDaizoSheet = ({ visible, onClose, group = null, onDone }) => {
 const Body = ({ onClose, group, onDone }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
-  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const recorder = useAudioRecorder(RECORDING_OPTIONS);
   const recState = useAudioRecorderState(recorder, 200);
   // listening | thinking | result | typing | error
   const [phase, setPhase] = useState('listening');
@@ -132,6 +138,8 @@ const Body = ({ onClose, group, onDone }) => {
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
       await recorder.prepareToRecordAsync();
       if (!alive.current) return;
+      heardAt.current = null;
+      finishing.current = false;
       recorder.record();
       setPhase('listening');
     } catch (err) {
@@ -167,9 +175,19 @@ const Body = ({ onClose, group, onDone }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Long recordings stop on their own.
+  // Long recordings stop on their own, and so does a pause of about two
+  // seconds once something has been said.
+  const heardAt = useRef(null);
+  const finishing = useRef(false);
   useEffect(() => {
-    if (phase === 'listening' && recState.isRecording && recState.durationMillis >= MAX_MS) finishListening();
+    if (phase !== 'listening' || !recState.isRecording || finishing.current) return;
+    const now = recState.durationMillis ?? 0;
+    if (typeof recState.metering === 'number' && recState.metering > SPEECH_DB) heardAt.current = now;
+    const quiet = heardAt.current != null && now - heardAt.current >= SILENCE_MS;
+    if (now >= MAX_MS || quiet) {
+      finishing.current = true;
+      finishListening();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recState.durationMillis]);
 

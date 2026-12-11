@@ -1,3 +1,4 @@
+import { groupAdminIds } from '../utils/groupAdmins';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
@@ -138,8 +139,8 @@ const GroupDetailScreen = ({ route, navigation }) => {
     );
   }
 
-  const adminId = group.admin ?? group.createdBy?._id ?? group.createdBy;
-  const iAmAdmin = adminId === currentUserId;
+  const adminIds = groupAdminIds(group);
+  const iAmAdmin = adminIds.includes(String(currentUserId));
   // Every list the admin can switch on: this kind of group's own lists first,
   // then the rest, so any group (also an old one with no lists yet) can add
   // Groceries, Bills and so on later.
@@ -160,7 +161,7 @@ const GroupDetailScreen = ({ route, navigation }) => {
     navigation.navigate('MemberProfile', {
       member,
       groupId,
-      isAdmin: member._id === adminId,
+      isAdmin: adminIds.includes(String(member._id)),
       viewerIsAdmin: iAmAdmin,
     });
   };
@@ -329,7 +330,7 @@ const GroupDetailScreen = ({ route, navigation }) => {
 
           {group.members.map((member, index) => {
             const presence = presenceFrom(onlineIds.has(member._id), member.lastSeenAt);
-            const isAdmin = member._id === adminId;
+            const isAdmin = adminIds.includes(String(member._id));
             return (
               <TouchableOpacity
                 key={member._id}

@@ -42,6 +42,7 @@ const PlaceSearch = ({
   addedPlaceIds = [],
   isAdmin,
   onAdd,
+  onAddToDay,
   onOpen,
   onSetDestination,
 }) => {
@@ -127,6 +128,16 @@ const PlaceSearch = ({
                   </Text>
                 ) : null}
               </View>
+              {onAddToDay ? (
+                <TouchableOpacity
+                  style={styles.dayButton}
+                  activeOpacity={0.8}
+                  onPress={() => onAddToDay(item)}
+                  accessibilityLabel={`Add ${item.name} to a day of the itinerary`}
+                >
+                  <Ionicons name="calendar-outline" size={16} color={theme.accentGreen} />
+                </TouchableOpacity>
+              ) : null}
               <TouchableOpacity
                 style={[styles.addButton, isAdded && styles.addedButton]}
                 activeOpacity={0.8}
@@ -266,6 +277,16 @@ const makeStyles = (theme) => StyleSheet.create({
     borderRadius: 10,
     paddingHorizontal: spacing.sm + 4,
     paddingVertical: 6,
+  },
+  dayButton: {
+    width: 32,
+    height: 30,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(0,196,208,0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: spacing.sm,
   },
   addedButton: { backgroundColor: 'transparent', borderWidth: 1, borderColor: theme.border },
   addText: { color: '#04121C', fontSize: 11, fontWeight: '800' },

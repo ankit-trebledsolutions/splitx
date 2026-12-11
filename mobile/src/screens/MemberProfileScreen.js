@@ -11,8 +11,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import DarkScreen from '../components/DarkScreen';
 import Avatar, { avatarColor } from '../components/Avatar';
-import GradientButton from '../components/GradientButton';
-import { fetchGroups, removeMember } from '../api/groups.api';
+import { fetchGroups, removeMember, setMemberAdmin } from '../api/groups.api';
 import { radius, spacing, useStyles, useTheme } from '../theme';
 import { presenceFrom } from '../utils/presence';
 import { useGroupPresence } from '../hooks/useGroupPresence';
@@ -24,7 +23,10 @@ const MemberProfileScreen = ({ route, navigation }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   // isAdmin: the person being viewed is the admin. viewerIsAdmin: we are.
-  const { member, groupId, isAdmin, viewerIsAdmin } = route.params;
+  const { member, groupId, isAdmin: wasAdmin, viewerIsAdmin } = route.params;
+  // Admins can make other members admins too (and take it back), like WhatsApp.
+  const [isAdmin, setIsAdmin] = useState(Boolean(wasAdmin));
+  const [changingRole, setChangingRole] = useState(false);
 
   const [commonGroups, setCommonGroups] = useState(null);
   const [removing, setRemoving] = useState(false);
@@ -67,6 +69,38 @@ const MemberProfileScreen = ({ route, navigation }) => {
     }
   };
 
+  const changeRole = async (makeAdmin) => {
+    setChangingRole(true);
+    try {
+      await setMemberAdmin(groupId, member._id, makeAdmin);
+      setIsAdmin(makeAdmin);
+    } catch (err) {
+      AppAlert.alert(
+        makeAdmin ? 'Could not make admin' : 'Could not dismiss as admin',
+        err.status === 404
+          ? 'More than one admin per group is almost ready. It will work as soon as the server update is live.'
+          : err.message
+      );
+    } finally {
+      setChangingRole(false);
+    }
+  };
+
+  const confirmRole = () =>
+    isAdmin
+      ? AppAlert.alert('Dismiss as admin?', `${member.name} will stay in the group as a member.`, [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Dismiss', style: 'destructive', onPress: () => changeRole(false) },
+        ])
+      : AppAlert.alert(
+          'Make group admin?',
+          `${member.name} will be able to edit the group, add and remove members, and make other admins.`,
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Make admin', onPress: () => changeRole(true) },
+          ]
+        );
+
   const confirmRemove = () =>
     AppAlert.alert('Remove from group?', `${member.name} will lose access to this group and its chat.`, [
       { text: 'Cancel', style: 'cancel' },
@@ -80,9 +114,8 @@ const MemberProfileScreen = ({ route, navigation }) => {
           <Ionicons name="chevron-back" size={18} color={theme.text} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Profile</Text>
-        <TouchableOpacity style={styles.headerIcon} activeOpacity={0.7}>
-          <Ionicons name="ellipsis-vertical" size={15} color={theme.text} />
-        </TouchableOpacity>
+        {/* Keeps the title centred. */}
+        <View style={styles.headerSpacer} />
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -138,6 +171,39 @@ const MemberProfileScreen = ({ route, navigation }) => {
           </View>
         </View>
 
+        {viewerIsAdmin && (
+          <TouchableOpacity
+            style={styles.roleButton}
+            activeOpacity={0.8}
+            onPress={confirmRole}
+            disabled={changingRole}
+          >
+            {changingRole ? (
+              <ActivityIndicator color={theme.accentGreen} size="small" />
+            ) : (
+              <>
+                <Ionicons name={isAdmin ? 'shield-outline' : 'shield-checkmark-outline'} size={17} color={theme.accentGreen} />
+                <Text style={styles.roleButtonText}>{isAdmin ? 'Dismiss as Admin' : 'Make Group Admin'}</Text>
+              </>
+            )}
+          </TouchableOpacity>
+        )}
+
+        {viewerIsAdmin && (
+          <TouchableOpacity
+            style={styles.removeButton}
+            activeOpacity={0.8}
+            onPress={confirmRemove}
+            disabled={removing}
+          >
+            {removing ? (
+              <ActivityIndicator color="#F97362" size="small" />
+            ) : (
+              <Text style={styles.removeButtonText}>Remove from Group</Text>
+            )}
+          </TouchableOpacity>
+        )}
+
         <Text style={[styles.sectionLabel, styles.groupsLabel]}>GROUPS IN COMMON</Text>
         {commonGroups === null ? (
           <View style={styles.card}>
@@ -172,27 +238,6 @@ const MemberProfileScreen = ({ route, navigation }) => {
             <Text style={styles.empty}>No other groups in common.</Text>
           </View>
         )}
-
-        <GradientButton
-          title="Send Message"
-          style={styles.sendButton}
-          onPress={() => navigation.navigate('DirectChat', { peer: member })}
-        />
-
-        {viewerIsAdmin && (
-          <TouchableOpacity
-            style={styles.removeButton}
-            activeOpacity={0.8}
-            onPress={confirmRemove}
-            disabled={removing}
-          >
-            {removing ? (
-              <ActivityIndicator color="#F97362" size="small" />
-            ) : (
-              <Text style={styles.removeButtonText}>Remove from Group</Text>
-            )}
-          </TouchableOpacity>
-        )}
       </ScrollView>
     </DarkScreen>
   );
@@ -206,6 +251,7 @@ const makeStyles = (theme) => StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
+  headerSpacer: { width: 36, height: 36 },
   headerIcon: {
     width: 36,
     height: 36,
@@ -302,7 +348,18 @@ const makeStyles = (theme) => StyleSheet.create({
   groupsLoading: { paddingVertical: spacing.md },
   empty: { color: theme.textMuted, fontSize: 12, paddingVertical: spacing.md },
 
-  sendButton: { marginTop: spacing.lg },
+  roleButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    marginTop: spacing.md,
+    paddingVertical: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: 'rgba(0,196,208,0.35)',
+  },
+  roleButtonText: { color: theme.accentGreen, fontSize: 15, fontWeight: '700' },
   removeButton: {
     backgroundColor: 'rgba(249,115,98,0.10)',
     borderWidth: 1,

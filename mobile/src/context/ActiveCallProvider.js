@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, PermissionsAndroid } from 'react-native';
+import { AppState, Platform, PermissionsAndroid } from 'react-native';
 import { CallingState } from '@stream-io/video-react-native-sdk';
 import { useStreamClient } from './StreamVideoProvider';
 import { useSocket } from './SocketProvider';
@@ -75,6 +75,26 @@ export const ActiveCallProvider = ({ children }) => {
   const activeRef = useRef(null);
   // The last call the server ended: { groupId, at }. See REASON_WAIT_MS.
   const endedRef = useRef(null);
+  // iOS turns the camera off while the app is in the background (minimised
+  // or another app on top). Coming back, it is switched on again if it was
+  // on before, so nobody has to remember to tap it.
+  const cameraWasOn = useRef(false);
+  useEffect(() => {
+    if (!call) return undefined;
+    const sub = AppState.addEventListener('change', (next) => {
+      const status = call.camera?.state?.status;
+      if (next === 'background' || next === 'inactive') {
+        if (status === 'enabled') cameraWasOn.current = true;
+        return;
+      }
+      if (next === 'active' && cameraWasOn.current) {
+        cameraWasOn.current = false;
+        if (call.camera?.state?.status !== 'enabled') call.camera?.enable?.().catch?.(() => {});
+      }
+    });
+    return () => sub.remove();
+  }, [call]);
+
 
   // The phone is told which call the person is in: that one must not ring
   // here, and it stops ringing if they join it from inside the app.

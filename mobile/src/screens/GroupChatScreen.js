@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet, useWindowDimensions, Modal, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
@@ -59,6 +59,7 @@ import { afterTaskStatus, linkReminder } from '../utils/taskEffects';
 import { ensureAlarmPermissions } from '../components/AlarmPermissionSheet';
 import { addLabel, isQuietList, listLayout, listOf, tabsFor } from '../utils/taskLists';
 import { AddPill } from '../components/tasksUi';
+import { groupAdminIds, isGroupAdmin } from '../utils/groupAdmins';
 import { fetchItinerary, createItineraryDay, updateItineraryActivity } from '../api/itinerary.api';
 import { fetchPhotos, deletePhotos } from '../api/gallery.api';
 import {
@@ -162,6 +163,9 @@ const GroupChatScreen = ({ route, navigation }) => {
   const [tab, setTab] = useState(initialTab ?? 'chat');
   const [group, setGroup] = useState(null);
   const [tellOpen, setTellOpen] = useState(false);
+  const [callMenuOpen, setCallMenuOpen] = useState(false);
+  // The chat's emoji picker takes the keyboard's place, so the + button hides for it too.
+  const [chatEmojiOpen, setChatEmojiOpen] = useState(false);
 
   // Guided tour: whether this screen is the one on top, the + button, and the
   // pieces of the tab strip it points at (see the tour effects further down).
@@ -1012,7 +1016,7 @@ const GroupChatScreen = ({ route, navigation }) => {
 
   const openEditDay = (day) => {
     if (blockedByAi()) return;
-    navigation.navigate('EditItineraryDay', { day, groupName: group?.name, adminId });
+    navigation.navigate('EditItineraryDay', { day, groupName: group?.name, adminId, adminIds: groupAdminIds(group) });
   };
 
   // A tap on a stop of the itinerary: tick it off, or take the tick back
@@ -1062,9 +1066,10 @@ const GroupChatScreen = ({ route, navigation }) => {
       open(false);
       return;
     }
-    // The server's rule, checked here first so the form isn't filled in for nothing.
+    // The server's rule (an admin, or whoever created every day), checked here
+    // first so the form isn't filled in for nothing. Any admin counts.
     const canReplace =
-      String(adminId) === String(currentUserId) ||
+      isGroupAdmin(group, currentUserId) ||
       itineraryDays.every((d) => String(d.createdBy?._id ?? d.createdBy) === String(currentUserId));
     if (!canReplace) {
       AppAlert.alert(...AI_ALERTS.replaceForbidden);
@@ -1598,7 +1603,7 @@ const GroupChatScreen = ({ route, navigation }) => {
     enabled: isTrip && tab === 'attractions',
     destination,
   });
-  const isAdmin = Boolean(adminId) && String(adminId) === String(currentUserId);
+  const isAdmin = isGroupAdmin(group, currentUserId);
   // What the group already added from the suggestions, so the cards say so.
   const stayPlaceIds = useMemo(() => stays.map((stay) => stay.placeId).filter(Boolean), [stays]);
   const attractionPlaceIds = useMemo(
@@ -1725,6 +1730,7 @@ const GroupChatScreen = ({ route, navigation }) => {
   );
   const chatTabEl = (
         <ChatTab
+          onEmojiOpenChange={setChatEmojiOpen}
           messages={feed}
           loading={messagesLoading}
           loadingOlder={loadingOlder}
@@ -1873,6 +1879,7 @@ const GroupChatScreen = ({ route, navigation }) => {
                 addedPlaceIds={attractionPlaceIds}
                 isAdmin={isAdmin}
                 onAdd={openSuggestedAttraction}
+                onAddToDay={addAttractionToDay}
                 onOpen={(item) => setPlaceDetail({ type: 'attraction', item })}
                 onSetDestination={() => setDestinationSheetOpen(true)}
               />
@@ -1948,7 +1955,7 @@ const GroupChatScreen = ({ route, navigation }) => {
       {/* In the chat the button floats above the composer so it never covers
           Send, and steps aside entirely while the keyboard is up. */}
       {(fabTab !== 'chat' || !suggestion) &&
-      !(fabTab === 'chat' && keyboardVisible) &&
+      !(fabTab === 'chat' && (keyboardVisible || chatEmojiOpen)) &&
       !(fabTab === 'tasks' && listLayout(activeTaskList) === 'grocery') ? (
         <View
           style={[
@@ -2031,42 +2038,50 @@ const GroupChatScreen = ({ route, navigation }) => {
           </View>
         </TouchableOpacity>
 
+        {/* One call button; it asks Voice or Video. Invite and the group
+            settings stay in the group details (tap the name) and the + menu. */}
         <TouchableOpacity
           style={styles.headerIcon}
           activeOpacity={0.7}
-          onPress={() => {
-            join(groupId, { audioOnly: true, groupName: group?.name });
-            navigation.navigate('Call');
-          }}
+          onPress={() => setCallMenuOpen(true)}
+          accessibilityLabel="Start a call"
         >
           <Ionicons name="call-outline" size={17} color={theme.text} />
         </TouchableOpacity>
         <TouchableOpacity
-          style={styles.headerIcon}
-          activeOpacity={0.7}
-          onPress={() => {
-            join(groupId, { audioOnly: false, groupName: group?.name });
-            navigation.navigate('Call');
-          }}
+          style={[styles.headerIcon, styles.headerMic]}
+          activeOpacity={0.8}
+          onPress={() => setTellOpen(true)}
+          accessibilityLabel="Tell Daizo: add a reminder, task or expense by voice"
         >
-          <Ionicons name="videocam-outline" size={17} color={theme.text} />
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.headerIcon}
-          activeOpacity={0.7}
-          onPress={() => navigation.navigate('GroupInvite', { group })}
-          disabled={!group}
-        >
-          <Ionicons name="person-add-outline" size={16} color={theme.text} />
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.headerIcon}
-          activeOpacity={0.7}
-          onPress={() => navigation.navigate('GroupDetail', { groupId })}
-        >
-          <Ionicons name="ellipsis-vertical" size={15} color={theme.text} />
+          <Ionicons name="mic" size={18} color="#04121C" />
         </TouchableOpacity>
       </View>
+
+      <Modal visible={callMenuOpen} transparent animationType="fade" onRequestClose={() => setCallMenuOpen(false)}>
+        <Pressable style={styles.callMenuBackdrop} onPress={() => setCallMenuOpen(false)}>
+          <View style={[styles.callMenu, { top: insets.top + 50 }]}>
+            {[
+              { key: 'voice', icon: 'call-outline', label: 'Voice call', audioOnly: true },
+              { key: 'video', icon: 'videocam-outline', label: 'Video call', audioOnly: false },
+            ].map((option, i) => (
+              <TouchableOpacity
+                key={option.key}
+                style={[styles.callMenuItem, i > 0 && styles.callMenuDivider]}
+                activeOpacity={0.7}
+                onPress={() => {
+                  setCallMenuOpen(false);
+                  join(groupId, { audioOnly: option.audioOnly, groupName: group?.name });
+                  navigation.navigate('Call');
+                }}
+              >
+                <Ionicons name={option.icon} size={18} color={theme.text} />
+                <Text style={styles.callMenuText}>{option.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </Pressable>
+      </Modal>
 
       <CallBanner groupId={groupId} groupName={group?.name} navigation={navigation} />
 
@@ -2207,6 +2222,11 @@ const GroupChatScreen = ({ route, navigation }) => {
         }
         attribution={(placeDetail?.type === 'stay' ? staySuggestions : attractionSuggestions).data?.provider?.attribution}
         onClose={() => setPlaceDetail(null)}
+        onAddToDay={(item) => {
+          // Same hand-over wait as Add: the day picker opens once this sheet is gone.
+          setPlaceDetail(null);
+          setTimeout(() => addAttractionToDay(item), 350);
+        }}
         onAdd={(item) => {
           // The detail sheet hands over to the add sheet. Android drops a
           // Modal opened while another is still closing, so the second one
@@ -2244,6 +2264,26 @@ const makeStyles = (theme) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  headerMic: { backgroundColor: theme.accentFill, borderColor: theme.accentFill, marginLeft: 6 },
+  callMenuBackdrop: { flex: 1 },
+  callMenu: {
+    position: 'absolute',
+    right: spacing.md,
+    minWidth: 170,
+    backgroundColor: theme.card2,
+    borderWidth: 1,
+    borderColor: theme.border,
+    borderRadius: radius.md,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOpacity: 0.3,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 8,
+  },
+  callMenuItem: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 2, paddingHorizontal: spacing.md, paddingVertical: spacing.md - 2 },
+  callMenuDivider: { borderTopWidth: 1, borderTopColor: theme.border },
+  callMenuText: { color: theme.text, fontSize: 15, fontWeight: '600' },
   headerCenter: { flex: 1, flexDirection: 'row', alignItems: 'center' },
   headerAvatar: { marginHorizontal: spacing.sm },
   headerText: { flex: 1, marginRight: spacing.sm },

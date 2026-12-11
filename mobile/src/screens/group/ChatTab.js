@@ -38,6 +38,8 @@ import { loadSavedFileIds, saveFileToPhone, SaveCancelledError } from '../../uti
 import { copyText } from '../../utils/clipboard';
 import SwipeToReply from '../../components/SwipeToReply';
 import MessageActionsSheet from '../../components/MessageActionsSheet';
+import EmojiPanel from '../../components/EmojiPanel';
+import { gifMessageText } from '../../utils/gif';
 
 // Needs the expo-audio native module, which older installed builds don't have.
 const VoiceRecorderBar = canUseVoiceNotes()
@@ -88,6 +90,7 @@ const ChatTab = ({
   onOpenCamera,
   // True while the parent's floating "+" sits over the feed's bottom-right corner.
   fabVisible = false,
+  onEmojiOpenChange,
   currentUserId,
   suggestion,
   onDismissSuggestion,
@@ -128,6 +131,107 @@ const ChatTab = ({
   const [savingFileIds, setSavingFileIds] = useState(() => new Set());
   const listRef = useRef(null);
   const inputRef = useRef(null);
+  // Emoji picker in place of the keyboard, the same height as the keyboard
+  // was (a sensible default before it has been seen).
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const [emojiHeight, setEmojiHeight] = useState(290);
+  const selectionRef = useRef(null);
+  // While the GIF search box has the keyboard, the picker stays open (shorter).
+  const [gifSearching, setGifSearching] = useState(false);
+  const gifSearchingRef = useRef(false);
+  // Set at once (not on the next render): the keyboard's "will show" event
+  // arrives before React has re-rendered with the new state.
+  const onGifSearchFocus = useCallback((focused) => {
+    gifSearchingRef.current = focused;
+    setGifSearching(focused);
+  }, []);
+  useEffect(() => {
+    onEmojiOpenChange?.(emojiOpen);
+    if (!emojiOpen) {
+      gifSearchingRef.current = false;
+      setGifSearching(false);
+    }
+  }, [emojiOpen, onEmojiOpenChange]);
+  // Where this tab starts on screen, so the keyboard lifts the composer by
+  // exactly the part it covers on every iPhone (and with banners showing).
+  const frameRef = useRef(null);
+  const [kbOffset, setKbOffset] = useState(0);
+  const measureTop = useCallback(() => {
+    frameRef.current?.measureInWindow?.((x, y) => {
+      if (typeof y === 'number' && !Number.isNaN(y)) setKbOffset((old) => (Math.abs(old - y) > 0.5 ? y : old));
+    });
+  }, []);
+
+  useEffect(() => {
+    const event = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const sub = Keyboard.addListener(event, (e) => {
+      measureTop();
+      if (gifSearchingRef.current) return;
+      const h = e?.endCoordinates?.height;
+      if (h > 150) setEmojiHeight(Math.round(h - (Platform.OS === 'ios' ? insetsBottomRef.current : 0)));
+      setEmojiOpen(false);
+      measureTop();
+    });
+    return () => sub.remove();
+  }, [measureTop]);
+
+  const toggleEmoji = () => {
+    if (emojiOpen) {
+      setEmojiOpen(false);
+      inputRef.current?.focus();
+    } else {
+      setAttachOpen(false);
+      Keyboard.dismiss();
+      setEmojiOpen(true);
+    }
+  };
+
+  // A GIF goes out at once as its own message, like WhatsApp.
+  const sendGif = async (gif) => {
+    if (sending) return;
+    onGifSearchFocus(false);
+    Keyboard.dismiss();
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+    try {
+      await onSend(gifMessageText(gif), takeReply());
+    } catch {
+      // onSend reports its own errors.
+    }
+  };
+
+  // Put the emoji where the cursor is (or at the end).
+  const insertEmoji = (emoji) => {
+    setDraft((old) => {
+      const sel = selectionRef.current;
+      const at = sel && sel.start <= old.length ? sel.start : old.length;
+      const end = sel && sel.end <= old.length ? sel.end : at;
+      const next = old.slice(0, at) + emoji + old.slice(end);
+      selectionRef.current = { start: at + emoji.length, end: at + emoji.length };
+      onTyping?.(next.trim().length > 0);
+      return next;
+    });
+  };
+
+  // Deletes the character (or whole emoji) before the cursor.
+  const backspace = () => {
+    setDraft((old) => {
+      const sel = selectionRef.current;
+      const at = sel && sel.start <= old.length ? sel.start : old.length;
+      const end = sel && sel.end <= old.length ? sel.end : at;
+      if (end > at) {
+        selectionRef.current = { start: at, end: at };
+        return old.slice(0, at) + old.slice(end);
+      }
+      if (at === 0) return old;
+      const before = Array.from(old.slice(0, at));
+      const last = before.pop() ?? '';
+      // Drop a trailing variation selector together with its emoji.
+      if (last === '\uFE0F' && before.length) before.pop();
+      const head = before.join('');
+      selectionRef.current = { start: head.length, end: head.length };
+      return head + old.slice(at);
+    });
+  };
 
   useEffect(() => {
     let active = true;
@@ -149,6 +253,8 @@ const ChatTab = ({
     inputRef.current?.focus();
   }, []);
   const insets = useSafeAreaInsets();
+  const insetsBottomRef = useRef(insets.bottom);
+  insetsBottomRef.current = insets.bottom;
   const keyboardVisible = useKeyboardVisible();
   const { lift, ref: liftRef } = useKeyboardLift();
 
@@ -477,9 +583,10 @@ const ChatTab = ({
   );
 
   return (
+    <View ref={frameRef} style={styles.flex} onLayout={measureTop} collapsable={false}>
     <Root
       style={[styles.flex, !IS_IOS && { paddingBottom: lift }]}
-      {...(IS_IOS ? { behavior: 'padding', keyboardVerticalOffset: 90 } : { ref: liftRef })}
+      {...(IS_IOS ? { behavior: 'padding', keyboardVerticalOffset: kbOffset } : { ref: liftRef })}
     >
       {loading ? (
         <View style={styles.loading}>
@@ -499,7 +606,7 @@ const ChatTab = ({
             renderItem={renderRow}
             // Inverted, so paddingTop is the gap under the newest message: enough
             // to keep it clear of the floating button.
-            contentContainerStyle={[styles.list, fabVisible && !keyboardVisible && styles.listUnderFab]}
+            contentContainerStyle={[styles.list, fabVisible && !keyboardVisible && !emojiOpen && styles.listUnderFab]}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="interactive"
@@ -522,7 +629,7 @@ const ChatTab = ({
 
           {awayFromLatest && (
             <TouchableOpacity
-              style={[styles.jump, fabVisible && !keyboardVisible && styles.jumpAboveFab]}
+              style={[styles.jump, fabVisible && !keyboardVisible && !emojiOpen && styles.jumpAboveFab]}
               activeOpacity={0.85}
               onPress={jumpToLatest}
             >
@@ -637,13 +744,16 @@ const ChatTab = ({
       <View
         style={[
           styles.composer,
-          { paddingBottom: keyboardVisible ? spacing.sm + 2 : composerBottomPadding(insets) },
+          { paddingBottom: keyboardVisible || emojiOpen ? spacing.sm + 2 : composerBottomPadding(insets) },
         ]}
       >
         <TouchableOpacity
           style={[styles.iconButton, attachOpen && styles.iconButtonActive]}
           activeOpacity={0.7}
-          onPress={() => setAttachOpen((open) => !open)}
+          onPress={() => {
+            setEmojiOpen(false);
+            setAttachOpen((open) => !open);
+          }}
         >
           <Ionicons
             name={attachOpen ? 'close' : 'attach'}
@@ -661,12 +771,29 @@ const ChatTab = ({
               setDraft(value);
               onTyping?.(value.trim().length > 0);
             }}
-            placeholder="Message..."
+            onSelectionChange={(e) => {
+              selectionRef.current = e.nativeEvent.selection;
+            }}
+            onFocus={() => setEmojiOpen(false)}
+            placeholder="Message"
             placeholderTextColor={theme.textMuted}
             multiline
+            scrollEnabled
             onSubmitEditing={submit}
           />
-          <Ionicons name="happy-outline" size={18} color={theme.textMuted} />
+          <TouchableOpacity
+            onPress={toggleEmoji}
+            hitSlop={styles.hitSlop}
+            activeOpacity={0.7}
+            accessibilityLabel={emojiOpen ? 'Show keyboard' : 'Emoji'}
+            style={styles.emojiButton}
+          >
+            <Ionicons
+              name={emojiOpen ? 'keypad-outline' : 'happy-outline'}
+              size={21}
+              color={emojiOpen ? theme.accentGreen : theme.textMuted}
+            />
+          </TouchableOpacity>
         </View>
 
         {draft.trim() ? (
@@ -674,29 +801,31 @@ const ChatTab = ({
             <Ionicons name="send" size={17} color="#04241A" />
           </TouchableOpacity>
         ) : (
-          <>
-            {onTellDaizo ? (
-              <TouchableOpacity
-                style={styles.iconButton}
-                activeOpacity={0.7}
-                onPress={onTellDaizo}
-                accessibilityLabel="Tell Daizo: add a reminder, task or expense by voice"
-              >
-                <LinearGradient colors={theme.gradient} style={styles.tellDaizo}>
-                  <Ionicons name="sparkles" size={14} color="#04121C" />
-                </LinearGradient>
-              </TouchableOpacity>
-            ) : null}
-            <TouchableOpacity style={styles.iconButton} activeOpacity={0.7} onPress={onOpenCamera}>
-              <Ionicons name="camera-outline" size={19} color={theme.textMuted} />
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.iconButton} activeOpacity={0.7} onPress={startRecording}>
-              <Ionicons name="mic-outline" size={19} color={theme.textMuted} />
-            </TouchableOpacity>
-          </>
+          // Empty box: the same spot records a voice note (like WhatsApp).
+          // Tell Daizo lives in the header now; the camera upload is in the + menu.
+          <TouchableOpacity
+            style={styles.micButton}
+            activeOpacity={0.7}
+            onPress={startRecording}
+            accessibilityLabel="Record a voice note"
+          >
+            <Ionicons name="mic-outline" size={20} color={theme.text} />
+          </TouchableOpacity>
         )}
       </View>
       )}
+
+      {emojiOpen && !recording ? (
+        <View style={{ paddingBottom: keyboardVisible ? 0 : insets.bottom, backgroundColor: theme.composer }}>
+          <EmojiPanel
+            height={gifSearching && keyboardVisible ? 210 : emojiHeight}
+            onPick={insertEmoji}
+            onBackspace={backspace}
+            onPickGif={sendGif}
+            onGifSearchFocus={onGifSearchFocus}
+          />
+        </View>
+      ) : null}
 
       <ImageViewer
         images={viewerImages.list}
@@ -714,6 +843,7 @@ const ChatTab = ({
         onClose={() => setActionsFor(null)}
       />
     </Root>
+    </View>
   );
 };
 
@@ -887,34 +1017,46 @@ const makeStyles = (theme) => StyleSheet.create({
   inputWrap: {
     flex: 1,
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-end',
     gap: spacing.sm,
     backgroundColor: theme.surface,
     borderWidth: 1,
     borderColor: theme.border,
-    borderRadius: 21,
-    minHeight: 42,
+    borderRadius: 22,
+    minHeight: 44,
     paddingLeft: spacing.md + 2,
-    paddingRight: spacing.md - 2,
+    paddingRight: spacing.sm + 2,
     paddingVertical: 6,
+  },
+  emojiButton: { paddingBottom: 5 },
+  micButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: theme.surface,
+    borderWidth: 1,
+    borderColor: theme.border,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   // Android adds its own text padding and baseline offset; zero them so the
   // text sits centred in the pill at one line and grows evenly after that.
   input: {
     flex: 1,
     color: theme.text,
-    fontSize: 15,
-    lineHeight: 20,
-    maxHeight: 100,
+    fontSize: 16,
+    lineHeight: 21,
+    // Grows with the text up to about six lines, then scrolls (like WhatsApp).
+    maxHeight: 136,
     padding: 0,
     paddingVertical: 5,
     textAlignVertical: 'center',
     includeFontPadding: false,
   },
   sendButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: theme.accentFill,
     alignItems: 'center',
     justifyContent: 'center',

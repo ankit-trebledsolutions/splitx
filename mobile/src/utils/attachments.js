@@ -1,3 +1,4 @@
+import { parseGifMessage } from './gif';
 import { requireOptionalNativeModule } from 'expo';
 import * as ImagePicker from 'expo-image-picker';
 import { API_ORIGIN } from '../api/client';
@@ -29,7 +30,7 @@ export const formatDuration = (ms = 0) => {
 export const messageSnippet = (message) => {
   if (!message) return '';
   if (message.deletedAt) return 'This message was deleted';
-  if (message.text) return message.text;
+  if (message.text) return parseGifMessage(message.text) ? 'GIF' : message.text;
   if (message.type === 'image') return '📷 Photo';
   if (message.type === 'audio') {
     const length = message.attachment?.durationMs;

@@ -288,6 +288,28 @@ Rishi sent the whole app as one zip (build 24, then build 25 = build 24 + the ne
 - [ ] You: install v8 over v7 on your phone and try the swipes (swipe over the middle of the screen, not on a sideways row like Upcoming Trips)
 - [ ] Rishi: rebuild iOS (new native library) and check the same on iPhone (in MESSAGE-TO-RISHI-5.md, part 5)
 
+### Step 19. Rishi's build 37 + server brief (12 Dec brief, done 11 Dec)
+App (Rishi's 1.1.1 / iOS 37 zip, "Daizo app source 1.1.1 build 37"):
+- [x] Me: his 21 changed files copied into mobile/ (call menu + Tell Daizo mic in the chat header, WhatsApp message bar, emoji + GIF picker, keyboard fix, My Groups one amount, attraction → itinerary day, camera back on in calls, Make/Dismiss Group Admin, one-to-one chat links removed, version 1.1.1). His base was our versionCode 9 code: nothing of ours lost, swipe fix (gesture handler) still in. No new libraries. `expo.gif.enabled=true` is already in the generated gradle.properties
+- [x] Me: Android build versionCode 10 / 1.1.1, release key (SHA-256 EE:44:DA…), APK + AAB in Downloads as daizo-android-v10.apk/.aab. Not tried on a phone
+- [ ] You: send Rishi the AAB (the .aab file only, never the key or passwords)
+- [ ] You: try v10 on a real Android phone, as Rishi asks: message bar on the keyboard, emoji + GIF picker, GIFs moving in chat, call button menu, mic opens Tell Daizo
+
+Server (brief items in Rishi's order):
+- [x] 1. More than one admin: `admins` on every group (start-up step fills old groups with their admin, else creator; `admin` stays the first admin for old builds), `PATCH /groups/:id/members/:memberId/role` {role: admin|member} → {data:{group}}, 403 ADMIN_ONLY, 400 LAST_ADMIN, chat lines "X made Y an admin" / "X dismissed Y as admin". Every admin check uses the list (lists, destination, remove member, delete group, delete day, delete reminder, take back a claim, AI replan). Leaving: no successor while another admin stays; the last admin keeps today's rule. Account deletion keeps the list right. 17 tests
+- [x] 4. Reminder date bug: cause found and fixed. The server moved any time less than 30 s ahead to the next day; "in 1 minute" at 3:48:35 came back from the model as 03:49 (25 s ahead) → Saturday. Now: "in N minutes" is a number (inMinutes) added to the moment it was said; a time moves a day only when it is really past; a time in the minute just gone rings now; a late "Set it" rings now instead of failing. Watch reminders already send the same reminder-sync push as app ones (now tested). Backup push: time-sensitive on iPhone, checked every 5 s instead of 30 s. 11 tests
+- [x] Read-only check for the 11 Dec Watch reminder: `scripts/check-watch-reminders.js` (run on the VPS after the redeploy)
+- [x] All 784 server tests pass (11 Dec)
+- [ ] You: OK to commit + push, then redeploy the server; run the Watch check; tell Rishi 1 and 4 are live
+- [ ] Rishi: his 11 Dec Watch reminder is probably saved for Sat 12 Dec 3:49 AM and may ring then: delete it
+- [ ] Rishi: Time Sensitive Notifications capability on iOS, or the time-sensitive flag is ignored
+- [ ] 2. Tell Daizo faster (under 2 s)
+- [ ] 3. Place search on Google Places (needs a Google Cloud key with billing; check Google's rules on keeping results for 24 h first)
+- [ ] 5. Stream: 720p cap (call type setting) + Rishi on the Stream dashboard (you, on Stream's site)
+- [ ] 7. Admin panel, when 1.1.1 is on the App Store: iOS latestBuild 37 + App Store link (you)
+- [ ] 8. Chat with the AI planner (next build)
+- [ ] At the Play release: Play's app-signing SHA-256 into ANDROID_CERT_SHA256 and its SHA-1 into Firebase/Google sign-in (Rishi's RELEASE-SIGNING.md)
+
 ---
 
 ## Questions for Rishi (Step 1)

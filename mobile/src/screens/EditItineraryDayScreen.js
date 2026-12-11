@@ -47,7 +47,7 @@ const previewOf = ({ location, note }) =>
 const EditItineraryDayScreen = ({ route, navigation }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
-  const { day, groupName, adminId } = route.params;
+  const { day, groupName, adminId, adminIds = [] } = route.params;
   const { user } = useAuth();
 
   const [title, setTitle] = useState(day.title);
@@ -63,7 +63,7 @@ const EditItineraryDayScreen = ({ route, navigation }) => {
   // AI-planned days all belong to whoever asked for the plan, so the admin rule
   // is what lets anyone else clear one. Nobody else is shown the button.
   const me = idOf(user);
-  const canDeleteDay = Boolean(me) && [day.createdBy, adminId].some((ref) => idOf(ref) === me);
+  const canDeleteDay = Boolean(me) && [day.createdBy, adminId, ...adminIds].some((ref) => idOf(ref) === me);
 
   // For when this screen's copy of the day can no longer be saved: say why,
   // then go back to the group, which reloads the itinerary. OK is the only way

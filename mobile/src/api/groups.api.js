@@ -56,6 +56,15 @@ export const setGroupDestination = async (groupId, payload) => {
   return data.data.group;
 };
 
+// Admin only. Makes a member a group admin too, or back to a member
+// (several admins per group, Dec 2026). Returns the updated group.
+export const setMemberAdmin = async (groupId, memberId, admin) => {
+  const { data } = await client.patch(`/groups/${groupId}/members/${memberId}/role`, {
+    role: admin ? 'admin' : 'member',
+  });
+  return data?.data?.group ?? null;
+};
+
 // Admin only.
 export const removeMember = async (groupId, memberId) => {
   await client.delete(`/groups/${groupId}/members/${memberId}`);
