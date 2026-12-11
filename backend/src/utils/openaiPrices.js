@@ -10,6 +10,9 @@
 const TEXT = {
   'gpt-6.1-terra': { input: 1, cached: 0.05, output: 5 },
   'gpt-5-mini': { input: 0.25, cached: 0.025, output: 2 },
+  // OpenAI's "most efficient" model (11 Dec 2026), if it is set for Tell
+  // Daizo in the admin panel. Its cached price was not checked: counted as fresh.
+  'gpt-6-luna': { input: 0.1, cached: 0.1, output: 0.5 },
 };
 const DEFAULT_TEXT = TEXT['gpt-6.1-terra'];
 

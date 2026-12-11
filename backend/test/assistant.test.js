@@ -137,6 +137,10 @@ test('the OpenAI request: Structured Outputs, nothing stored, the default model'
   assert.equal(body.store, false);
   assert.equal(body.text.format, brain.FORMAT);
   assert.equal(body.instructions, brain.SYSTEM);
+  // No thinking by default (fastest), or what the admin panel says.
+  assert.deepEqual(body.reasoning, { effort: 'none' });
+  assert.deepEqual(brain.requestFor('x', {}, 'gpt-6.1-terra', 'low').reasoning, { effort: 'low' });
+  assert.equal(env.openai.assistantEffort, 'none');
   assert.match(body.input[0].content, /^Context:\n\{"me":\{"name":"Rishi"\}\}\n\nCommand:\nAdd milk to groceries$/);
   assert.equal(env.openai.assistantModel, 'gpt-6.1-terra');
   assert.equal(env.openai.transcribeModel, 'gpt-transcribe');
@@ -215,6 +219,8 @@ const call = async (method, url, { as, body, form } = {}) => {
     body: form ?? (body !== undefined ? JSON.stringify(body) : undefined),
   });
   const json = await res.json().catch(() => null);
+  // The log is saved after the answer has gone: wait for it before checking it.
+  await assistant._settled();
   return { status: res.status, body: json, data: json?.data };
 };
 
@@ -491,6 +497,9 @@ withDb('voice: OpenAI hears it with the group\'s names, the length is checked, t
   const log = await AssistantLog.findOne({ user: rishi._id }).lean();
   assert.equal(log.input, 'voice');
   assert.equal(log.audioSeconds, 4);
+  // How long each OpenAI call took, and the thinking setting used.
+  assert.ok(log.speechMs >= 0 && log.brainMs >= 0 && log.speechMs + log.brainMs <= log.ms);
+  assert.equal(log.effort, 'none');
   assert.ok(log.speechUsd > 0);
   assert.ok(log.brainUsd > 0);
   // Sent: the recording, the model, and the members' names as the hint; no language.
@@ -641,4 +650,43 @@ withDb('"Set it" tapped after the minute has passed rings straight away instead 
   const saved = await Reminder.findById(done.data.created.reminder._id).lean();
   assert.ok(saved.remindAt.getTime() > Date.now(), 'still ahead, so the phones can arm it');
   assert.ok(saved.remindAt.getTime() < Date.now() + 60 * 1000, 'and soon');
+});
+
+// --- Speed (server brief 12 Dec 2026, item 2) ----------------------------------------
+
+withDb('the "Tell Daizo thinking" setting goes to OpenAI, and the answer does not wait for the log', async () => {
+  const { rishi, group } = await flat();
+  script['add milk'] = () => ({
+    language: 'en',
+    question: '',
+    spoken: 'Okay.',
+    drafts: [{ ...blank, kind: 'list_items', groupId: String(group._id), items: [{ title: 'Milk', quantity: '', section: 'dairy' }] }],
+  });
+  const realSave = AssistantLog.prototype.save;
+  let release;
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+  // The row made before OpenAI is called saves at once; the one after the answer waits.
+  AssistantLog.prototype.save = function hold(...args) {
+    return this.isNew ? realSave.apply(this, args) : held.then(() => realSave.apply(this, args));
+  };
+  env.openai.assistantEffort = 'low';
+  try {
+    const user = await User.findById(rishi._id);
+    const answer = await assistant.ask({ user, text: 'add milk', groupId: String(group._id), tz: 'Asia/Kolkata' });
+    assert.equal(answer.drafts.length, 1);
+    assert.equal(brainCalls.at(-1).body.reasoning.effort, 'low');
+    // Answered while the log was still waiting to be saved.
+    assert.equal((await AssistantLog.findOne({ user: rishi._id }).lean()).ok, false);
+  } finally {
+    AssistantLog.prototype.save = realSave;
+    env.openai.assistantEffort = 'none';
+    release();
+  }
+  await assistant._settled();
+  const log = await AssistantLog.findOne({ user: rishi._id }).lean();
+  assert.equal(log.ok, true);
+  assert.equal(log.effort, 'low');
+  assert.ok(log.brainMs >= 0 && log.speechMs === null);
 });

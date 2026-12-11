@@ -307,10 +307,12 @@ Server (brief items in Rishi's order):
 - [ ] Rishi: delete those 3 reminders, or they ring Sat 12 Dec 3:50 AM and 9:00 AM
 - [x] Found: the 30 s fix covers only "in N minutes". The other 3 are the AI choosing tomorrow's date at night
 - [x] Me (11 Dec): fixed. The AI now returns only the day as said (today / tomorrow / day after / a weekday / a date) and the clock time; the server works out the date in the person's time zone. Before 5 AM "tomorrow" (kal) means the coming morning (the same date), "parso" one day after that. A weekday named is the coming one (next week once its time has gone). The four reminders of that night now all land on Friday (tested). All 789 server tests pass. Not committed or deployed yet
-- [ ] You: OK to push, then redeploy (same 3 commands)
+- [x] You: pushed (e8eefb9) and redeployed, 11 Dec
 - [ ] Rishi: confirm the night rule is what he wants (note 7)
 - [ ] Rishi: Time Sensitive Notifications capability on iOS, or the time-sensitive flag is ignored
-- [ ] 2. Tell Daizo faster (under 2 s)
+- [x] 2. Tell Daizo faster (11 Dec, me): the model's thinking is off by default (admin panel, OpenAI card, new "Tell Daizo thinking": none / low / medium; was low). The answer no longer waits for the log to be saved; open tasks are read while the credit is taken and the speech step runs. Each command now logs how long speech to text and understanding took (scripts/assistant-costs.js [count] --latest). 790 server tests pass. Not measured on real OpenAI yet
+- [x] 2. Checked OpenAI's docs (11 Dec): no faster model for a finished recording than gpt-transcribe (the others shut down 26 Feb 2027). Transcript + group context were already one call. The real route under 2 s is gpt-live-transcribe while the person speaks (app streams the mic, about 4x the speech price): told Rishi
+- [ ] You: OK to push, redeploy, say a few commands, then run the cost script with --latest to see the times
 - [ ] 3. Place search on Google Places (needs a Google Cloud key with billing; check Google's rules on keeping results for 24 h first)
 - [ ] 5. Stream: 720p cap (call type setting) + Rishi on the Stream dashboard (you, on Stream's site)
 - [ ] 7. Admin panel, when 1.1.1 is on the App Store: iOS latestBuild 37 + App Store link (you)

@@ -411,6 +411,15 @@ const giveBack = async (log) => {
 
 // ---- /voice and /text ---------------------------------------------------------------
 
+// Log rows still being saved after their answer has gone, so tests can wait
+// for them (_settled).
+const saving = new Set();
+const settle = (promise) => {
+  saving.add(promise);
+  promise.finally(() => saving.delete(promise));
+};
+const _settled = () => Promise.all([...saving]);
+
 /**
  * Understands one command. `audio` ({ buffer, mimetype, originalname }) for
  * /voice, `text` for /text. Saves nothing but the log row.
@@ -426,11 +435,16 @@ const ask = async ({ user, text, audio, groupId, tz, source }) => {
     throw unavailable('Tell Daizo is not set up yet.');
   }
 
+  // Read while the credit is taken and the recording is heard, not after.
+  const openTasksLoading = openTasksOf(user, scope.group);
+  openTasksLoading.catch(() => {}); // awaited below; dropped by a command that stops early
+
   const log = await admit({ user, zone, input, via, groupId: scope.group?._id });
   try {
     let transcript = clip(text, 1000);
     let heardLanguage = null;
     if (audio) {
+      const speechStarted = Date.now();
       try {
         const heard = await speech.transcribe({
           buffer: audio.buffer,
@@ -439,11 +453,13 @@ const ask = async ({ user, text, audio, groupId, tz, source }) => {
           // The names people may say, spelled as the group has them (spec).
           names: scope.group ? membersOf(scope.group).map((m) => m.name) : [user.name],
         });
+        log.speechMs = Date.now() - speechStarted;
         transcript = heard.transcript;
         heardLanguage = heard.language;
         log.audioSeconds = heard.seconds;
         log.speechUsd = heard.costUsd;
       } catch (err) {
+        log.speechMs = Date.now() - speechStarted;
         if (!(err instanceof speech.SpeechError)) throw err;
         if (err.kind === 'EMPTY') {
           log.ok = true;
@@ -459,23 +475,28 @@ const ask = async ({ user, text, audio, groupId, tz, source }) => {
       }
     }
 
-    const openTasks = await openTasksOf(user, scope.group);
+    const openTasks = await openTasksLoading;
     // "In 1 minute" counts from when they asked, not from when the model answered.
     const ctx = { user, scope, zone, openTasks, now: new Date(started) };
     let thought;
+    const brainStarted = Date.now();
     try {
       thought = await brain.understand(transcript, contextFor(ctx));
     } catch (err) {
+      log.brainMs = Date.now() - brainStarted;
       if (!(err instanceof brain.BrainError)) throw err;
       log.error = err.kind;
       await giveBack(log);
       throw unavailable();
     }
     Object.assign(log, {
+      brainMs: Date.now() - brainStarted,
       brainUsd: thought.costUsd,
       inputTokens: thought.inputTokens,
       outputTokens: thought.outputTokens,
+      reasoningTokens: thought.reasoningTokens,
       model: thought.model,
+      effort: thought.effort,
     });
 
     const { answer } = thought;
@@ -508,11 +529,14 @@ const ask = async ({ user, text, audio, groupId, tz, source }) => {
     };
   } finally {
     log.ms = Date.now() - started;
-    await log.save().catch((err) => console.error('[assistant] log not saved:', err.message));
+    // Saved after the answer has gone: the app does not wait for the log.
+    settle(log.save().catch((err) => console.error('[assistant] log not saved:', err.message)));
     console.log(
       `[assistant] ${log.input} ${log.ok ? 'ok' : `failed (${log.error ?? 'error'})`} ${log.ms} ms` +
-        ` kinds=${log.kinds.join(',') || '-'} audio=${log.audioSeconds ?? '-'}s speech=${log.speechUsd ?? 0}` +
-        ` understanding=${log.brainUsd ?? 0} tokens=${log.inputTokens ?? 0}/${log.outputTokens ?? 0}`
+        ` (speech ${log.speechMs ?? '-'} ms, understanding ${log.brainMs ?? '-'} ms, thinking ${log.effort ?? '-'})` +
+        ` kinds=${log.kinds.join(',') || '-'} audio=${log.audioSeconds ?? '-'}s speech=$${log.speechUsd ?? 0}` +
+        ` understanding=$${log.brainUsd ?? 0} tokens=${log.inputTokens ?? 0}/${log.outputTokens ?? 0}` +
+        ` (thinking ${log.reasoningTokens ?? 0})`
     );
   }
 };
@@ -697,4 +721,4 @@ const commit = async ({ user, draftId, edits, source }) => {
 // Tests only.
 const _drafts = drafts;
 
-module.exports = { ask, commit, shapeDraft, reminderTime, taskDue, localNow, whenText, todaySpoken, _drafts };
+module.exports = { ask, commit, shapeDraft, reminderTime, taskDue, localNow, whenText, todaySpoken, _drafts, _settled };

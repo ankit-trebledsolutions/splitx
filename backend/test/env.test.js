@@ -54,6 +54,7 @@ test('no OpenAI variables at all: the config loads, with the documented defaults
     globalDailyCap: 200,
     assistantModel: 'gpt-6.1-terra',
     transcribeModel: 'gpt-transcribe',
+    assistantEffort: 'none',
     assistantFreePerDay: 0,
     receiptScansPerDay: 30,
   });

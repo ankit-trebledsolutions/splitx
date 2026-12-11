@@ -161,6 +161,16 @@ const INTEGRATIONS = [
         fromEnv: () => env.openai.assistantModel,
       },
       {
+        key: 'assistantEffort',
+        label: 'Tell Daizo thinking',
+        type: 'text',
+        placeholder: 'none',
+        pattern: /^(none|low|medium)$/,
+        patternHint: 'Write none, low or medium',
+        help: 'How much the model thinks before it answers a Tell Daizo command. none answers fastest. low and medium think first, which is slower but may help with unusual commands. The bill scan is not affected.',
+        fromEnv: () => env.openai.assistantEffort,
+      },
+      {
         key: 'transcribeModel',
         label: 'Speech to text model',
         type: 'text',

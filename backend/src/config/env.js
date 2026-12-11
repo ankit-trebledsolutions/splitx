@@ -80,6 +80,8 @@ const openai = {
   // Feb 2027), the models Rishi's spec named.
   assistantModel: (process.env.OPENAI_ASSISTANT_MODEL || 'gpt-6.1-terra').trim(),
   transcribeModel: (process.env.OPENAI_TRANSCRIBE_MODEL || 'gpt-transcribe').trim(),
+  // How long Tell Daizo's model thinks first: none (fastest), low or medium.
+  assistantEffort: (process.env.OPENAI_ASSISTANT_EFFORT || 'none').trim(),
   // Tell Daizo commands per person per day before credits are needed (spec rule 6).
   assistantFreePerDay: intEnv('ASSISTANT_FREE_PER_DAY', 0),
   receiptScansPerDay: intEnv('RECEIPT_SCANS_PER_DAY', 30),

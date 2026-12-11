@@ -26,6 +26,14 @@ const assistantLogSchema = new mongoose.Schema(
     brainUsd: { type: Number, default: null },
     inputTokens: { type: Number, default: null },
     outputTokens: { type: Number, default: null },
+    // Of the output tokens, how many the model spent thinking.
+    reasoningTokens: { type: Number, default: null },
+    // How long each part took, to see where the time goes (Rishi's brief,
+    // 12 Dec 2026: under 2 seconds). ms is the whole command on the server.
+    speechMs: { type: Number, default: null },
+    brainMs: { type: Number, default: null },
+    // The "Tell Daizo thinking" setting the command ran with.
+    effort: { type: String, default: null },
     model: { type: String, default: null },
   },
   { timestamps: true }

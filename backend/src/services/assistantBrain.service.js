@@ -18,6 +18,12 @@ const { textCostUsd } = require('../utils/openaiPrices');
 
 const TIMEOUT_MS = 20 * 1000;
 const DEFAULT_MODEL = 'gpt-6.1-terra';
+// How long the model thinks before answering (admin panel, OpenAI card,
+// "Tell Daizo thinking"). none answers fastest, which Rishi's brief of
+// 12 Dec 2026 asks for (under 2 seconds). Dates and times are worked out on
+// the server, so the model has little left to reason about.
+const EFFORTS = ['none', 'low', 'medium'];
+const DEFAULT_EFFORT = 'none';
 
 const KINDS = ['reminder', 'task', 'list_items', 'expense', 'timer', 'today', 'unknown'];
 
@@ -32,7 +38,11 @@ const outside = {
 
 const config = () => {
   const openai = integrations.openai();
-  return { apiKey: openai.apiKey, model: openai.assistantModel || DEFAULT_MODEL };
+  return {
+    apiKey: openai.apiKey,
+    model: openai.assistantModel || DEFAULT_MODEL,
+    effort: EFFORTS.includes(openai.assistantEffort) ? openai.assistantEffort : DEFAULT_EFFORT,
+  };
 };
 const isConfigured = () => Boolean(config().apiKey);
 
@@ -146,12 +156,12 @@ const UNKNOWN = (spoken) => ({
   spoken: spoken || 'Try: remind Aman to pay rent on Sunday.',
 });
 
-const requestFor = (text, context, model) => ({
+const requestFor = (text, context, model, effort = DEFAULT_EFFORT) => ({
   model,
   instructions: SYSTEM,
   input: [{ role: 'user', content: `Context:\n${JSON.stringify(context)}\n\nCommand:\n${text}` }],
-  // Low effort keeps the answer inside the 3 second target (spec rule 5).
-  reasoning: { effort: 'low' },
+  // No thinking unless the admin panel asks for it: the fastest answer.
+  reasoning: { effort },
   text: { verbosity: 'low', format: FORMAT },
   max_output_tokens: 4000,
   // Nothing about the command is kept on OpenAI's side after the answer.
@@ -160,19 +170,26 @@ const requestFor = (text, context, model) => ({
 
 /**
  * Asks OpenAI what `text` means, given `context` (see assistant.service
- * contextFor). Resolves to { answer, inputTokens, outputTokens, costUsd,
- * model }, where answer has the ANSWER_SCHEMA shape. Throws BrainError.
+ * contextFor). Resolves to { answer, inputTokens, outputTokens,
+ * reasoningTokens, costUsd, model, effort }, where answer has the
+ * ANSWER_SCHEMA shape. Throws BrainError.
  */
 const understand = async (text, context) => {
-  const { apiKey, model } = config();
+  const { apiKey, model, effort } = config();
   if (!apiKey) throw new BrainError('UNAVAILABLE', 'Tell Daizo is not set up yet');
 
   let result;
   try {
-    result = await outside.respond(requestFor(text, context, model));
+    result = await outside.respond(requestFor(text, context, model, effort));
   } catch (err) {
     if (!(err instanceof ai.AiError)) throw err;
-    const cost = { inputTokens: err.usage?.inputTokens ?? 0, outputTokens: err.usage?.outputTokens ?? 0, model };
+    const cost = {
+      inputTokens: err.usage?.inputTokens ?? 0,
+      outputTokens: err.usage?.outputTokens ?? 0,
+      reasoningTokens: err.usage?.reasoningTokens ?? 0,
+      model,
+      effort,
+    };
     // Refused or cut short: a command it could not make sense of, not an outage.
     if (err.kind === 'REFUSED' || err.kind === 'TRUNCATED' || err.kind === 'BAD_OUTPUT' || err.kind === 'EMPTY') {
       return { answer: UNKNOWN(), ...cost, costUsd: textCostUsd(model, err.usage) };
@@ -185,12 +202,14 @@ const understand = async (text, context) => {
   const cost = {
     inputTokens: result.usage?.inputTokens ?? 0,
     outputTokens: result.usage?.outputTokens ?? 0,
+    reasoningTokens: result.usage?.reasoningTokens ?? 0,
     costUsd: textCostUsd(model, result.usage),
     model: usedModel,
+    effort,
   };
   const answer = result.data;
   if (!answer || typeof answer !== 'object' || !Array.isArray(answer.drafts)) return { answer: UNKNOWN(), ...cost };
   return { answer, ...cost };
 };
 
-module.exports = { outside, isConfigured, understand, requestFor, BrainError, KINDS, FORMAT, SYSTEM };
+module.exports = { outside, isConfigured, understand, requestFor, BrainError, KINDS, FORMAT, SYSTEM, DEFAULT_EFFORT };
