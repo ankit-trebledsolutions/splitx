@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import GradientButton from './GradientButton';
+import { AppAlertHost } from './AppAlert';
 import useSheetBottom from '../hooks/useSheetBottom';
 import useSheetFrame from '../hooks/useSheetFrame';
 import useSheetDrag from '../hooks/useSheetDrag';
@@ -98,6 +99,7 @@ const FormSheet = ({
           </Animated.View>
         </KeyboardAvoidingView>
       </View>
+      <AppAlertHost />
     </Modal>
   );
 };

@@ -5,6 +5,8 @@ import FormSheet, { makeSheetStyles } from './FormSheet';
 import TextField from './TextField';
 import DateTimeFields from './DateTimeFields';
 import SegmentChoice from './SegmentChoice';
+import Avatar from './Avatar';
+import { checkServerFeature, serverHasFeature } from '../api/app.api';
 import { radius, spacing, useStyles, useTheme } from '../theme';
 import { alarmsSupported, nextRingAt, repeatOf } from '../utils/reminderAlarms';
 
@@ -44,6 +46,8 @@ const REPEATS = [
  *   seed            what a new one starts from: { title, subtitle, remindAt }
  *   personal        it belongs to no group, so there is nobody else to remind
  *   canChangeScope  only the person who made a reminder decides who it is for
+ *   members         the group's members: "Pick" reminds only the ones chosen
+ *   currentUserId   left out of that list (Just Me covers yourself)
  *   onDelete        shows "Delete reminder"
  *   onSwitch        shows "Turn off for me" (or "Turn back on" when `switchedOn`
  *                   is false): the on/off switch of a list that has no switches
@@ -66,6 +70,8 @@ const ReminderSheet = ({
   onDelete,
   onSwitch,
   switchedOn = true,
+  members = [],
+  currentUserId = null,
 }) => {
   const theme = useTheme();
   const sheetStyles = useStyles(makeSheetStyles);
@@ -76,12 +82,19 @@ const ReminderSheet = ({
   const [remindAt, setRemindAt] = useState(defaultRemindAt);
   const [startedAt, setStartedAt] = useState(0);
   const [scope, setScope] = useState('group');
+  // Who a "Pick" reminder rings for (member ids).
+  const [people, setPeople] = useState([]);
+  const [peopleError, setPeopleError] = useState('');
   // null | 'daily' | 'weekly' | 'monthly'
   const [repeat, setRepeat] = useState(null);
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
   const [timeError, setTimeError] = useState('');
   const [saving, setSaving] = useState(false);
+  // Why the last save failed, shown in the sheet: an alert cannot show over it.
+  const [saveError, setSaveError] = useState('');
+  // "Pick" needs a server that keeps a reminder to picked people.
+  const [pickReady, setPickReady] = useState(() => serverHasFeature('reminderPeople'));
 
   useEffect(() => {
     if (!visible) return;
@@ -93,12 +106,27 @@ const ReminderSheet = ({
     setRemindAt(start);
     setStartedAt(start.getTime());
     setScope(from.scope ?? 'group');
+    setPeople((from.people ?? []).map((person) => String(person?._id ?? person)));
+    setPeopleError('');
     setRepeat(repeatOf(from));
     setNotes(from.subtitle ?? '');
     setError('');
     setTimeError('');
+    setSaveError('');
     setSaving(false);
   }, [visible, reminder, seed]);
+
+  useEffect(() => {
+    if (!visible) return undefined;
+    let live = true;
+    checkServerFeature('reminderPeople').then((ready) => live && setPickReady(ready));
+    return () => {
+      live = false;
+    };
+  }, [visible]);
+
+  // Everyone but me, for "Pick".
+  const others = members.filter((member) => member?._id && String(member._id) !== String(currentUserId));
 
   const timeChanged = !editing || remindAt.getTime() !== startedAt;
 
@@ -134,7 +162,12 @@ const ReminderSheet = ({
       setTimeError('That time has already passed. Pick a later one.');
       return;
     }
+    if (!personal && scope === 'people' && canChangeScope && !people.length) {
+      setPeopleError('Pick who should be reminded.');
+      return;
+    }
     setSaving(true);
+    setSaveError('');
     try {
       await onSubmit({
         title: title.trim(),
@@ -142,10 +175,13 @@ const ReminderSheet = ({
         subtitle: notes.trim() || (editing ? '' : undefined),
         ...(timeChanged ? { remindAt: ringAt.toISOString() } : {}),
         ...(personal || !canChangeScope ? {} : { scope }),
+        ...(!personal && canChangeScope && scope === 'people' ? { people } : {}),
         repeat,
         // What a server from before daily and monthly understands.
         repeatWeekly: repeat === 'weekly',
       });
+    } catch (err) {
+      setSaveError(err?.message || 'Could not save the reminder. Try again.');
     } finally {
       setSaving(false);
     }
@@ -203,11 +239,42 @@ const ReminderSheet = ({
             options={[
               { value: 'group', label: 'Everyone', icon: 'people-outline' },
               { value: 'me', label: 'Just Me', icon: 'person-outline' },
+              ...((pickReady && others.length) || scope === 'people' ? [{ value: 'people', label: 'Pick', icon: 'person-add-outline' }] : []),
             ]}
             value={scope}
             onChange={setScope}
             disabled={!canChangeScope}
           />
+          {scope === 'people' ? (
+            <View style={styles.people}>
+              {others.map((member) => {
+                const id = String(member._id);
+                const on = people.includes(id);
+                return (
+                  <TouchableOpacity
+                    key={id}
+                    style={[styles.person, on && styles.personOn]}
+                    activeOpacity={0.8}
+                    disabled={!canChangeScope}
+                    onPress={() => {
+                      setPeople((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+                      if (peopleError) setPeopleError('');
+                    }}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: on }}
+                    accessibilityLabel={`Remind ${member.name}`}
+                  >
+                    <Avatar name={member.name} uri={member.avatar} size={22} />
+                    <Text style={[styles.personText, on && styles.personTextOn]} numberOfLines={1}>
+                      {(member.name ?? '').split(' ')[0]}
+                    </Text>
+                    {on ? <Ionicons name="checkmark" size={14} color={theme.accentGreen} /> : null}
+                  </TouchableOpacity>
+                );
+              })}
+              {peopleError ? <Text style={styles.peopleError}>{peopleError}</Text> : null}
+            </View>
+          ) : null}
         </>
       )}
 
@@ -258,6 +325,8 @@ const ReminderSheet = ({
         </TouchableOpacity>
       ) : null}
 
+      {saveError ? <Text style={styles.saveError}>{saveError}</Text> : null}
+
       {onDelete ? (
         <TouchableOpacity style={styles.delete} onPress={onDelete} activeOpacity={0.8}>
           <Ionicons name="trash-outline" size={15} color={theme.coral} />
@@ -298,6 +367,24 @@ const makeStyles = (theme) => StyleSheet.create({
   repeatPillTextOn: { color: theme.accentGreen },
 
   notesInput: { minHeight: 96, paddingTop: spacing.md - 2 },
+
+  people: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: -spacing.sm + 2, marginBottom: spacing.md },
+  person: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 34,
+    paddingLeft: 6,
+    paddingRight: 12,
+    borderRadius: 17,
+    borderWidth: 1.5,
+    borderColor: theme.border,
+  },
+  personOn: { borderColor: theme.accentGreen, backgroundColor: theme.isDark ? 'rgba(23,230,149,0.12)' : 'rgba(5,150,105,0.10)' },
+  personText: { color: theme.text, fontSize: 13, fontWeight: '700', maxWidth: 110 },
+  personTextOn: { color: theme.accentGreen },
+  peopleError: { color: theme.coral, fontSize: 11, width: '100%' },
+  saveError: { color: theme.coral, fontSize: 13, textAlign: 'center', marginTop: spacing.md },
 
   delete: {
     flexDirection: 'row',

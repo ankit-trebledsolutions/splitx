@@ -82,7 +82,10 @@ const RemindersTab = ({
     const on = isOn(item);
     const at = item.ringsAt ?? item.remindAt;
     // On, but silent on this phone: someone else's reminder in a group I muted.
-    const silenced = on && !done && item.rings === false;
+    // A task's reminder for its assignees: it rings only on their phones, so
+    // on anyone else's it is "for the assignee", not muted.
+    const forAssignees = item.scope !== 'me' && item.scope !== 'people' && item.audience === 'assignees';
+    const silenced = on && !done && item.rings === false && !forAssignees;
 
     return (
       <TouchableOpacity
@@ -121,7 +124,7 @@ const RemindersTab = ({
           <View style={styles.metaRow}>
             <View style={styles.chip}>
               <Ionicons
-                name={item.scope === 'me' ? 'person-outline' : 'people-outline'}
+                name={item.scope === 'me' || item.scope === 'people' || forAssignees ? 'person-outline' : 'people-outline'}
                 size={9}
                 color={theme.textMuted}
               />
@@ -130,7 +133,11 @@ const RemindersTab = ({
                   ? item.groupName ?? 'Personal'
                   : item.scope === 'me'
                     ? 'Just Me'
-                    : 'Group'}
+                    : item.scope === 'people'
+                      ? (item.people ?? []).map((p) => p?.name?.split(' ')[0]).filter(Boolean).join(', ') || 'Picked people'
+                      : forAssignees
+                        ? item.rings ? 'Assigned to you' : 'For the assignee'
+                        : 'Group'}
               </Text>
             </View>
             {silenced ? (

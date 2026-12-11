@@ -16,10 +16,12 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import TextField from './TextField';
 import GradientButton from './GradientButton';
+import { AppAlertHost } from './AppAlert';
 import Avatar from './Avatar';
 import DateTimeFields from './DateTimeFields';
 import SegmentChoice from './SegmentChoice';
 import { firstNameOf, tasksLook } from './tasksUi';
+import { useAuth } from '../context/AuthContext';
 import EmojiIcon from './EmojiIcon';
 import useSheetBottom from '../hooks/useSheetBottom';
 import useSheetFrame from '../hooks/useSheetFrame';
@@ -158,6 +160,7 @@ const NewTaskSheet = ({
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const look = tasksLook(theme);
+  const { user } = useAuth();
   const [title, setTitle] = useState('');
   const [priority, setPriority] = useState('high');
   const [assignees, setAssignees] = useState([]);
@@ -351,7 +354,14 @@ const NewTaskSheet = ({
       ? {
           kind: 'reminder',
           // "The assignees" with nobody picked would ring for no one but me anyway.
-          audience: personal || (audience === 'assignees' && !assignees.length) ? 'me' : audience,
+          // Given to someone: the reminder is theirs alone ("Remind Rajeev").
+          audience: personal
+            ? 'me'
+            : assignedTo
+              ? 'assignees'
+              : audience === 'assignees'
+                ? 'me'
+                : audience,
           earlyMinutes: early ? 60 : null,
           // The task repeating makes each next one its own reminder; only an
           // old weekly reminder left on Weekly keeps repeating by itself.
@@ -433,6 +443,18 @@ const NewTaskSheet = ({
   const assigneeLabel = picked.length
     ? `${firstNameOf(picked[0])}${picked.length > 1 ? ` +${picked.length - 1}` : ''}`
     : 'Assign';
+  // A task given to someone reminds them, and only them: the switch says
+  // "Remind Rajeev" and there is no audience to pick (Dec 2026).
+  const assignedTo = !personal && Boolean(fields.assignees) && assignees.length > 0;
+  const onlyMe = picked.length === 1 && String(picked[0]._id) === String(user?._id ?? '');
+  const remindLabel = !assignedTo || onlyMe
+    ? 'Remind me'
+    : `Remind ${firstNameOf(picked[0])}${picked.length > 1 ? ` +${picked.length - 1}` : ''}`;
+  const remindMeta = !assignedTo || onlyMe
+    ? "Rings like an alarm when it's due"
+    : picked.length > 1
+      ? 'Rings on their phones when it\'s due'
+      : `Rings on ${firstNameOf(picked[0])}'s phone when it's due`;
   const priorityNow = PRIORITIES.find((option) => option.value === priority) ?? PRIORITIES[0];
   // As on the reminder sheet: Everyone | Just Me, and the people the task
   // was given to when there are any.
@@ -719,8 +741,8 @@ const NewTaskSheet = ({
               {/* One switch: a reminder that rings like an alarm at the due time. */}
               <View style={styles.lineSwitch}>
                 <View style={styles.switchBody}>
-                  <Text style={styles.lineLabel}>Remind me</Text>
-                  <Text style={styles.switchMeta}>Rings like an alarm when it's due</Text>
+                  <Text style={styles.lineLabel}>{remindLabel}</Text>
+                  <Text style={styles.switchMeta}>{remindMeta}</Text>
                 </View>
                 <AppSwitch
                   value={ensure === 'reminder'}
@@ -728,7 +750,7 @@ const NewTaskSheet = ({
                   trackColor={{ false: theme.overlayStrong, true: theme.accentFill }}
                   thumbColor="#FFFFFF"
                   ios_backgroundColor="rgba(255,255,255,0.14)"
-                  accessibilityLabel="Remind me"
+                  accessibilityLabel={remindLabel}
                 />
               </View>
               {/* What the card picked brings with it; it scrolls into sight. */}
@@ -749,7 +771,7 @@ const NewTaskSheet = ({
                     />
                   </View>
 
-                  {personal ? null : (
+                  {personal || assignedTo ? null : (
                     <>
                       <Text style={styles.label}>Who should be reminded?</Text>
                       <SegmentChoice options={audiences} value={audience} onChange={setAudience} />
@@ -879,6 +901,7 @@ const NewTaskSheet = ({
           </Animated.View>
         </KeyboardAvoidingView>
       </View>
+      <AppAlertHost />
     </Modal>
   );
 };

@@ -12,13 +12,17 @@ import { radius, spacing, useStyles, useTheme } from '../theme';
  *     { text: 'Leave', style: 'destructive', onPress: leave },
  *   ]);
  *
- * <AppAlertHost /> is mounted once at the app root and renders whatever is
- * queued; alerts raised while one is showing wait their turn.
+ * <AppAlertHost /> is mounted at the app root and renders whatever is
+ * queued; alerts raised while one is showing wait their turn. iOS shows one
+ * modal on top of another only when it is presented from inside it, so every
+ * sheet also mounts a host while it is open, and the newest host (the one on
+ * top) is the one that shows the alert.
  */
 
 
 const queue = [];
-let notifyHost = null;
+const hosts = [];
+const notifyHost = () => hosts[hosts.length - 1]?.();
 
 const alert = (title, message, buttons, options) => {
   queue.push({
@@ -28,7 +32,7 @@ const alert = (title, message, buttons, options) => {
     cancelable: options?.cancelable ?? true,
     onDismiss: options?.onDismiss,
   });
-  notifyHost?.();
+  notifyHost();
 };
 
 const AppAlert = { alert };
@@ -60,11 +64,20 @@ export const AppAlertHost = () => {
     setCurrent(queue.shift());
   }, []);
 
+  const currentRef = useRef(null);
+  currentRef.current = current;
+
   useEffect(() => {
-    notifyHost = showNext;
-    showNext();
+    hosts.push(showNext);
+    // A new host on top takes over: anything waiting shows there.
+    notifyHost();
     return () => {
-      notifyHost = null;
+      const at = hosts.indexOf(showNext);
+      if (at !== -1) hosts.splice(at, 1);
+      // The sheet closed with an alert still up: hand it to the host below.
+      if (showing.current && currentRef.current) queue.unshift(currentRef.current);
+      showing.current = false;
+      notifyHost();
     };
   }, [showNext]);
 

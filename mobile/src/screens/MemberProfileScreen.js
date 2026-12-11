@@ -165,19 +165,6 @@ const MemberProfileScreen = ({ route, navigation }) => {
         {/* No phone or email here: members of a group (a 20 person tour, say)
             talk and call inside Daizo without anyone's number being shared. */}
 
-        {!fromDirectChat && (
-          <TouchableOpacity
-            style={styles.messageButton}
-            activeOpacity={0.8}
-            onPress={() => navigation.navigate('DirectChat', { peer: member })}
-            accessibilityRole="button"
-            accessibilityLabel={`Message ${member.name}`}
-          >
-            <Ionicons name="chatbubble-ellipses-outline" size={22} color={theme.accentGreen} />
-            <Text style={styles.messageButtonText}>Message</Text>
-          </TouchableOpacity>
-        )}
-
         {viewerIsAdmin && (
           <TouchableOpacity
             style={styles.roleButton}

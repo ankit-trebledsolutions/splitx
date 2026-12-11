@@ -51,7 +51,8 @@ const useReminderActions = ({ groupId = null, userId, adminId, setReminders, onC
       // Allowed just now: arm the reminder that was saved a moment ago.
       ensureAlarmPermissions().then((allowed) => allowed && syncReminderAlarms());
     } catch (err) {
-      AppAlert.alert(editing ? 'Could not update reminder' : 'Could not set reminder', err.message);
+      // Shown in the sheet, which stays open: an alert cannot show over it.
+      throw new Error(err?.message || (editing ? 'Could not update the reminder.' : 'Could not set the reminder.'));
     }
   };
 

@@ -2301,7 +2301,7 @@ const GroupChatScreen = ({ route, navigation }) => {
         onSubmit={handleCreateDay}
       />
 
-      <ReminderSheet {...reminderActions.sheetProps} />
+      <ReminderSheet {...reminderActions.sheetProps} members={group?.members ?? []} currentUserId={currentUserId} />
 
       <NewAttractionSheet
         visible={attractionSheetOpen}
