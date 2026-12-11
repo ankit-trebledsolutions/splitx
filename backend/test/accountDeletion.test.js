@@ -290,7 +290,8 @@ withDb('deleting an account keeps every shared amount, shows "Deleted user", and
   assert.equal(list.status, 200);
   const shownDinner = list.data.expenses.find((e) => e.description === 'Dinner');
   assert.equal(shownDinner.paidBy.name, 'Deleted user');
-  assert.equal(shownDinner.paidBy.email, null);
+  // Nobody else's email is ever sent (privacy brief, Dec 2026).
+  assert.equal(shownDinner.paidBy.email, undefined);
 
   // Out of the group; the creator left, so the first member still there runs it.
   const g = await Group.findById(group._id);

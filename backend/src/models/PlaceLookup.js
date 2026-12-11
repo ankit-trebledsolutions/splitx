@@ -12,7 +12,7 @@ const placeLookupSchema = new mongoose.Schema(
     group: { type: mongoose.Schema.Types.ObjectId, ref: 'Group', required: true },
     // 'search' is a name search on one of the tabs; it has its own caps.
     // 'details' is one picked place looked up on Google.
-    type: { type: String, required: true, enum: ['stay', 'attraction', 'search', 'details'] },
+    type: { type: String, required: true, enum: ['stay', 'attraction', 'search', 'details', 'assistant'] },
     // Who answered: Geoapify (rows from before this field have none) or
     // Google, whose calls have a daily cap of their own.
     provider: { type: String, enum: ['geoapify', 'google'] },

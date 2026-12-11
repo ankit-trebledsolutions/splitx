@@ -60,7 +60,7 @@ const UNCLEAR_REPLY = 'Sorry, I could not work that out. Try saying it another w
 const CHANGES_REPLY = 'Here is what I would change.';
 const NOTHING_REPLY = 'I did not find anything to change.';
 
-const POPULATE = [{ path: 'createdBy', select: 'name email' }];
+const POPULATE = [{ path: 'createdBy', select: 'name avatar' }];
 
 const refuseInTests = () => {
   throw new Error('No outside calls in tests: mock aiItineraryChat.service outside.respond');

@@ -56,6 +56,13 @@ const userSchema = new mongoose.Schema(
     // (services/appleRevoke.service.js).
     appleRefreshToken: { type: String, select: false },
     avatar: { type: String, default: null },
+    // Where a photo the person uploaded is stored (services/avatar.service.js),
+    // so it can be deleted when replaced. Null for a Google picture or none.
+    avatarFile: {
+      type: new mongoose.Schema({ key: String, provider: String }, { _id: false }),
+      default: null,
+      select: false,
+    },
     // Filled in on the Complete Profile screen right after sign-up. Username
     // is stored lowercase so "Jane" and "jane" can't both exist; sparse so the
     // accounts that haven't picked one yet don't clash on null. Phone is

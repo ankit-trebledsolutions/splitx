@@ -17,6 +17,7 @@ const supportService = require('./support.service');
 const reminderSync = require('./reminderSync.service');
 const appleRevoke = require('./appleRevoke.service');
 const firebaseAuth = require('./firebaseAuth.service');
+const avatarService = require('./avatar.service');
 const realtime = require('../realtime/socket');
 const { isGroupAdmin } = require('../utils/groupAdmins');
 
@@ -125,8 +126,10 @@ const clearTasksAndReminders = async (userId) => {
   return ringOn;
 };
 
+// The uploaded profile photo goes too, from the bucket.
 const eraseProfile = async (userId) => {
   const now = new Date();
+  const photo = await avatarService.currentFile(userId);
   await User.updateOne(
     { _id: userId },
     {
@@ -151,6 +154,7 @@ const eraseProfile = async (userId) => {
         otp: 1,
         googleId: 1,
         appleId: 1,
+        avatarFile: 1,
         appleRefreshToken: 1,
         username: 1,
         phone: 1,
@@ -163,6 +167,7 @@ const eraseProfile = async (userId) => {
       },
     }
   );
+  await avatarService.removeFile(photo);
 };
 
 /**

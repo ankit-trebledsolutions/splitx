@@ -158,8 +158,20 @@ const parseResponse = (json, model) => {
   const text = parts.find((part) => part.type === 'output_text')?.text;
   if (!text) throw new AiError('EMPTY', paid);
 
+  // Pages a web search read (web_search_call sources, when asked for with
+  // include) and pages the answer cites.
+  const sources = [];
+  for (const item of json.output ?? []) {
+    if (item?.type === 'web_search_call') {
+      for (const source of item.action?.sources ?? []) if (typeof source?.url === 'string') sources.push(source.url);
+    }
+  }
+  for (const part of parts) {
+    for (const note of part.annotations ?? []) if (note?.type === 'url_citation' && typeof note.url === 'string') sources.push(note.url);
+  }
+
   try {
-    return { data: JSON.parse(text), ...paid };
+    return { data: JSON.parse(text), ...paid, sources };
   } catch {
     throw new AiError('BAD_OUTPUT', paid);
   }

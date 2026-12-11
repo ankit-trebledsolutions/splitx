@@ -3,6 +3,7 @@ const { z } = require('zod');
 const validate = require('../middleware/validate');
 const { protect } = require('../middleware/auth');
 const controller = require('../controllers/auth.controller');
+const { photoUpload } = require('../middleware/upload');
 
 const router = Router();
 
@@ -17,5 +18,8 @@ const deleteMeSchema = {
 };
 
 router.delete('/me', protect, validate(deleteMeSchema), controller.deleteMe);
+// Your profile photo: multipart "photo" in, { user } out. Members of your groups see it.
+router.put('/me/avatar', protect, photoUpload.single('photo'), controller.setAvatar);
+router.delete('/me/avatar', protect, controller.removeAvatar);
 
 module.exports = router;

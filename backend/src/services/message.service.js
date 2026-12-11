@@ -4,6 +4,7 @@ const Group = require('../models/Group');
 const Photo = require('../models/Photo');
 const Reminder = require('../models/Reminder');
 const ApiError = require('../utils/ApiError');
+const { isGroupAdmin } = require('../utils/groupAdmins');
 const groupService = require('./group.service');
 const storedFileService = require('./storedFile.service');
 const faceScanWorker = require('./faceScan.worker');
@@ -15,7 +16,9 @@ const { previewLinkOf } = require('../utils/links');
 // Called as realtime.emitToGroup(...), never destructured, so tests can swap the function.
 const realtime = require('../realtime/socket');
 
-const SENDER_FIELDS = 'name email';
+// Other people as every member may see them (Rishi's privacy brief, Dec 2026):
+// name and photo, never their email or phone number.
+const SENDER_FIELDS = 'name avatar';
 
 // Every activity card in the chat is a Message with a populated entity.
 const POPULATE = [
@@ -44,7 +47,7 @@ const POPULATE = [
   // Just enough of each photo or video to draw the card's tiles.
   { path: 'photos', select: 'imageUrl thumbUrl mediaType durationMs emoji color caption createdAt' },
   // Who reacted, by name, for the reactions sheet.
-  { path: 'reactions.user', select: 'name' },
+  { path: 'reactions.user', select: 'name avatar' },
   // Just enough of the quoted message to draw the reply preview.
   {
     path: 'replyTo',
@@ -236,6 +239,17 @@ const attachLinkPreview = async (message) => {
 };
 
 // A reply must quote a person's message from this same group.
+/**
+ * Admin controls: while an admin has turned the chat off, only admins can send
+ * (text, GIFs, photos, files, voice notes, replies). System lines and activity
+ * cards still post, and reactions are still allowed.
+ */
+const assertMaySend = (group, userId) => {
+  if (group?.chatLocked && !isGroupAdmin(group, userId)) {
+    throw new ApiError(403, 'Only admins can send messages in this group.', { code: 'CHAT_LOCKED' });
+  }
+};
+
 const resolveReplyTo = async (groupId, replyToId) => {
   if (!replyToId) return null;
   const original = await Message.exists({ _id: replyToId, group: groupId, type: { $in: USER_TYPES } });
@@ -245,6 +259,7 @@ const resolveReplyTo = async (groupId, replyToId) => {
 
 const sendMessage = async (userId, groupId, text, replyToId) => {
   const group = await groupService.getGroupForMember(groupId, userId);
+  assertMaySend(group, userId);
   const message = await Message.create({
     group: groupId,
     sender: userId,
@@ -275,6 +290,7 @@ const attachmentType = (mimeType = '') => {
  */
 const sendAttachment = async (userId, groupId, { attachment, text = '', replyToId }) => {
   const group = await groupService.getGroupForMember(groupId, userId);
+  assertMaySend(group, userId);
   const type = attachmentType(attachment.mimeType);
   const message = await Message.create({
     group: groupId,
@@ -541,6 +557,7 @@ const messageInfo = async (userId, groupId, messageId) => {
 };
 
 module.exports = {
+  assertMaySend,
   listMessages,
   markRead,
   markDelivered,

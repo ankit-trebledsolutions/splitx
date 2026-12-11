@@ -420,7 +420,70 @@ const placeDetails = async ({ groupId, userId, placeId, session }) => {
   return { place, cached: false };
 };
 
+/**
+ * Real places near a group's destination on Google (Text Search), for Tell
+ * Daizo's itinerary changes. Same key, breaker and daily cap as the search
+ * box. A found place's coordinates are kept 29 days (PlaceLocation), like a
+ * picked one, so the day's other stops can be measured from later.
+ * Resolves to { places, available }: available is false when Google cannot be
+ * used right now (no key, refused key, cap reached, Google failed).
+ */
+const findPlaces = async ({ group, userId, query, max = 5, withRating = false }) => {
+  const text = String(query ?? '').trim();
+  if (!text) return { places: [], available: true };
+  if (!googlePlaces.isConfigured() || googlePlaces.isBreakerOpen()) return { places: [], available: false };
+  if (!(await googleWithinCap())) return { places: [], available: false };
+
+  const scope = scopeOf(group);
+  let resolved = null;
+  if (scope && places.isConfigured()) {
+    try {
+      resolved = await resolveScope(scope);
+    } catch (err) {
+      if (!(err instanceof places.PlacesError)) throw err;
+    }
+  }
+  await PlaceLookup.create({
+    user: userId,
+    group: group._id,
+    type: 'assistant',
+    provider: 'google',
+    key: `assistant|${text.toLowerCase().slice(0, 120)}`,
+  });
+  try {
+    // Unknown on the map: the destination goes into the words instead.
+    const words = resolved || !scope || text.toLowerCase().includes(scope.text.toLowerCase()) ? text : `${text}, ${scope.text}`;
+    const found = await googlePlaces.textSearch({ query: words, resolved, max, withRating });
+    const expiresAt = new Date(Date.now() + LOCATION_TTL_MS);
+    await Promise.all(
+      found
+        .filter((place) => typeof place.lat === 'number' && typeof place.lng === 'number')
+        .map((place) =>
+          PlaceLocation.updateOne(
+            { placeId: place.placeId },
+            { $set: { lat: place.lat, lon: place.lng, expiresAt } },
+            { upsert: true }
+          ).catch(() => {})
+        )
+    );
+    return { places: found, available: true };
+  } catch (err) {
+    if (!(err instanceof googlePlaces.GooglePlacesError)) throw err;
+    return { places: [], available: false };
+  }
+};
+
+// Where some Google places are, from the coordinates kept for them (29 days).
+const locationsOf = async (placeIds) => {
+  const ids = [...new Set((placeIds ?? []).filter(Boolean))];
+  if (!ids.length) return new Map();
+  const rows = await PlaceLocation.find({ placeId: { $in: ids }, expiresAt: { $gt: new Date() } }).lean();
+  return new Map(rows.map((row) => [row.placeId, { lat: row.lat, lng: row.lon }]));
+};
+
 module.exports = {
+  findPlaces,
+  locationsOf,
   suggest,
   search,
   placeDetails,

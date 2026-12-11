@@ -36,7 +36,9 @@ const QUERY_MAX_FACES = 6;
 // Matching photos returned per face, best first.
 const MAX_MATCHES = 300;
 
-const USER_FIELDS = 'name email';
+// Other people as every member may see them (Rishi's privacy brief, Dec 2026):
+// name and photo, never their email or phone number.
+const USER_FIELDS = 'name avatar';
 const PHOTO_POPULATE = [
   { path: 'uploadedBy', select: USER_FIELDS },
   { path: 'taggedMembers', select: USER_FIELDS },

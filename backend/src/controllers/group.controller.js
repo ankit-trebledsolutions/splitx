@@ -75,6 +75,11 @@ const getBalances = asyncHandler(async (req, res) => {
   res.json({ success: true, data });
 });
 
+const updateSettings = asyncHandler(async (req, res) => {
+  const group = await groupService.updateSettings(req.params.groupId, req.user._id, req.body);
+  res.json({ success: true, data: { group } });
+});
+
 const setSimplifyDebts = asyncHandler(async (req, res) => {
   const data = await groupService.setSimplifyDebts(req.params.groupId, req.user._id, req.body.enabled);
   res.json({ success: true, data });
@@ -101,6 +106,7 @@ module.exports = {
   deleteGroup,
   removeMember,
   setMemberRole,
+  updateSettings,
   setMuted,
   setDestination,
   getBalances,

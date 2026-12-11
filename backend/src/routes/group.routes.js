@@ -133,6 +133,21 @@ const muteGroupSchema = {
   body: z.object({ muted: z.boolean() }),
 };
 
+const itineraryUndoSchema = {
+  params: z.object({ groupId: objectId, draftId: z.string().regex(/^d_[A-Za-z0-9_-]{6,40}$/, 'Not a draft id') }),
+};
+
+// Admin controls: one or both switches.
+const groupSettingsSchema = {
+  params: z.object({ groupId: objectId }),
+  body: z
+    .object({ chatLocked: z.boolean().optional(), callsDisabled: z.boolean().optional() })
+    .strict()
+    .refine((body) => body.chatLocked !== undefined || body.callsDisabled !== undefined, {
+      message: 'Send chatLocked or callsDisabled',
+    }),
+};
+
 const simplifyDebtsSchema = {
   params: z.object({ groupId: objectId }),
   body: z.object({ enabled: z.boolean() }),
@@ -429,6 +444,7 @@ router.post('/:groupId/invites', validate(inviteContactsSchema), inviteControlle
 router.delete('/:groupId/members/:memberId', validate(removeMemberSchema), groupController.removeMember);
 router.patch('/:groupId/members/:memberId/role', validate(memberRoleSchema), groupController.setMemberRole);
 router.put('/:groupId/mute', validate(muteGroupSchema), groupController.setMuted);
+router.patch('/:groupId/settings', validate(groupSettingsSchema), groupController.updateSettings);
 router.get('/:groupId/balances', validate(groupParams), groupController.getBalances);
 router.put('/:groupId/simplify', validate(simplifyDebtsSchema), groupController.setSimplifyDebts);
 router.post('/:groupId/payments', validate(recordPaymentSchema), groupController.recordPayment);
@@ -470,6 +486,8 @@ router.post(
   itineraryController.startGeneration
 );
 router.post('/:groupId/itinerary/ai/chat', aiLimiter, validate(itineraryChatSchema), itineraryController.chat);
+// Puts back the days a Tell Daizo itinerary change touched (kept 24 hours).
+router.post('/:groupId/itinerary/undo/:draftId', validate(itineraryUndoSchema), itineraryController.undo);
 router.post(
   '/:groupId/itinerary/ai/chat/apply',
   validate(itineraryChatApplySchema),

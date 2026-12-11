@@ -7,7 +7,9 @@ const Stay = require('../models/Stay');
 const Photo = require('../models/Photo');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const MEMBER_FIELDS = 'name email';
+// Other people as every member may see them (Rishi's privacy brief, Dec 2026):
+// name and photo, never their email or phone number.
+const MEMBER_FIELDS = 'name avatar';
 
 const round2 = (n) => Math.round(n * 100) / 100;
 

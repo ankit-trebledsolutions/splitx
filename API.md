@@ -241,6 +241,18 @@ What happens:
 
 `403` for admin accounts (they are removed from the admin panel).
 
+The uploaded profile photo (below) is deleted from storage too.
+
+### `PUT /users/me/avatar` 🔒 (multipart)
+
+Your profile photo (Dec 2026). Field `photo`: an image, at most 10 MB. The server puts it the right way up, crops it to a square, shrinks it to 640 × 640 and saves it as a JPEG with no camera data (no location). The photo you had before is deleted. **Response `200`:** `{ "data": { "user": User } }`, the same as `GET /auth/me`, with the new `avatar` (a `/media/...` address, or absolute when `MEDIA_BASE_URL` is set). Not an image, or a file that cannot be read as one: `400`.
+
+Everyone who shares a group or a chat with you sees it: it is the `avatar` on members, senders, reactions, read receipts and so on. The admin panel's People list shows it too.
+
+### `DELETE /users/me/avatar` 🔒
+
+Back to initials: `avatar` becomes `null` and the file is deleted. **Response `200`:** `{ "data": { "user": User } }`.
+
 ### Phone sign-in with an SMS code (MSG91, Dec 2026)
 
 Two calls, no SDK in the app: the server has MSG91 text the code and checks it with MSG91.
@@ -567,6 +579,26 @@ Response: `{ "success": true, "message": "Group deleted" }`. Afterwards every re
 ### `PUT /groups/:groupId/mute`
 
 Body: `{ "muted": true | false }`. Mutes or unmutes the group for the caller only. While muted, the caller gets no device pushes from this group, other members' reminders there do not ring on their phone (their own still do), and the group's calls do not ring; in-app notifications are still recorded. Response: `{ "data": { "muted": true } }`
+
+### `PATCH /groups/:groupId/settings`
+
+Admin controls (Dec 2026). Body: one or both of `{ "chatLocked": true | false, "callsDisabled": true | false }`; anything else is refused (`400`). Group admins only (`403`). **Response `200`:** `{ "data": { "group": Group } }`. Every group answer carries both (`false` by default).
+
+Only a real change does anything. Each change posts a chat line with the admin's name:
+
+| Change | Chat line | Push |
+| --- | --- | --- |
+| `chatLocked: true` | "Rishi turned off chat. Only admins can send messages now." | every member except the admin, unless they muted the group or have the chat open |
+| `chatLocked: false` | "Rishi turned chat back on." | the same |
+| `callsDisabled: true` | "Rishi turned off calls for this group." | none |
+| `callsDisabled: false` | "Rishi turned calls back on." | none |
+
+The socket event `group:settings` `{ groupId, chatLocked, callsDisabled }` goes to the group.
+
+- **Chat off:** a member who is not an admin gets `403 { "code": "CHAT_LOCKED" }` from `POST /groups/:groupId/messages` and `/messages/upload` (before anything is stored). Admins can still send. Chat lines the server posts, and reactions, still work.
+- **Calls off:** `POST /stream/call-start` and `POST /stream/call-event` with `event: "started"` answer `403 { "code": "CALLS_DISABLED", "message": "Sorry, this feature is disabled by your admin." }` for everyone, admins included: nobody rings and nothing is charged. A call already running can finish (`ended` still works).
+
+Other members' email and phone number are never in any answer (Dec 2026): members, senders, payers, reactions and receipts carry `_id`, `name`, `avatar` and `lastSeenAt` only. Your own come from `GET /auth/me`.
 
 ### `PATCH /groups/:groupId/destination`
 
@@ -1864,6 +1896,68 @@ To try it as a real account without the app (drafts only, nothing saved; each co
 - one typed command: `docker compose exec api node scripts/try-tell-daizo.js <email or username> "<command>" ["<group name>"]`
 - a recording: `docker compose cp ./command.m4a api:/tmp/command.m4a`, then `docker compose exec api node scripts/try-tell-daizo.js <email or username> --audio /tmp/command.m4a ["<group name>"]`
 - Rishi's four test commands with their cost: `docker compose exec api node scripts/try-tell-daizo.js <email or username> --rishi "<group name>"`
+
+### Changing a trip's itinerary (11 Dec 2026)
+
+Tell Daizo can change a trip's itinerary ("Instead of Panaji market on day 1, Burger Factory Cafe", "Add a late night party on day 2", "Any concert while we are there?"). Nothing is saved until the apply.
+
+**Asking.** `/assistant/text` and `/assistant/voice` take two more fields:
+
+- `focus: "itinerary"`: asked from the itinerary.
+- `followUpId`: the `draftId` of the last itinerary draft, to answer its question or change it ("make it 8 PM instead"). Kept 30 minutes.
+
+Without either, a request in a trip group still goes to the itinerary when it clearly is about it ("day 2", "itinerary", "instead of"), or when the general step decides it is. Only trip groups (`groupType: "trip"`).
+
+Asking is free (no `tellDaizo` credits). But a member who could not pay for the apply gets `402 { "code": "NO_CREDITS", "needed", "balance", "feature": "ai_itinerary" }` before anything is asked, and there is a daily limit (the OpenAI card's "AI planner chats per person per day", 30 by default; then `429 AI_LIMIT`).
+
+The answer is the usual Tell Daizo answer with one draft:
+
+```json
+{
+  "draftId": "d_Xk3...",
+  "kind": "itinerary",
+  "reply": "Swapped Panaji market for Burger Factory Cafe on day 1 at 11:00 AM. Lunch moves to 1:30 PM.",
+  "changes": [
+    {
+      "action": "replace",
+      "dayId": "...", "dayNumber": 1, "activityId": "...",
+      "before": { "title": "Panaji market", "time": "11:00" },
+      "after": {
+        "title": "Burger Factory Cafe", "time": "11:00", "durationMins": 150,
+        "place": { "placeId": "ChIJ...", "name": "Burger Factory Cafe", "address": "18th June Rd, Panaji, Goa 403001, India", "lat": 15.4989, "lng": 73.8278 }
+      }
+    },
+    {
+      "action": "move",
+      "dayId": "...", "dayNumber": 1, "activityId": "...",
+      "before": { "title": "Lunch", "time": "13:00" },
+      "after": { "title": "Lunch", "time": "13:30", "durationMins": 60 }
+    }
+  ],
+  "suggestions": []
+}
+```
+
+- `action`: `replace`, `add`, `remove`, `move`, `update`. `activityId` and `before` are `null` for `add`; `after` is `null` for `remove`. A `move` to another day has `after.dayNumber`. Times are 24-hour `"HH:mm"`.
+- **Places are real.** Every place named is looked up on Google Places (Text Search). Not found: `place: null` and the name said is kept; never a made-up address. `place` is left out when no place was named.
+- **A fuller day moves later activities.** When a change makes the day overlap, the activities after it that nobody asked to change move to just after it (to the next quarter hour), keeping their length, as extra `move` changes. Overlaps that were there before, activities marked done, and anything that would end after midnight stay where they are.
+- **A question back:** `changes` and `suggestions` empty, the question in `reply` (also `question` on the answer). Send the answer with `followUpId`.
+- **Open requests** give 3 to 5 `suggestions`, each `{ id, title, kind, when, dayNumber, place, why, url, imageUrl, changes }`:
+  - `kind: "venue"`: from Google Places Text Search in the trip's city, ranked by rating, number of ratings and distance from that day's stops. `url` is the Google Maps page; `imageUrl` is `null`.
+  - `kind: "event"`: from an OpenAI web search limited to the city and the trip dates. Each one links to a page the search itself read (`url`) and starts inside the trip dates; anything else is dropped. None found: no suggestions, and `reply` says so. The search is kept 6 hours per city and dates.
+  - `when`: ISO with the offset (`"2026-12-19T22:30:00+05:30"`). `why`: "Fits after your 7:30 PM Dinner. Rated 4.2 on Google (21,000 reviews)". `changes`: what adding it does (an `add`, plus any later activity it moves).
+
+**Applying.** `POST /assistant/commit` with `{ "draftId", "edits": { "changes": [...], "suggestionIds": ["s1"] } }`. `changes` is the list the app got (it is applied from the server's own copy; an empty list applies none of them); `suggestionIds` adds those suggestions. **Group admins only:** `403 { "code": "ITINERARY_ADMIN_ONLY" }` (the draft stays for an admin to apply). A suggestion id that was not offered: `400`.
+
+- Costs the same as one AI replan (Wallet price `aiItinerary`), once per draft.
+- Activities deleted since are skipped; with nothing left: `409 ITINERARY_OUT_OF_DATE`, nothing charged.
+- All or nothing: if a write fails, the days are put back and the credits given back.
+- One chat line, e.g. "Rishi changed day 1: Panaji market to Burger Factory Cafe", and the socket event `itinerary:updated`.
+- Answer `201`: `{ "data": { "created": { "days": [ItineraryDay], "applied": 2, "creditsUsed": 20, "undoUntil": "<ISO>" } } }`.
+
+**Undo.** `POST /groups/:groupId/itinerary/undo/:draftId` puts every day the change touched back exactly as it was (the same activities with the same ids). Within 24 hours, once; the member who applied it or any group admin (`403 ITINERARY_ADMIN_ONLY` otherwise). Gone or already undone: `404 { "code": "UNDO_EXPIRED" }`. Chat line "Rishi undid an itinerary change", `itinerary:updated`. Answer `200`: `{ "data": { "days": [ItineraryDay] } }`. The credits are not given back.
+
+Activities added this way carry `placeId` (the Google place; Google allows keeping only the id). Their `location` is the short area ("Panaji, Goa").
 
 ## Quick-start example
 

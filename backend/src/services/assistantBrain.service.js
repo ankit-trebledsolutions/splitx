@@ -25,7 +25,7 @@ const DEFAULT_MODEL = 'gpt-6.1-terra';
 const EFFORTS = ['none', 'low', 'medium'];
 const DEFAULT_EFFORT = 'none';
 
-const KINDS = ['reminder', 'task', 'list_items', 'expense', 'timer', 'today', 'unknown'];
+const KINDS = ['reminder', 'task', 'list_items', 'expense', 'timer', 'today', 'itinerary', 'unknown'];
 
 const refuseInTests = () => {
   throw new Error('No outside calls in tests: mock assistantBrain.service outside.respond');
@@ -62,6 +62,7 @@ What each kind means:
 - expense: money someone paid ("maine 2400 ka DMart diya, sabme barabar").
 - timer: a focus timer of some minutes, on an existing open task (taskId) or a new task (title).
 - today: they ask what they have to do today ("aaj kya karna hai").
+- itinerary: only when the context group's type is "trip": a change to the trip's day-by-day plan, or a request for places or events to add to it ("instead of the market on day 1, Burger Factory", "make day 2 lighter", "add a late night party", "any concert while we are there?"). Leave the other fields empty; the trip planner handles it.
 - unknown: anything else.
 One command can hold several drafts ("doodh lena hai aur Meera ko kal 7 baje yaad dilana" is list_items plus reminder).
 

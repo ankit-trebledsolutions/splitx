@@ -7,7 +7,9 @@ const storedFileService = require('./storedFile.service');
 const faceScanService = require('./faceScan.service');
 const faceScanWorker = require('./faceScan.worker');
 
-const USER_FIELDS = 'name email';
+// Other people as every member may see them (Rishi's privacy brief, Dec 2026):
+// name and photo, never their email or phone number.
+const USER_FIELDS = 'name avatar';
 const POPULATE = [
   { path: 'uploadedBy', select: USER_FIELDS },
   { path: 'taggedMembers', select: USER_FIELDS },

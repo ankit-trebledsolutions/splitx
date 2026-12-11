@@ -16,6 +16,7 @@ const notificationService = require('./notification.service');
 const walletService = require('./wallet.service');
 const speech = require('./speech.service');
 const brain = require('./assistantBrain.service');
+const itineraryVoice = require('./itineraryVoice.service');
 
 /**
  * Tell Daizo (docs: "Tell Daizo voice spec - Dec 2026"). /voice and /text
@@ -25,6 +26,8 @@ const brain = require('./assistantBrain.service');
  */
 
 const DRAFT_TTL_MS = 10 * 60 * 1000;
+// An itinerary draft can be talked about for longer ("Which market?" ... "The one in Panaji").
+const ITINERARY_DRAFT_TTL_MS = 30 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const COMMITTABLE = new Set(['reminder', 'task', 'list_items', 'expense', 'timer']);
 const LIST_KEY = /^[a-z][a-z0-9_]{0,29}$/;
@@ -380,14 +383,21 @@ const todaySpoken = async (user, zone, language) => {
  * plans. A command that ends up doing nothing is given back (giveBack).
  * Resolves to the log row this command is counted on.
  */
-const admit = async ({ user, zone, input, via, groupId }) => {
+const admit = async ({ user, zone, input, via, groupId, unpaid = false }) => {
   const free = Number(integrations.openai().assistantFreePerDay ?? 0);
   const log = new AssistantLog({ user: user._id, group: groupId ?? null, input, via });
+  // An itinerary change asked for from the itinerary: asking is free, the
+  // apply is charged like an AI replan (brief, 11 Dec).
+  if (unpaid) {
+    await log.save();
+    return log;
+  }
 
   let used = 0;
   if (free > 0) {
     const { start } = dayBounds(zone);
-    used = await AssistantLog.countDocuments({ user: user._id, createdAt: { $gte: start } });
+    // Itinerary requests are free and do not use up the free commands.
+    used = await AssistantLog.countDocuments({ user: user._id, createdAt: { $gte: start }, kinds: { $ne: 'itinerary' } });
   }
   if (used >= free) {
     // Null when the price is 0: free for now.
@@ -424,7 +434,52 @@ const _settled = () => Promise.all([...saving]);
  * Understands one command. `audio` ({ buffer, mimetype, originalname }) for
  * /voice, `text` for /text. Saves nothing but the log row.
  */
-const ask = async ({ user, text, audio, groupId, tz, source }) => {
+/**
+ * The earlier itinerary draft a follow-up answers ("Which market?" ... "The
+ * one in Panaji"), when it is still there and is this person's, in this group.
+ */
+const itineraryEntryFor = (followUpId, user, group) => {
+  if (!followUpId || !group) return null;
+  const entry = drafts.get(followUpId);
+  if (!entry || entry.kind !== 'itinerary' || entry.expiresAt <= Date.now()) return null;
+  if (entry.userId !== idOf(user) || entry.groupId !== idOf(group)) return null;
+  return entry;
+};
+
+// One itinerary request, answered as one draft of kind "itinerary".
+const itineraryAnswer = async ({ user, scope, transcript, language, zone, via, log, followUp, followUpId }) => {
+  const result = await itineraryVoice.ask({ user, group: scope.group, text: transcript, zone, followUp });
+  Object.assign(log, {
+    inputTokens: result.usage?.inputTokens ?? log.inputTokens,
+    outputTokens: result.usage?.outputTokens ?? log.outputTokens,
+    reasoningTokens: result.usage?.reasoningTokens ?? log.reasoningTokens,
+    model: result.model ?? log.model,
+  });
+  if (followUp) drafts.delete(followUpId);
+  const draftId = `d_${crypto.randomBytes(9).toString('base64url')}`;
+  drafts.set(draftId, {
+    userId: idOf(user),
+    kind: 'itinerary',
+    groupId: idOf(scope.group),
+    zone,
+    via,
+    logId: log._id,
+    expiresAt: Date.now() + ITINERARY_DRAFT_TTL_MS,
+    plan: result.plan,
+    history: result.history,
+  });
+  log.ok = true;
+  log.kinds = ['itinerary'];
+  return {
+    transcript,
+    language,
+    drafts: [{ draftId, kind: 'itinerary', reply: result.reply, changes: result.changes, suggestions: result.suggestions }],
+    question: result.question,
+    spoken: result.reply,
+  };
+};
+
+const ask = async ({ user, text, audio, groupId, tz, source, focus, followUpId }) => {
   const started = Date.now();
   const zone = zoneOf(tz);
   const via = source === 'watch' ? 'watch' : 'phone';
@@ -435,11 +490,19 @@ const ask = async ({ user, text, audio, groupId, tz, source }) => {
     throw unavailable('Tell Daizo is not set up yet.');
   }
 
+  // A trip's itinerary: asked from the itinerary, or answering an earlier
+  // itinerary draft. Checked (daily cap, credits for the apply) before
+  // anything is paid for.
+  const trip = scope.group?.groupType === 'trip' ? scope.group : null;
+  const followUp = trip ? itineraryEntryFor(followUpId, user, trip) : null;
+  const itineraryFirst = Boolean(trip) && (focus === 'itinerary' || Boolean(followUp));
+  if (itineraryFirst) await itineraryVoice.assertMayAsk(user._id);
+
   // Read while the credit is taken and the recording is heard, not after.
   const openTasksLoading = openTasksOf(user, scope.group);
   openTasksLoading.catch(() => {}); // awaited below; dropped by a command that stops early
 
-  const log = await admit({ user, zone, input, via, groupId: scope.group?._id });
+  const log = await admit({ user, zone, input, via, groupId: scope.group?._id, unpaid: itineraryFirst });
   try {
     let transcript = clip(text, 1000);
     let heardLanguage = null;
@@ -475,6 +538,15 @@ const ask = async ({ user, text, audio, groupId, tz, source }) => {
       }
     }
 
+    // Clearly about the itinerary: straight to the trip planner.
+    if (itineraryFirst || (trip && itineraryVoice.looksLikeItinerary(transcript))) {
+      if (!itineraryFirst) {
+        await giveBack(log);
+        await itineraryVoice.assertMayAsk(user._id);
+      }
+      return await itineraryAnswer({ user, scope, transcript, language: heardLanguage || 'en', zone, via, log, followUp, followUpId });
+    }
+
     const openTasks = await openTasksLoading;
     // "In 1 minute" counts from when they asked, not from when the model answered.
     const ctx = { user, scope, zone, openTasks, now: new Date(started) };
@@ -502,6 +574,13 @@ const ask = async ({ user, text, audio, groupId, tz, source }) => {
     const { answer } = thought;
     const language = clip(answer.language, 10) || heardLanguage || 'en';
     const kinds = (answer.drafts ?? []).map((d) => (brain.KINDS.includes(d?.kind) ? d.kind : 'unknown'));
+
+    // A trip request the general step recognised as an itinerary change.
+    if (trip && kinds.includes('itinerary')) {
+      await giveBack(log);
+      await itineraryVoice.assertMayAsk(user._id);
+      return await itineraryAnswer({ user, scope, transcript, language, zone, via, log, followUp: null, followUpId: null });
+    }
     const shaped = (answer.drafts ?? []).map((raw) => shapeDraft(raw, ctx)).filter(Boolean);
 
     const expiresAt = Date.now() + DRAFT_TTL_MS;
@@ -592,6 +671,21 @@ const commit = async ({ user, draftId, edits, source }) => {
   const entry = drafts.get(draftId);
   if (!entry || entry.expiresAt <= Date.now() || entry.userId !== idOf(user)) {
     throw new ApiError(410, 'That took too long. Please say it again.', { code: 'DRAFT_EXPIRED' });
+  }
+
+  if (entry.kind === 'itinerary') {
+    // Taken out first, so a double tap cannot apply it twice.
+    drafts.delete(draftId);
+    let created;
+    try {
+      created = await itineraryVoice.commit({ user, groupId: entry.groupId, draftId, plan: entry.plan, edits });
+    } catch (err) {
+      // Nothing was written: it can be tried again (by an admin, or after topping up).
+      drafts.set(draftId, entry);
+      throw err;
+    }
+    await AssistantLog.updateOne({ _id: entry.logId }, { $inc: { committed: 1 } }).catch(() => {});
+    return { created };
   }
   const zone = entry.zone;
   const via = source === 'watch' || source === 'phone' ? source : entry.via;

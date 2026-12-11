@@ -20,7 +20,9 @@ const {
 const { nextTurn } = require('../utils/spendingRules');
 const { isGroupAdmin } = require('../utils/groupAdmins');
 
-const USER_FIELDS = 'name email';
+// Other people as every member may see them (Rishi's privacy brief, Dec 2026):
+// name and photo, never their email or phone number.
+const USER_FIELDS = 'name avatar';
 const POPULATE = [
   { path: 'assignees', select: USER_FIELDS },
   { path: 'createdBy', select: USER_FIELDS },

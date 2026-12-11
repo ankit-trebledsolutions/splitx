@@ -12,7 +12,9 @@ const { shareOf } = require('../utils/debts');
 const { rupees } = require('../utils/spendingRules');
 const { adminIdsOf, isGroupAdmin } = require('../utils/groupAdmins');
 
-const MEMBER_FIELDS = 'name email lastSeenAt';
+// Other people as every member may see them (Rishi's privacy brief, Dec 2026):
+// name and photo, never their email or phone number.
+const MEMBER_FIELDS = 'name avatar lastSeenAt';
 
 /**
  * What a trip's destination becomes on the group. Picked from the lists
@@ -577,6 +579,76 @@ const setSimplifyDebts = async (groupId, userId, enabled) => {
 };
 
 /**
+ * Admin controls: `chatLocked` (only admins can send messages) and
+ * `callsDisabled` (nobody can start a call). Admins only. Only a value that
+ * really changes does anything: a line in the chat saying who changed it, a
+ * push to the members for the chat ones (not to the admin, not to anyone who
+ * muted the group or has the chat open), and `group:settings` to the group's
+ * room so open screens change at once. Resolves to the group as it now is.
+ */
+const SETTING_LINES = {
+  chatLocked: {
+    true: (who) => `${who} turned off chat. Only admins can send messages now.`,
+    false: (who) => `${who} turned chat back on.`,
+  },
+  callsDisabled: {
+    true: (who) => `${who} turned off calls for this group.`,
+    false: (who) => `${who} turned calls back on.`,
+  },
+};
+
+const updateSettings = async (groupId, userId, patch) => {
+  const group = await getGroupForMember(groupId, userId);
+  if (!isGroupAdmin(group, userId)) {
+    throw new ApiError(403, 'Only a group admin can change this.', { code: 'ADMIN_ONLY' });
+  }
+  const changes = {};
+  for (const key of Object.keys(SETTING_LINES)) {
+    if (typeof patch[key] === 'boolean' && Boolean(group[key]) !== patch[key]) changes[key] = patch[key];
+  }
+  if (!Object.keys(changes).length) return group;
+
+  // Only from the value the admin saw, so two admins flipping at once post one line each way at most.
+  const filter = { _id: group._id };
+  for (const [key, value] of Object.entries(changes)) filter[key] = value ? { $ne: true } : true;
+  // Not activity in the group: it must not jump to the top of the list.
+  const written = await Group.updateOne(filter, { $set: changes }, { timestamps: false });
+  const fresh = await getGroupForMember(groupId, userId);
+  if (!written.modifiedCount) return fresh;
+
+  const who = group.members.find((m) => sameId(m._id, userId))?.name ?? 'An admin';
+  const realtime = require('../realtime/socket');
+  for (const [key, value] of Object.entries(changes)) {
+    const text = SETTING_LINES[key][value](who);
+    // eslint-disable-next-line no-await-in-loop
+    await postSystem(groupId, text);
+    if (key === 'chatLocked') {
+      try {
+        const muted = new Set((fresh.mutedBy ?? []).map(String));
+        const to = fresh.members
+          .map((m) => String(m._id ?? m))
+          .filter((id) => id !== String(userId) && !muted.has(id) && !realtime.isViewingGroup(id, fresh._id));
+        if (to.length) {
+          require('./push.service').sendToUsers(to, {
+            title: fresh.name,
+            body: text,
+            data: { type: 'chat', groupId: String(fresh._id), groupName: fresh.name },
+          });
+        }
+      } catch (err) {
+        console.error('[group] settings push not sent:', err.message);
+      }
+    }
+  }
+  realtime.emitToGroup(String(fresh._id), 'group:settings', {
+    groupId: String(fresh._id),
+    chatLocked: Boolean(fresh.chatLocked),
+    callsDisabled: Boolean(fresh.callsDisabled),
+  });
+  return fresh;
+};
+
+/**
  * "X paid Y this much", recorded by X or by Y: the Settle up button on the
  * Balances card. Both must be members. Any positive amount is taken (the app
  * sends what is owed); paying more than that leaves Y owing X the rest.
@@ -725,6 +797,7 @@ module.exports = {
   leaveGroup,
   removeMember,
   setMemberRole,
+  updateSettings,
   setMuted,
   setDestination,
   updateGroup,

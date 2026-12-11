@@ -135,9 +135,9 @@ const infoFor = async (messageId, groupId, userId) => {
   const message = await Message.findOne({ _id: messageId, group: groupId })
     .select('+deliveries +reads')
     .populate([
-      { path: 'reads.user', select: 'name' },
-      { path: 'deliveries.user', select: 'name' },
-      { path: 'pendingFor', select: 'name' },
+      { path: 'reads.user', select: 'name avatar' },
+      { path: 'deliveries.user', select: 'name avatar' },
+      { path: 'pendingFor', select: 'name avatar' },
     ]);
   if (!message) throw ApiError.notFound('Message not found');
   if (!message.sender || !message.sender.equals(userId)) {

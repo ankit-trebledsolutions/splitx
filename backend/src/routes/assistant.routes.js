@@ -26,6 +26,13 @@ const common = {
   groupId: optionalGroup,
   tz: z.string().trim().max(64).optional(),
   source: z.enum(['phone', 'watch']).optional(),
+  // "itinerary" when opened from a trip's itinerary (brief, 11 Dec).
+  focus: z
+    .union([z.enum(['itinerary']), z.literal('')])
+    .optional()
+    .transform((value) => value || undefined),
+  // The draftId of the itinerary draft this answers or refines.
+  followUpId: z.string().trim().max(64).optional(),
 };
 
 const textSchema = { body: z.object({ text: z.string().trim().min(1, 'Say something').max(1000), ...common }) };
@@ -53,6 +60,10 @@ const commitSchema = {
         category: z.string().max(30).optional(),
         description: z.string().max(200).optional(),
         minutes: z.number().int().min(1).max(600).optional(),
+        // Itinerary drafts: the changes as the app got them (applied from the
+        // server's own copy; an empty list applies none) and the picked suggestions.
+        changes: z.array(z.any()).max(100).optional(),
+        suggestionIds: z.array(z.string().trim().max(20)).max(10).optional(),
       })
       .nullish()
       .transform((edits) => edits ?? {}),

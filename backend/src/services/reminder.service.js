@@ -18,7 +18,7 @@ const PAST_GRACE_MS = 60 * 1000;
 const RECENT_MS = 30 * DAY_MS;
 
 const WITH = [
-  { path: 'createdBy', select: 'name email' },
+  { path: 'createdBy', select: 'name avatar' },
   { path: 'group', select: 'name startDate totalDays mutedBy members admins admin createdBy' },
 ];
 

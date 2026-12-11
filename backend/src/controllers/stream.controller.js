@@ -1,4 +1,5 @@
 const asyncHandler = require('../utils/asyncHandler');
+const ApiError = require('../utils/ApiError');
 const streamService = require('../services/stream.service');
 const messageService = require('../services/message.service');
 const groupService = require('../services/group.service');
@@ -14,10 +15,20 @@ const getToken = asyncHandler(async (req, res) => {
 // same way creating a task or reminder does, and makes the other members'
 // phones ring (or stop ringing). Called by the app when a call's first
 // participant joins and when its last participant leaves.
+// Admin controls: nobody, admins included, can start a call while calls are off.
+const assertCallsAllowed = (group) => {
+  if (group?.callsDisabled) {
+    throw new ApiError(403, 'Sorry, this feature is disabled by your admin.', { code: 'CALLS_DISABLED' });
+  }
+};
+
 const callEvent = asyncHandler(async (req, res) => {
   const { groupId, event, video } = req.body;
   // Authorize: only a member of the group may post its call activity.
   const group = await groupService.getGroupForMember(groupId, req.user._id);
+  // Older apps announce the call here and ring everyone: not while calls are off.
+  // "ended" still goes through, so a call already running can finish.
+  if (event === 'started') assertCallsAllowed(group);
 
   const kind = video === true ? 'video call' : video === false ? 'voice call' : 'call';
   const text = event === 'started' ? `${req.user.name} started a ${kind}` : 'Call ended';
@@ -50,6 +61,8 @@ const callJoin = asyncHandler(async (req, res) => {
 // first block, or answers 402 NO_CREDITS so the phone never joins or rings
 // anyone. Free calls answer { billed: false }.
 const callStart = asyncHandler(async (req, res) => {
+  // Checked before billing: nobody rings and nothing is charged.
+  assertCallsAllowed(await groupService.getGroupForMember(req.body.groupId, req.user._id));
   const data = await callBilling.start(req.user._id, req.body.groupId);
   res.json({ success: true, data });
 });

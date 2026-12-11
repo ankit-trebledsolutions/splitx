@@ -71,7 +71,9 @@ const sendAttachment = asyncHandler(async (req, res) => {
     return;
   }
   // Check membership before storing anything, so a non-member can't fill the bucket.
-  await groupService.getGroupForMember(req.params.groupId, req.user._id);
+  const group = await groupService.getGroupForMember(req.params.groupId, req.user._id);
+  // And that this member may send at all (admin controls), before the upload.
+  messageService.assertMaySend(group, req.user._id);
 
   const durationMs = Math.min(Math.max(Math.round(Number(req.body.durationMs)) || 0, 0), MAX_DURATION_MS);
   const text = String(req.body.text ?? '').trim().slice(0, 2000);

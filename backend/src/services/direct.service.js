@@ -7,8 +7,10 @@ const pushService = require('./push.service');
 const chatActionToken = require('../utils/chatActionToken');
 const { emitToUser, isViewingConversation } = require('../realtime/socket');
 
-const PERSON_FIELDS = 'name email lastSeenAt';
-const SENDER_FIELDS = 'name';
+// Other people as every member may see them (Rishi's privacy brief, Dec 2026):
+// name and photo, never their email or phone number.
+const PERSON_FIELDS = 'name avatar lastSeenAt';
+const SENDER_FIELDS = 'name avatar';
 
 const sameId = (a, b) => String(a) === String(b);
 

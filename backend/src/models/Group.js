@@ -56,6 +56,12 @@ const groupSchema = new mongoose.Schema(
     // settle everyone (utils/debts.js) rather than person by person. One
     // setting for the whole group, which any member can switch.
     simplifyDebts: { type: Boolean, default: false },
+    // Admin controls (Group info, Dec 2026). chatLocked: only admins can send
+    // messages (system lines and cards still post). callsDisabled: nobody can
+    // start a voice or video call; one already running can finish. Both are
+    // enforced here, not only in the app, because older builds know neither.
+    chatLocked: { type: Boolean, default: false },
+    callsDisabled: { type: Boolean, default: false },
     members: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true }],
     inviteCode: { type: String, unique: true, index: true },
   },

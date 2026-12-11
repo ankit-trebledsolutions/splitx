@@ -291,6 +291,34 @@ const details = async (placeId, sessionToken) => {
   };
 };
 
+/**
+ * Text Search (New): places matching `query` ("Burger Factory Cafe Panaji",
+ * "nightclub in Goa"), leaning towards the destination. Tell Daizo uses it to
+ * find a real place with its position in one call. `withRating` adds the
+ * rating and number of reviews (a dearer Google SKU), for ranking venues.
+ * Resolves to [{ placeId, name, address, lat, lng, rating, ratings, types }].
+ */
+const textSearch = async ({ query, resolved, max = 5, withRating = false }) => {
+  const body = { textQuery: String(query).slice(0, 200), languageCode: 'en', pageSize: Math.min(Math.max(max, 1), 20) };
+  const bias = biasOf(resolved);
+  if (bias) body.locationBias = bias;
+  const fields = ['places.id', 'places.displayName', 'places.formattedAddress', 'places.location', 'places.types'];
+  if (withRating) fields.push('places.rating', 'places.userRatingCount');
+  const json = await request('POST', '/v1/places:searchText', { body, fieldMask: fields.join(',') });
+  return (Array.isArray(json?.places) ? json.places : [])
+    .map((place) => ({
+      placeId: typeof place?.id === 'string' ? place.id : '',
+      name: String(place?.displayName?.text ?? '').trim(),
+      address: String(place?.formattedAddress ?? '').trim(),
+      lat: typeof place?.location?.latitude === 'number' ? place.location.latitude : null,
+      lng: typeof place?.location?.longitude === 'number' ? place.location.longitude : null,
+      rating: typeof place?.rating === 'number' ? place.rating : null,
+      ratings: Number.isInteger(place?.userRatingCount) ? place.userRatingCount : 0,
+      types: Array.isArray(place?.types) ? place.types : [],
+    }))
+    .filter((place) => place.placeId && place.name);
+};
+
 module.exports = {
   GooglePlacesError,
   PROVIDER,
@@ -299,6 +327,7 @@ module.exports = {
   resetBreaker,
   autocomplete,
   details,
+  textSearch,
   sessionFor,
   currentSession,
   endSession,

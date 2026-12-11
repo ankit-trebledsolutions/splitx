@@ -2,6 +2,7 @@ const asyncHandler = require('../utils/asyncHandler');
 const itineraryService = require('../services/itinerary.service');
 const aiItineraryService = require('../services/aiItinerary.service');
 const aiItineraryChatService = require('../services/aiItineraryChat.service');
+const itineraryVoiceService = require('../services/itineraryVoice.service');
 
 // One message to the AI planner chat: a reply and suggested changes, nothing saved.
 const chat = asyncHandler(async (req, res) => {
@@ -75,7 +76,14 @@ const deleteDay = asyncHandler(async (req, res) => {
   res.json({ success: true, message: 'Itinerary day deleted' });
 });
 
+// Tell Daizo itinerary changes: put the days back as they were (24 hours, once).
+const undo = asyncHandler(async (req, res) => {
+  const data = await itineraryVoiceService.undo(req.user._id, req.params.groupId, req.params.draftId);
+  res.json({ success: true, data });
+});
+
 module.exports = {
+  undo,
   listDays,
   createDay,
   getGeneration,

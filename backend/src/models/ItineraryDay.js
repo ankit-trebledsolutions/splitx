@@ -25,6 +25,9 @@ const itineraryDaySchema = new mongoose.Schema(
         // passed), true = ticked off by a member, false = a member said it
         // did not happen even though its time has passed.
         done: { type: Boolean, default: null },
+        // The Google place it is at, when Tell Daizo looked it up. Only the ID
+        // is kept: Google allows keeping place IDs, not names or addresses.
+        placeId: { type: String, trim: true, maxlength: 300, default: '' },
       },
     ],
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },

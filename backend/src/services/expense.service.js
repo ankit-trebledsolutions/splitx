@@ -82,8 +82,8 @@ const createExpense = async (userId, groupId, payload) => {
   });
 
   await expense.populate([
-    { path: 'paidBy', select: 'name email' },
-    { path: 'splits.user', select: 'name email' },
+    { path: 'paidBy', select: 'name avatar' },
+    { path: 'splits.user', select: 'name avatar' },
   ]);
 
   // Surface the new expense as a card in the group chat.
@@ -117,9 +117,9 @@ const createExpense = async (userId, groupId, payload) => {
 
 const getExpenseForMember = async (expenseId, userId) => {
   const expense = await Expense.findById(expenseId)
-    .populate('paidBy', 'name email')
-    .populate('createdBy', 'name email')
-    .populate('splits.user', 'name email')
+    .populate('paidBy', 'name avatar')
+    .populate('createdBy', 'name avatar')
+    .populate('splits.user', 'name avatar')
     .populate('group', 'name groupType');
   if (!expense) throw ApiError.notFound('Expense not found');
   await groupService.getGroupForMember(expense.group._id, userId);
@@ -157,8 +157,8 @@ const settleSplit = async (expenseId, userId, targetUserId) => {
   await notificationService.clearForExpense(expense._id, paidInFull ? null : [split.user]);
 
   return expense.populate([
-    { path: 'paidBy', select: 'name email' },
-    { path: 'splits.user', select: 'name email' },
+    { path: 'paidBy', select: 'name avatar' },
+    { path: 'splits.user', select: 'name avatar' },
   ]);
 };
 
@@ -224,14 +224,16 @@ const reopenExpense = async (expenseId, userId) => {
   }
 
   return expense.populate([
-    { path: 'paidBy', select: 'name email' },
-    { path: 'splits.user', select: 'name email' },
+    { path: 'paidBy', select: 'name avatar' },
+    { path: 'splits.user', select: 'name avatar' },
   ]);
 };
 
 // What the list shows of each person, and the same JSON (User#toJSON) that
 // populating them gave.
-const PERSON_FIELDS = 'name email';
+// Other people as every member may see them (Rishi's privacy brief, Dec 2026):
+// name and photo, never their email or phone number.
+const PERSON_FIELDS = 'name avatar';
 const NEWEST_FIRST = { date: -1, createdAt: -1, _id: -1 };
 
 // Each person's JSON made once and shared by every expense and share they are
@@ -375,8 +377,8 @@ const updateExpense = async (expenseId, userId, payload) => {
   await expense.save();
 
   await expense.populate([
-    { path: 'paidBy', select: 'name email' },
-    { path: 'splits.user', select: 'name email' },
+    { path: 'paidBy', select: 'name avatar' },
+    { path: 'splits.user', select: 'name avatar' },
   ]);
 
   // Its chat card shows the new numbers, in open chats too.

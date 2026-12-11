@@ -1,5 +1,6 @@
 const asyncHandler = require('../utils/asyncHandler');
 const authService = require('../services/auth.service');
+const avatarService = require('../services/avatar.service');
 const accountDeletion = require('../services/accountDeletion.service');
 
 // The signed-in person's own account. One made by phone number keeps a
@@ -77,6 +78,16 @@ const updateMe = asyncHandler(async (req, res) => {
   res.json({ success: true, data: { user: ownView(user) } });
 });
 
+// PUT /users/me/avatar and DELETE /users/me/avatar: your own profile photo.
+const setAvatar = asyncHandler(async (req, res) => {
+  const user = await avatarService.setAvatar(req.user._id, req.file);
+  res.json({ success: true, data: { user: ownView(user) } });
+});
+const removeAvatar = asyncHandler(async (req, res) => {
+  const user = await avatarService.removeAvatar(req.user._id);
+  res.json({ success: true, data: { user: ownView(user) } });
+});
+
 const inviteCode = asyncHandler(async (req, res) => {
   const data = await authService.getInviteCode(req.user._id);
   res.json({ success: true, data });
@@ -110,6 +121,8 @@ module.exports = {
   linkPhone,
   me,
   updateMe,
+  setAvatar,
+  removeAvatar,
   inviteCode,
   forgotPassword,
   verifyOtp,

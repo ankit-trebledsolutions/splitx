@@ -4,7 +4,9 @@ const groupService = require('./group.service');
 const messageService = require('./message.service');
 const notificationService = require('./notification.service');
 
-const USER_FIELDS = 'name email';
+// Other people as every member may see them (Rishi's privacy brief, Dec 2026):
+// name and photo, never their email or phone number.
+const USER_FIELDS = 'name avatar';
 const POPULATE = [
   { path: 'bookedBy', select: USER_FIELDS },
   { path: 'reviewedBy', select: USER_FIELDS },
