@@ -331,6 +331,7 @@ Rishi's ask (links) + yours (seen by, ticks, emoji reactions). Built on the buil
 - [x] Android: the phone reports "delivered" when it shows a chat notification (needs the new APK)
 - [x] 15 new server tests, all 818 pass; Android + iOS bundles build. Not tried on a phone. Not committed or deployed
 - [x] Pushed 11 Dec (server 912d139, app cba226a)
+- [x] Me: Android build versionCode 11 / 1.1.1 with this work, release key (SHA-256 EE:44:DA…), APK + AAB in Downloads as daizo-android-v11.apk/.aab. Not tried on a phone
 - [ ] You: redeploy the server; try it on a phone
 - [ ] You: send Rishi the app zip + note 9 (daizo-notes)
 - [ ] Rishi (optional): iPhone Notification Service Extension to report "delivered" while the app is closed (now only when the app opens)
