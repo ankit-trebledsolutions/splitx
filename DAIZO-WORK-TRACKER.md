@@ -321,6 +321,19 @@ Server (brief items in Rishi's order):
 - [ ] Rishi: build the chat screen (note 8 has what the app sends and gets)
 - [ ] At the Play release: Play's app-signing SHA-256 into ANDROID_CERT_SHA256 and its SHA-1 into Firebase/Google sign-in (Rishi's RELEASE-SIGNING.md)
 
+### Step 20. Chat like WhatsApp: links, ticks, "seen by", reactions (11 Dec)
+Rishi's ask (links) + yours (seen by, ticks, emoji reactions). Built on the build 37 app code; Rishi makes no app changes until he gets it back.
+- [x] Server: ticks on every message (one grey = not on everyone's phone, two grey = on every phone, two blue = everyone saw it). Delivered when the app connects, loads the chat, or Android shows the notification; seen when the chat is on screen or "Mark as read" is pressed. Members who leave stop counting. Live updates to the sender only
+- [x] Server: Message info (sender only): read by + time, delivered to + time, not delivered yet
+- [x] Server: emoji reactions, one per person; the sender gets a push
+- [x] Server: link preview cards (title, picture, site; YouTube thumbnail), kept 7 days, pictures copied to our storage, public web addresses only (no private/local addresses, 6 s limit, size limits), saved on the message a moment after sending; GIFs never get one. `GET /links/preview?url=` for older messages. Instagram: Meta's oEmbed gives no thumbnails since Nov 2025, so the post page is read instead (may be blocked by Instagram's sign-in page)
+- [x] App: links, emails and phone numbers tappable and underlined; hold one → Copy link; preview card under the message; ticks; reaction row + "+" on long press, emoji pill under the message (tap = who reacted, tap yours to remove); Info on my messages
+- [x] Android: the phone reports "delivered" when it shows a chat notification (needs the new APK)
+- [x] 15 new server tests, all 818 pass; Android + iOS bundles build. Not tried on a phone. Not committed or deployed
+- [ ] You: try it on a phone; OK to commit, push and redeploy
+- [ ] You: send Rishi the app zip + note 9 (daizo-notes)
+- [ ] Rishi (optional): iPhone Notification Service Extension to report "delivered" while the app is closed (now only when the app opens)
+
 ---
 
 ## Questions for Rishi (Step 1)

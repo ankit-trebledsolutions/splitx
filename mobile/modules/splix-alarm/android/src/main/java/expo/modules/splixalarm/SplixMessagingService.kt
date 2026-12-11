@@ -39,11 +39,22 @@ class SplixMessagingService : ExpoFirebaseMessagingService() {
     } catch (_: Exception) {
       null
     } ?: return false
-    return try {
+    val shown = try {
       ChatNotifications.show(applicationContext, push)
     } catch (_: Exception) {
       // Shown the old way rather than lost.
       false
     }
+    // The message is on this phone now: its sender's one grey tick becomes two
+    // (backend chatAction "delivered"). Group chats only: direct chats keep no
+    // ticks. Best effort, and after the notification is up, so it never waits.
+    if (push.isGroup) {
+      try {
+        ChatApi.press(applicationContext, push.actionToken, "delivered", null)
+      } catch (_: Exception) {
+        // The app marks it delivered anyway the next time it connects.
+      }
+    }
+    return shown
   }
 }

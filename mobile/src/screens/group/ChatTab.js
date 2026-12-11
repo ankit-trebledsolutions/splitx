@@ -38,6 +38,11 @@ import { loadSavedFileIds, saveFileToPhone, SaveCancelledError } from '../../uti
 import { copyText } from '../../utils/clipboard';
 import SwipeToReply from '../../components/SwipeToReply';
 import MessageActionsSheet from '../../components/MessageActionsSheet';
+import ReactionsSheet from '../../components/ReactionsSheet';
+import ReactionPickerSheet from '../../components/ReactionPickerSheet';
+import MessageInfoSheet from '../../components/MessageInfoSheet';
+import { reactToMessage } from '../../api/chat.api';
+import { firstWebLink } from '../../utils/links';
 import EmojiPanel from '../../components/EmojiPanel';
 import { gifMessageText } from '../../utils/gif';
 
@@ -82,6 +87,10 @@ const MAX_PAGES_TO_FIND = 6;
  * the reader reaches the top.
  */
 const ChatTab = ({
+  // For reactions and Message info, which the chat sends itself.
+  groupId,
+  // (message) a message changed here (a reaction): the parent swaps it in.
+  onReplaceMessage,
   onTellDaizo,
   messages,
   loading,
@@ -126,6 +135,12 @@ const ChatTab = ({
   // long-press sheet is open.
   const [replyingTo, setReplyingTo] = useState(null);
   const [actionsFor, setActionsFor] = useState(null);
+  // The link held to open that sheet, if it was a link ({ kind, text, href }).
+  const [actionsLink, setActionsLink] = useState(null);
+  // The message whose reactions sheet / emoji picker / Message info is open.
+  const [reactionsFor, setReactionsFor] = useState(null);
+  const [pickReactionFor, setPickReactionFor] = useState(null);
+  const [infoFor, setInfoFor] = useState(null);
   // Voice notes and documents already copied to this phone / downloading now.
   const [savedFileIds, setSavedFileIds] = useState(() => new Set());
   const [savingFileIds, setSavingFileIds] = useState(() => new Set());
@@ -474,13 +489,44 @@ const ChatTab = ({
       { text: 'Delete for everyone', style: 'destructive', onPress: () => onDeleteMessage?.(message) },
     ]);
 
+  // Holding a message, or one of its links: the sheet opens for it.
+  const openActions = useCallback((message, link) => {
+    setActionsLink(link ?? null);
+    setActionsFor(message);
+  }, []);
+
+  // My reaction on a message: set, replaced, or (emoji null) taken away. The
+  // server tells the other phones; this one swaps in the answer straight away.
+  const react = async (message, emoji) => {
+    if (!message || !groupId) return;
+    try {
+      const updated = await reactToMessage(groupId, message._id, emoji);
+      if (updated) onReplaceMessage?.(updated);
+    } catch (err) {
+      AppAlert.alert('Could not react', err.message);
+    }
+  };
+
+  const myReactionOn = (message) =>
+    message?.reactions?.find((r) => (r.user?._id ?? r.user) === currentUserId)?.emoji ?? null;
+
   // What the long-press sheet offers for a message.
   const actionsOf = (message) => {
     if (!message) return [];
     const mine = message.sender?._id === currentUserId;
     const isFile = message.type === 'audio' || message.type === 'file';
+    const sent = !message.pending && !message.deletedAt;
+    // The link that was held, or else the message's first web link.
+    const link = actionsLink ?? (message.type === 'text' ? firstWebLink(message.text) : null);
+    const copyLabel = { web: 'Copy link', email: 'Copy email address', phone: 'Copy phone number' };
     return [
       { key: 'reply', icon: 'arrow-undo-outline', label: 'Reply', onPress: () => startReply(message) },
+      link && {
+        key: 'copy-link',
+        icon: 'link-outline',
+        label: copyLabel[link.kind] ?? 'Copy link',
+        onPress: () => copyText(link.text),
+      },
       message.text && {
         key: 'copy',
         icon: 'copy-outline',
@@ -500,6 +546,13 @@ const ChatTab = ({
           label: 'Save to phone',
           onPress: () => saveFile(message),
         },
+      mine &&
+        sent && {
+          key: 'info',
+          icon: 'information-circle-outline',
+          label: 'Info',
+          onPress: () => setInfoFor(message),
+        },
       mine && {
         key: 'delete',
         icon: 'trash-outline',
@@ -509,6 +562,16 @@ const ChatTab = ({
       },
     ].filter(Boolean);
   };
+
+  // The reaction row on the sheet: for what people wrote, once it has been sent.
+  const reactionsOf = (message) =>
+    message && USER_TYPES.includes(message.type) && !message.pending && !message.deletedAt && groupId
+      ? {
+          mine: myReactionOn(message),
+          onPick: (emoji) => react(message, emoji),
+          onMore: () => setPickReactionFor(message),
+        }
+      : null;
 
   // The parent passes fresh closures every render; routing them through a ref
   // keeps renderRow stable so memoised rows don't all re-render per message.
@@ -554,7 +617,8 @@ const ChatTab = ({
           onOpenImage={setViewing}
           onOpenFile={openFile}
           onSaveFile={saveFile}
-          onLongPress={setActionsFor}
+          onLongPress={openActions}
+          onOpenReactions={setReactionsFor}
           onOpenQuote={jumpToMessage}
           highlighted={highlightId === item._id}
         />
@@ -579,6 +643,7 @@ const ChatTab = ({
       highlightId,
       savedFileIds,
       savingFileIds,
+      openActions,
     ]
   );
 
@@ -838,9 +903,32 @@ const ChatTab = ({
 
       <MessageActionsSheet
         visible={Boolean(actionsFor)}
-        preview={messageSnippet(actionsFor)}
+        preview={actionsLink ? actionsLink.text : messageSnippet(actionsFor)}
         actions={actionsOf(actionsFor)}
+        reactions={reactionsOf(actionsFor)}
         onClose={() => setActionsFor(null)}
+      />
+
+      <ReactionPickerSheet
+        visible={Boolean(pickReactionFor)}
+        onPick={(emoji) => react(pickReactionFor, emoji)}
+        onClose={() => setPickReactionFor(null)}
+      />
+
+      <ReactionsSheet
+        visible={Boolean(reactionsFor)}
+        // The newest copy of it, so a reaction taken away here leaves the sheet.
+        message={reactionsFor && (messages.find((m) => m._id === reactionsFor._id) ?? reactionsFor)}
+        currentUserId={currentUserId}
+        onRemoveMine={() => react(reactionsFor, null)}
+        onClose={() => setReactionsFor(null)}
+      />
+
+      <MessageInfoSheet
+        visible={Boolean(infoFor)}
+        groupId={groupId}
+        message={infoFor}
+        onClose={() => setInfoFor(null)}
       />
     </Root>
     </View>

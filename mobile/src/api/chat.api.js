@@ -39,3 +39,37 @@ export const deleteMessage = async (groupId, messageId) => {
   const { data } = await client.delete(`/groups/${groupId}/messages/${messageId}`);
   return data.data.message;
 };
+
+// My emoji on a message (one per person; a new one replaces mine), or none.
+// Resolves to the message as it now stands.
+export const reactToMessage = async (groupId, messageId, emoji) => {
+  const url = `/groups/${groupId}/messages/${messageId}/reaction`;
+  const { data } = emoji ? await client.put(url, { emoji }) : await client.delete(url);
+  return data.data.message;
+};
+
+// Message info, for my own messages: { receipt, read: [{ user, at }],
+// delivered: [{ user, at }], waiting: [{ user }], recorded }.
+export const fetchMessageInfo = async (groupId, messageId) => {
+  const { data } = await client.get(`/groups/${groupId}/messages/${messageId}/info`);
+  return data.data;
+};
+
+// The card for a link: { url, kind, title, description, siteName, image,
+// imageWidth, imageHeight }, or null. Asked once per link while the app runs.
+const previews = new Map();
+export const fetchLinkPreview = (url) => {
+  if (!previews.has(url)) {
+    const asking = client
+      .get('/links/preview', { params: { url } })
+      .then(({ data }) => data.data.preview ?? null)
+      .catch(() => {
+        // Not kept: a dropped connection should not hide the card for good.
+        previews.delete(url);
+        return null;
+      });
+    previews.set(url, asking);
+    if (previews.size > 300) previews.delete(previews.keys().next().value);
+  }
+  return previews.get(url);
+};

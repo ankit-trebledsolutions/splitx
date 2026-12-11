@@ -12,7 +12,8 @@ import GifPicker from './GifPicker';
  *
  * The Emoji / GIF switch along the bottom swaps in the GIF picker.
  *
- * props: height, onPick(emoji), onBackspace(), onPickGif(gif), onGifSearchFocus(focused)
+ * props: height, onPick(emoji), onBackspace(), onPickGif(gif), onGifSearchFocus(focused),
+ *        emojiOnly (no GIF switch: picking a reaction); no delete key without onBackspace
  */
 
 const RECENT_KEY = 'daizo.emoji.recent';
@@ -74,7 +75,7 @@ const CATEGORIES = [
 
 const TABS = [{ key: 'recent', icon: 'time-outline' }, ...CATEGORIES];
 
-const EmojiPanel = ({ height = 280, onPick, onBackspace, onPickGif, onGifSearchFocus }) => {
+const EmojiPanel = ({ height = 280, onPick, onBackspace, onPickGif, onGifSearchFocus, emojiOnly = false }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const { width } = useWindowDimensions();
@@ -150,9 +151,11 @@ const EmojiPanel = ({ height = 280, onPick, onBackspace, onPickGif, onGifSearchF
             <Ionicons name={t.icon} size={18} color={tab === t.key ? theme.accentGreen : theme.textMuted} />
           </TouchableOpacity>
         ))}
-        <TouchableOpacity style={styles.tab} onPress={onBackspace} activeOpacity={0.7} accessibilityLabel="Delete">
-          <Ionicons name="backspace-outline" size={19} color={theme.textMuted} />
-        </TouchableOpacity>
+        {onBackspace ? (
+          <TouchableOpacity style={styles.tab} onPress={onBackspace} activeOpacity={0.7} accessibilityLabel="Delete">
+            <Ionicons name="backspace-outline" size={19} color={theme.textMuted} />
+          </TouchableOpacity>
+        ) : null}
       </View>
       {data.length === 0 ? (
         <Text style={styles.empty}>Emoji you use will show up here.</Text>
@@ -175,7 +178,7 @@ const EmojiPanel = ({ height = 280, onPick, onBackspace, onPickGif, onGifSearchF
           )}
         />
       )}
-      {modeSwitch}
+      {!emojiOnly && modeSwitch}
     </View>
   );
 };

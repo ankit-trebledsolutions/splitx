@@ -6,12 +6,18 @@ import useSheetDrag from '../hooks/useSheetDrag';
 import { radius, spacing, useStyles, useTheme } from '../theme';
 
 
+// The quick reactions along the top, as on WhatsApp; "+" opens every emoji.
+const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+
 /**
  * What long-pressing a chat message opens: a sheet of actions for it.
  * `actions` is [{ key, icon, label, onPress, destructive }]; the sheet closes
  * itself before running the chosen one.
+ *
+ * `reactions` ({ mine, onPick(emoji | null), onMore }) adds the row of quick
+ * emoji on top; tapping the one I already gave takes it away.
  */
-const MessageActionsSheet = ({ visible, preview, actions = [], onClose }) => {
+const MessageActionsSheet = ({ visible, preview, actions = [], reactions, onClose }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
@@ -33,6 +39,52 @@ const MessageActionsSheet = ({ visible, preview, actions = [], onClose }) => {
           {...drag.handleProps}
         >
           <View style={styles.grabber} />
+          {reactions ? (
+            <View style={styles.reactions}>
+              {QUICK_REACTIONS.map((emoji) => {
+                const chosen = reactions.mine === emoji;
+                return (
+                  <TouchableOpacity
+                    key={emoji}
+                    style={[styles.reaction, chosen && styles.reactionChosen]}
+                    activeOpacity={0.6}
+                    accessibilityLabel={chosen ? `Remove ${emoji}` : `React ${emoji}`}
+                    onPress={() => {
+                      onClose();
+                      reactions.onPick(chosen ? null : emoji);
+                    }}
+                  >
+                    <Text style={styles.reactionEmoji}>{emoji}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+              {reactions.mine && !QUICK_REACTIONS.includes(reactions.mine) ? (
+                <TouchableOpacity
+                  style={[styles.reaction, styles.reactionChosen]}
+                  activeOpacity={0.6}
+                  accessibilityLabel={`Remove ${reactions.mine}`}
+                  onPress={() => {
+                    onClose();
+                    reactions.onPick(null);
+                  }}
+                >
+                  <Text style={styles.reactionEmoji}>{reactions.mine}</Text>
+                </TouchableOpacity>
+              ) : null}
+              <TouchableOpacity
+                style={[styles.reaction, styles.reactionMore]}
+                activeOpacity={0.6}
+                accessibilityLabel="More reactions"
+                onPress={() => {
+                  onClose();
+                  // After this sheet has gone: it opens a sheet of its own.
+                  setTimeout(reactions.onMore, 250);
+                }}
+              >
+                <Ionicons name="add" size={22} color={theme.textMuted} />
+              </TouchableOpacity>
+            </View>
+          ) : null}
           {preview ? (
             <Text style={styles.preview} numberOfLines={2}>
               {preview}
@@ -103,6 +155,17 @@ const makeStyles = (theme) => StyleSheet.create({
     paddingVertical: spacing.md - 2,
   },
   label: { color: theme.text, fontSize: 15, fontWeight: '600' },
+  reactions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.xs,
+    paddingBottom: spacing.sm,
+  },
+  reaction: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
+  reactionChosen: { backgroundColor: theme.overlayStrong },
+  reactionMore: { backgroundColor: theme.overlay },
+  reactionEmoji: { fontSize: 26 },
   labelDanger: { color: theme.danger },
 });
 

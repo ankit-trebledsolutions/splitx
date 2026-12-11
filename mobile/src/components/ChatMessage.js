@@ -6,6 +6,9 @@ import MemberAvatars from './MemberAvatars';
 import { radius, spacing, useStyles, useTheme } from '../theme';
 import { usd, formatTime, formatDateTime } from '../utils/format';
 import { parseGifMessage } from '../utils/gif';
+import { firstWebLink } from '../utils/links';
+import LinkedText from './LinkedText';
+import LinkPreviewCard from './LinkPreviewCard';
 import {
   absoluteUrl,
   canUseVoiceNotes,
@@ -20,6 +23,33 @@ const VoiceNotePlayer = canUseVoiceNotes() ? require('./VoiceNotePlayer').defaul
 // What people write themselves, as opposed to system lines and activity cards.
 export const USER_TYPES = ['text', 'image', 'audio', 'file'];
 const HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
+
+// Two blue ticks: everyone in the group has seen it (WhatsApp's blue).
+export const READ_TICK_COLOR = '#53BDEB';
+
+/**
+ * The ticks under one of my messages, as on WhatsApp:
+ *   clock            still on its way to the server
+ *   one grey tick    on the server, not yet on everyone's phone ('sent')
+ *   two grey ticks   on everyone's phone, not seen by all ('delivered'),
+ *                    and messages from before ticks were kept
+ *   two blue ticks   seen by everyone ('read')
+ */
+const tickOf = (message, muted) => {
+  if (message.pending) return { name: 'time-outline', color: muted };
+  if (message.receipt === 'sent') return { name: 'checkmark', color: muted };
+  if (message.receipt === 'read') return { name: 'checkmark-done', color: READ_TICK_COLOR };
+  return { name: 'checkmark-done', color: muted };
+};
+
+// The pill under a message: its most used emoji (up to 3) and how many in all.
+const reactionSummary = (reactions) => {
+  if (!Array.isArray(reactions) || !reactions.length) return null;
+  const counts = new Map();
+  reactions.forEach((r) => counts.set(r.emoji, (counts.get(r.emoji) ?? 0) + 1));
+  const emojis = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([emoji]) => emoji);
+  return { emojis, count: reactions.length };
+};
 
 const PRIORITY_COLOR = { high: '#F87171', med: '#F5B342', low: '#17E695' };
 const GALLERY_COLOR = '#2DD4BF';
@@ -105,7 +135,10 @@ const ChatMessage = ({
   onOpenImage,
   onOpenFile,
   onSaveFile,
+  // (message, link?) holding a message, or one of its links ({ kind, text, href }).
   onLongPress,
+  // (message) tapping the emoji pill under a message.
+  onOpenReactions,
   // (messageId) when the quote above a reply is tapped.
   onOpenQuote,
   // Briefly true after someone jumps here from a reply's quote.
@@ -119,6 +152,8 @@ const ChatMessage = ({
   if (type === 'system') {
     return <Text style={styles.system}>{message.text}</Text>;
   }
+
+  const reactions = message.deletedAt ? null : reactionSummary(message.reactions);
 
   // Messages and cards for things I created sit on my side of the chat.
   const wrapper = (content) => (
@@ -142,6 +177,18 @@ const ChatMessage = ({
           </Text>
         )}
         {content}
+        {reactions && (
+          <TouchableOpacity
+            style={[styles.reactions, isMine ? styles.reactionsMine : styles.reactionsTheirs]}
+            activeOpacity={0.7}
+            hitSlop={HIT_SLOP}
+            onPress={() => onOpenReactions?.(message)}
+            accessibilityLabel={`${reactions.count} reaction${reactions.count === 1 ? '' : 's'}`}
+          >
+            <Text style={styles.reactionEmoji}>{reactions.emojis.join('')}</Text>
+            {reactions.count > 1 ? <Text style={styles.reactionCount}>{reactions.count}</Text> : null}
+          </TouchableOpacity>
+        )}
         <View style={[styles.stampRow, isMine && styles.stampRowMine]}>
           {/* Set with Tell Daizo (server sends via: 'phone' | 'watch'). */}
           {message.via ? (
@@ -151,13 +198,7 @@ const ChatMessage = ({
             </View>
           ) : null}
           <Text style={styles.stamp}>{formatTime(message.createdAt)}</Text>
-          {isMine && !message.deletedAt && (
-            <Ionicons
-              name={message.pending ? 'time-outline' : 'checkmark-done'}
-              size={13}
-              color={message.pending ? theme.textMuted : theme.accentGreen}
-            />
-          )}
+          {isMine && !message.deletedAt && <Ionicons {...tickOf(message, theme.textMuted)} size={14} />}
         </View>
       </View>
     </View>
@@ -215,10 +256,18 @@ const ChatMessage = ({
       </TouchableOpacity>
     ) : null;
 
+    // Links, email addresses and phone numbers in the words are tappable;
+    // holding one opens the message's sheet with Copy link.
+    const linkStyle = isMine ? styles.linkMine : styles.link;
+    const holdLink = pending ? undefined : (link) => onLongPress?.(message, link);
+
     const caption = type !== 'text' && message.text ? (
-      <Text style={[styles.bubbleText, styles.caption, isMine && styles.bubbleTextMine]}>
-        {message.text}
-      </Text>
+      <LinkedText
+        text={message.text}
+        style={[styles.bubbleText, styles.caption, isMine && styles.bubbleTextMine]}
+        linkStyle={linkStyle}
+        onLinkLongPress={holdLink}
+      />
     ) : null;
 
     // Voice notes and documents: keep a copy on the phone. A tick once saved.
@@ -262,10 +311,17 @@ const ChatMessage = ({
     }
 
     if (type === 'text') {
+      const link = firstWebLink(message.text);
       return wrapper(
         <TouchableOpacity style={bubble} {...press}>
           {quote}
-          <Text style={[styles.bubbleText, isMine && styles.bubbleTextMine]}>{message.text}</Text>
+          <LinkedText
+            text={message.text}
+            style={[styles.bubbleText, isMine && styles.bubbleTextMine]}
+            linkStyle={linkStyle}
+            onLinkLongPress={holdLink}
+          />
+          {link && <LinkPreviewCard message={message} link={link} mine={isMine} onLongPress={holdLink} />}
         </TouchableOpacity>
       );
     }
@@ -658,6 +714,27 @@ const makeStyles = (theme) => StyleSheet.create({
   bubbleTextMine: { color: '#04241A' },
 
   caption: { marginTop: spacing.sm },
+  // Underlined, in the accent colour; on my own (accent) bubble, in its ink.
+  link: { color: theme.accentGreen, textDecorationLine: 'underline' },
+  linkMine: { color: '#04241A', textDecorationLine: 'underline', fontWeight: '600' },
+
+  // The emoji pill, tucked under the bubble's bottom edge.
+  reactions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    marginTop: -6,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 12,
+    backgroundColor: theme.card2,
+    borderWidth: 1,
+    borderColor: theme.border,
+  },
+  reactionsMine: { alignSelf: 'flex-end', marginRight: 10 },
+  reactionsTheirs: { alignSelf: 'flex-start', marginLeft: 10 },
+  reactionEmoji: { fontSize: 14, lineHeight: 18 },
+  reactionCount: { color: theme.textMuted, fontSize: 12, fontWeight: '600' },
   deletedBubble: { flexDirection: 'row', alignItems: 'center', gap: 6 },
 
   // The quoted message above a reply: a tinted block with a bar down its left.

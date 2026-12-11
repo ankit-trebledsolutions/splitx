@@ -388,6 +388,13 @@ const GroupChatScreen = ({ route, navigation }) => {
     }
   }, [groupId, messages]);
 
+  // A message that changed in this chat (a reaction given here): the
+  // server's copy replaces ours.
+  const replaceMessage = useCallback((changed) => {
+    if (!changed?._id) return;
+    setMessages((prev) => prev.map((m) => (m._id === changed._id ? changed : m)));
+  }, []);
+
   // After "delete for everyone", mine or someone else's: swap in the emptied
   // placeholder, and mark any reply that quotes the message the same way.
   const applyDeleted = useCallback((deleted) => {
@@ -592,12 +599,32 @@ const GroupChatScreen = ({ route, navigation }) => {
       typingTimers.current[userId] = setTimeout(() => hideTyping(userId), TYPING_HIDE_MS);
     };
 
-    // Catch up on anything sent while we were disconnected.
+    // My messages' ticks moved on: someone's phone got them, or someone read
+    // them (only the sender is told; see the server's messageReceipts).
+    const RANK = { sent: 1, delivered: 2, read: 3 };
+    const onReceipts = ({ groupId: g, receipts = [] } = {}) => {
+      if (String(g) !== String(groupId) || !receipts.length) return;
+      const next = new Map(receipts.map((r) => [r._id, r.receipt]));
+      setMessages((prev) =>
+        prev.map((m) => {
+          const receipt = next.get(m._id);
+          // Never backwards: two pieces of news can cross on the way.
+          if (!receipt || (RANK[m.receipt] ?? 0) >= RANK[receipt]) return m;
+          return { ...m, receipt };
+        })
+      );
+    };
+
+    // Catch up on anything sent while we were disconnected, and on the
+    // ticks and reactions of the latest messages, which may have moved on.
     (async () => {
       if (!latestMessageAt.current) return;
       try {
         const missed = await fetchMessages(groupId, { after: latestMessageAt.current });
         missed.forEach(appendUnique);
+        const latest = await fetchMessages(groupId, { limit: 40 });
+        const fresh = new Map(latest.map((m) => [m._id, m]));
+        setMessages((prev) => prev.map((m) => fresh.get(m._id) ?? m));
       } catch {
         // The next reconnect (or reopening the screen) retries.
       }
@@ -650,6 +677,7 @@ const GroupChatScreen = ({ route, navigation }) => {
     socket.on('message:new', onMessage);
     socket.on('message:deleted', onMessageDeleted);
     socket.on('message:updated', onMessageUpdated);
+    socket.on('message:receipts', onReceipts);
     socket.on('message:removed', onMessagesRemoved);
     socket.on('typing', onTyping);
     socket.on('group:member-left', onMemberLeft);
@@ -661,6 +689,7 @@ const GroupChatScreen = ({ route, navigation }) => {
       socket.off('message:new', onMessage);
       socket.off('message:deleted', onMessageDeleted);
       socket.off('message:updated', onMessageUpdated);
+      socket.off('message:receipts', onReceipts);
       socket.off('message:removed', onMessagesRemoved);
       socket.off('typing', onTyping);
       socket.off('group:member-left', onMemberLeft);
@@ -1730,6 +1759,8 @@ const GroupChatScreen = ({ route, navigation }) => {
   );
   const chatTabEl = (
         <ChatTab
+          groupId={groupId}
+          onReplaceMessage={replaceMessage}
           onEmojiOpenChange={setChatEmojiOpen}
           messages={feed}
           loading={messagesLoading}
