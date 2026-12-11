@@ -330,7 +330,8 @@ Rishi's ask (links) + yours (seen by, ticks, emoji reactions). Built on the buil
 - [x] App: links, emails and phone numbers tappable and underlined; hold one → Copy link; preview card under the message; ticks; reaction row + "+" on long press, emoji pill under the message (tap = who reacted, tap yours to remove); Info on my messages
 - [x] Android: the phone reports "delivered" when it shows a chat notification (needs the new APK)
 - [x] 15 new server tests, all 818 pass; Android + iOS bundles build. Not tried on a phone. Not committed or deployed
-- [ ] You: try it on a phone; OK to commit, push and redeploy
+- [x] Pushed 11 Dec (server 912d139, app cba226a)
+- [ ] You: redeploy the server; try it on a phone
 - [ ] You: send Rishi the app zip + note 9 (daizo-notes)
 - [ ] Rishi (optional): iPhone Notification Service Extension to report "delivered" while the app is closed (now only when the app opens)
 
