@@ -22,6 +22,7 @@ const Attraction = require('../models/Attraction');
 const Stay = require('../models/Stay');
 const ItineraryDay = require('../models/ItineraryDay');
 const ItineraryJob = require('../models/ItineraryJob');
+const ItineraryChat = require('../models/ItineraryChat');
 const Wallet = require('../models/Wallet');
 const CreditTransaction = require('../models/CreditTransaction');
 const storage = require('../storage');
@@ -241,6 +242,7 @@ const deleteUser = async (userId, { force = false } = {}) => {
     Stay.deleteMany({ bookedBy: userId }),
     ItineraryDay.deleteMany({ createdBy: userId }),
     ItineraryJob.deleteMany({ requestedBy: userId }),
+    ItineraryChat.deleteMany({ user: userId }),
   ]);
 
   // Photos carry stored files, so they go through storage rather than a plain

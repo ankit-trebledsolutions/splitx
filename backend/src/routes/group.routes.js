@@ -286,6 +286,35 @@ const generateItinerarySchema = {
   }),
 };
 
+// Talking to the AI planner. The app sends the conversation so far with every
+// message; the server keeps none of it and sends OpenAI the latest turns only.
+const itineraryChatSchema = {
+  params: z.object({ groupId: objectId }),
+  body: z.object({
+    message: z.string().trim().min(1, 'Type a message').max(1000),
+    history: z
+      .array(z.object({ role: z.enum(['user', 'assistant']), text: z.string().max(4000) }))
+      .max(40)
+      .optional(),
+    // The member's time zone, for "tomorrow". India when left out.
+    tz: z.string().max(64).optional(),
+  }),
+};
+
+// The changes to apply, as the chat returned them: only each one's `id` is
+// read. Left out, every suggestion of the proposal is applied.
+const itineraryChatApplySchema = {
+  params: z.object({ groupId: objectId }),
+  body: z.object({
+    proposalId: objectId,
+    changes: z
+      .array(z.object({ id: z.string().min(1).max(10) }))
+      .min(1)
+      .max(50)
+      .optional(),
+  }),
+};
+
 // The JSON add makes an emoji-and-colour tile only. Pictures come in through
 // POST /:groupId/photos/upload, which stores the file itself. This route used
 // to take any `imageUrl`, which put an outside address (a tracking pixel, say)
@@ -414,6 +443,12 @@ router.post(
   aiLimiter,
   validate(generateItinerarySchema),
   itineraryController.startGeneration
+);
+router.post('/:groupId/itinerary/ai/chat', aiLimiter, validate(itineraryChatSchema), itineraryController.chat);
+router.post(
+  '/:groupId/itinerary/ai/chat/apply',
+  validate(itineraryChatApplySchema),
+  itineraryController.applyChat
 );
 
 router.get('/:groupId/photos', validate(groupParams), photoController.listPhotos);

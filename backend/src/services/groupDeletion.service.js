@@ -6,6 +6,7 @@ const Reminder = require('../models/Reminder');
 const Message = require('../models/Message');
 const ItineraryDay = require('../models/ItineraryDay');
 const ItineraryJob = require('../models/ItineraryJob');
+const ItineraryChat = require('../models/ItineraryChat');
 const Photo = require('../models/Photo');
 const Face = require('../models/Face');
 const rekognition = require('./rekognition.client');
@@ -31,6 +32,7 @@ const CHILD_MODELS = [
   Message,
   ItineraryDay,
   ItineraryJob,
+  ItineraryChat,
   Photo,
   // The fingerprints of the faces in those photos.
   Face,

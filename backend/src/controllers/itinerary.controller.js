@@ -1,6 +1,19 @@
 const asyncHandler = require('../utils/asyncHandler');
 const itineraryService = require('../services/itinerary.service');
 const aiItineraryService = require('../services/aiItinerary.service');
+const aiItineraryChatService = require('../services/aiItineraryChat.service');
+
+// One message to the AI planner chat: a reply and suggested changes, nothing saved.
+const chat = asyncHandler(async (req, res) => {
+  const data = await aiItineraryChatService.chat(req.user._id, req.params.groupId, req.body);
+  res.json({ success: true, data });
+});
+
+// Writes the suggestions the member picked, and charges for them.
+const applyChat = asyncHandler(async (req, res) => {
+  const data = await aiItineraryChatService.apply(req.user._id, req.params.groupId, req.body);
+  res.json({ success: true, data });
+});
 
 const listDays = asyncHandler(async (req, res) => {
   const days = await itineraryService.listDays(req.params.groupId, req.user._id);
@@ -67,6 +80,8 @@ module.exports = {
   createDay,
   getGeneration,
   startGeneration,
+  chat,
+  applyChat,
   updateDay,
   addActivity,
   updateActivity,

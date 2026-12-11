@@ -57,6 +57,7 @@ test('no OpenAI variables at all: the config loads, with the documented defaults
     assistantEffort: 'none',
     assistantFreePerDay: 0,
     receiptScansPerDay: 30,
+    itineraryChatsPerDay: 30,
   });
 });
 

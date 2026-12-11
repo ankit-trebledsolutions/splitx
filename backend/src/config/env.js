@@ -85,6 +85,8 @@ const openai = {
   // Tell Daizo commands per person per day before credits are needed (spec rule 6).
   assistantFreePerDay: intEnv('ASSISTANT_FREE_PER_DAY', 0),
   receiptScansPerDay: intEnv('RECEIPT_SCANS_PER_DAY', 30),
+  // Messages to the AI planner chat per person per day (free; Apply is paid).
+  itineraryChatsPerDay: intEnv('ITINERARY_CHATS_PER_DAY', 30),
 };
 if (!openai.apiKey && isProduction) {
   console.warn('[ai] OPENAI_API_KEY is not set: AI itinerary planning answers "not configured"');

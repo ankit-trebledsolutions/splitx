@@ -1097,6 +1097,12 @@ Every write below (create, update, delete, the activity endpoints, and an AI pla
 | `AI_RATE_LIMITED` | 429 | More than 20 planning requests in 15 minutes from one account | |
 | `AI_NOT_CONFIGURED` | 503 | The server has no `OPENAI_API_KEY` | |
 | `AI_UNAVAILABLE` | 503 | The planner is switched off for now (a key or billing problem at OpenAI, or the server-wide daily cap) | |
+| `AI_BUSY`, `AI_TIMEOUT` | 503 | AI chat only: OpenAI is busy or did not answer in time. The `message` is the fixed text in the table under `POST .../generate` | |
+| `AI_CHAT_UNKNOWN_CHANGE` | 400 | Apply named a change id that is not in the suggestions | `unknown`: the ids |
+| `AI_CHAT_NOT_FOUND` | 404 | No such suggestions for this member in this group | |
+| `AI_CHAT_APPLIED` | 409 | These suggestions were already applied | |
+| `AI_CHAT_EXPIRED` | 409 | The suggestions are more than an hour old | |
+| `AI_CHAT_OUT_OF_DATE` | 409 | Every chosen change is about a day or activity deleted since | `skipped` |
 
 ### `GET /groups/:groupId/itinerary` · `POST /groups/:groupId/itinerary`
 
@@ -1213,6 +1219,56 @@ The state of AI planning for this group. Any member.
 | `lastPrefs` | the body (without `replace`) of the caller's own latest request in this group, or `null`; lets the form reopen the way they left it |
 | `destinationEditable` | boolean: a `destination` in the body would be used (the group has none, or the latest job failed with `AI_BAD_DESTINATION` or `AI_REFUSED`) |
 | `serverNow` | server time of this response. Judge how old `finishedAt` is against this, never against the phone's clock |
+
+### `POST /groups/:groupId/itinerary/ai/chat`
+
+Talking to the AI planner about a trip that already has days: "Make day 2 lighter", "Swap the museum for a beach", "Add a dinner spot near the hotel on day 3". Any member of a **trip** group. One OpenAI call, answered in the same request: usually a few seconds, never more than about 30, so give this call a 40-second timeout. There is no job and no `jobId`. **Nothing is saved**: the itinerary changes only on Apply (below).
+
+| Body field | Type | Rules |
+| --- | --- | --- |
+| `message` | string | required, 1–1000 chars, trimmed |
+| `history` | `[{ role, text }]` | optional, up to 40 turns, `role` `user` \| `assistant`, `text` ≤4000. The conversation so far, oldest first, without `message`. The server keeps none of it and sends OpenAI the last 12 turns, each cut to 1,000 chars |
+| `tz` | string | optional IANA time zone (`Asia/Kolkata`), so "today" and "tomorrow" are the member's. India when left out |
+
+**Response `200`:** `{ "data": { "reply", "changes", "proposalId" } }`
+
+| Field | Meaning |
+| --- | --- |
+| `reply` | plain text for the chat bubble, ≤600 chars, written by AI |
+| `changes` | up to 20 suggested changes, in the order to show them (see below). Empty when AI suggests nothing |
+| `proposalId` | names these suggestions for Apply; `null` when `changes` is empty |
+
+A change: `{ id: "c1", action: "add" | "update" | "remove", dayId, dayNumber, dayTitle, activity: { _id?, time, endTime, title, location, icon, note }, before }`.
+
+- `add`: `activity` is the new one (no `_id`), `before` is `null`.
+- `update`: `activity` is how the activity will read, with its `_id`; `before` is how it reads now (`{ _id, time, endTime, title, location, icon, note, done }`).
+- `remove`: `activity` and `before` are both the activity as it is now.
+- A move to another day comes as a `remove` plus an `add`. Days themselves are never added, removed or renamed by chat; for a whole new plan the reply points to Replan with AI.
+
+When the trip has no days yet, the answer is a fixed reply ("This trip has no itinerary yet. Plan it with AI first, then ask me to change it.") with no changes, and OpenAI is not asked. When AI could not make sense of the message, the reply is "Sorry, I could not work that out. Try saying it another way." with no changes (still `200`).
+
+Messages are free; Apply is what costs credits. So that free messages cannot run up the OpenAI bill, each person can send 30 a day (owners change it in the admin panel, OpenAI card, "AI planner chat messages per person, per day"), each group 100, and the whole server 3,000. Someone who could not pay for an Apply gets `402 NO_CREDITS` straight away, before OpenAI is asked.
+
+Errors: `400` (validation), `AI_TRIP_ONLY`, `409 AI_GENERATING`, `402 NO_CREDITS`, `429 AI_LIMIT` (`retryAfter`, `scope`: `'user'` \| `'group'`), `AI_RATE_LIMITED`, `503` `AI_NOT_CONFIGURED`, `AI_UNAVAILABLE`, `AI_BUSY`, `AI_TIMEOUT` (see the table above).
+
+### `POST /groups/:groupId/itinerary/ai/chat/apply`
+
+Writes suggestions to the itinerary. Only the member who got them, and only within an hour.
+
+| Body field | Type | Rules |
+| --- | --- | --- |
+| `proposalId` | id | required: from the chat answer |
+| `changes` | array | optional, 1–50: the changes to apply, as the chat returned them (or just `{ id }`). Only each one's `id` is read, so a change is always applied as the server suggested it. Left out, all of them are applied |
+
+A change whose day or activity was deleted since is skipped; the rest are written. An updated activity keeps its `_id` and its `done` mark.
+
+The price is `aiItinerary`, the same as one AI plan, charged once per Apply (see [Wallet](#wallet)): after the checks, before anything is written, and given back if writing fails. Applying the same suggestions again answers `409 AI_CHAT_APPLIED` and charges nothing.
+
+**Response `200`:** `{ "data": { "applied", "skipped", "creditsUsed", "days" } }`. `applied` is how many changes were written, `skipped` is `[{ id, reason: "DAY_GONE" | "ACTIVITY_GONE" }]`, `creditsUsed` is what was charged (`0` while the price is 0), and `days` is the whole itinerary as it now stands (as `GET /groups/:groupId/itinerary` returns it).
+
+It also sends `itinerary:updated` and posts one chat line, "X changed the itinerary with AI (N changes)". No push.
+
+Errors: `400` (validation), `AI_CHAT_UNKNOWN_CHANGE`, `AI_TRIP_ONLY`, `402 NO_CREDITS` (nothing written; Apply can be tried again), `404 AI_CHAT_NOT_FOUND`, `409` `AI_CHAT_APPLIED`, `AI_CHAT_EXPIRED`, `AI_CHAT_OUT_OF_DATE`, `AI_GENERATING`.
 
 ### Realtime events (socket.io)
 
@@ -1565,7 +1621,7 @@ Paid features and their prices (credits, `0` = free; owners change them in the a
 
 | Feature | Price | Paid by |
 | --- | --- | --- |
-| `ai_itinerary` | `aiItinerary` per plan; refunded when the plan fails | whoever asked for the plan |
+| `ai_itinerary` | `aiItinerary` per plan, refunded when the plan fails; and `aiItinerary` per Apply of AI chat suggestions (the chat messages are free) | whoever asked for the plan, or applied the suggestions |
 | `call` | `callBlock` per started `callBlockMinutes` | whoever started the call |
 | `tell_daizo` | `tellDaizo` per Tell Daizo command (`/voice`, `/text`; after the free ones of the day if the OpenAI card gives any, 0 by default); given back when the command fails or does nothing (not heard, nothing to set) | whoever gave the command |
 | `bill_scan` | `billScan` per bill photo; given back when nothing is read from it or the scan fails | whoever scanned |

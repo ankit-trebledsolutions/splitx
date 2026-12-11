@@ -316,7 +316,9 @@ Server (brief items in Rishi's order):
 - [ ] 3. Place search on Google Places (needs a Google Cloud key with billing; check Google's rules on keeping results for 24 h first)
 - [ ] 5. Stream: 720p cap (call type setting) + Rishi on the Stream dashboard (you, on Stream's site)
 - [ ] 7. Admin panel, when 1.1.1 is on the App Store: iOS latestBuild 37 + App Store link (you)
-- [ ] 8. Chat with the AI planner (next build)
+- [x] 8. Chat with the AI planner (11 Dec, me): `POST /groups/:id/itinerary/ai/chat` {message, history, tz} → {reply, changes, proposalId}, nothing saved; `POST .../ai/chat/apply` {proposalId, changes} writes the picked changes from the server's own copy and charges the AI plan price once. Answers in one go (no jobId). Messages free but capped (30 a person a day, admin panel; 100 a group; 3,000 server); no credits for an Apply = no chat. API.md has both. 13 tests, all 803 server tests pass. Never run on real OpenAI. Not committed or deployed
+- [ ] You: OK to push and redeploy, then tell Rishi it's on the server (note 8)
+- [ ] Rishi: build the chat screen (note 8 has what the app sends and gets)
 - [ ] At the Play release: Play's app-signing SHA-256 into ANDROID_CERT_SHA256 and its SHA-1 into Firebase/Google sign-in (Rishi's RELEASE-SIGNING.md)
 
 ---

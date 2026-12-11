@@ -197,6 +197,14 @@ const INTEGRATIONS = [
         max: 1000,
         fromEnv: () => env.openai.receiptScansPerDay,
       },
+      {
+        key: 'itineraryChatsPerDay',
+        label: 'AI planner chat messages per person, per day',
+        type: 'number',
+        min: 0,
+        max: 1000,
+        fromEnv: () => env.openai.itineraryChatsPerDay,
+      },
     ],
   },
   {
