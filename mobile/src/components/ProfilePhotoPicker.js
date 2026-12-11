@@ -70,8 +70,12 @@ const ProfilePhotoPicker = ({ name, size = 96, style, caption, captionStyle }) =
 
   const badge = Math.max(20, Math.round(size * 0.3));
   return (
-    <View style={style}>
+    <View style={[styles.wrap, style]}>
+      {/* Exactly the photo's size, so the badge sits on its edge however wide
+          the caption under it is (a longer "Change Profile Photo" used to push
+          the badge off to the side). */}
       <TouchableOpacity
+        style={{ width: size, height: size }}
         onPress={choose}
         activeOpacity={0.8}
         accessibilityRole="button"
@@ -106,6 +110,7 @@ const ProfilePhotoPicker = ({ name, size = 96, style, caption, captionStyle }) =
 };
 
 const styles = StyleSheet.create({
+  wrap: { alignItems: 'center' },
   busy: { backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
   badge: {
     position: 'absolute',
