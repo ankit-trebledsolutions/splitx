@@ -164,6 +164,12 @@ const sendMessageSchema = {
 
 const messageParams = { params: z.object({ groupId: objectId, messageId: objectId }) };
 
+const reactionSchema = {
+  params: z.object({ groupId: objectId, messageId: objectId }),
+  // One emoji; the service checks it is exactly one.
+  body: z.object({ emoji: z.string().min(1, 'Choose an emoji').max(32) }),
+};
+
 const createTaskSchema = {
   params: z.object({ groupId: objectId }),
   body: z.object({
@@ -421,6 +427,8 @@ router.get('/:groupId/messages', validate(groupParams), messageController.listMe
 router.post('/:groupId/messages', validate(sendMessageSchema), messageController.sendMessage);
 // "Mark as read" on a chat notification.
 router.post('/:groupId/messages/read', validate(groupParams), messageController.markRead);
+// A notification for this chat reached the phone (two grey ticks).
+router.post('/:groupId/messages/delivered', validate(groupParams), messageController.markDelivered);
 router.post(
   '/:groupId/messages/upload',
   validate(groupParams),
@@ -428,6 +436,9 @@ router.post(
   messageController.sendAttachment
 );
 router.delete('/:groupId/messages/:messageId', validate(messageParams), messageController.deleteMessage);
+router.get('/:groupId/messages/:messageId/info', validate(messageParams), messageController.messageInfo);
+router.put('/:groupId/messages/:messageId/reaction', validate(reactionSchema), messageController.react);
+router.delete('/:groupId/messages/:messageId/reaction', validate(messageParams), messageController.unreact);
 
 router.get('/:groupId/tasks', validate(listTasksSchema), taskController.listTasks);
 router.post('/:groupId/tasks', validate(createTaskSchema), taskController.createTask);

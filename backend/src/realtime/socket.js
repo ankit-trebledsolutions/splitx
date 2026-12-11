@@ -166,6 +166,13 @@ const init = (httpServer) => {
       if (isFirstSocket) markOnline(userId, socket.data.groupIds);
     })().catch((err) => console.error('[realtime] failed to load memberships:', err.message));
 
+    // The app is open and connected: whatever was waiting for this person
+    // has reached their phone (two grey ticks for its sender). Required
+    // lazily: the receipts service sends through this module.
+    require('../services/messageReceipts.service')
+      .deliverAll(userId)
+      .catch((err) => console.error('[realtime] could not mark messages delivered:', err.message));
+
     // Snapshot of who's online in a group (members only).
     socket.on('presence:query', async (payload, ack) => {
       if (typeof ack !== 'function') return;
@@ -206,6 +213,10 @@ const init = (httpServer) => {
         socket.data.groupIds.has(String(groupId)) || (await Group.exists({ _id: groupId, members: userId }));
       if (!isMember) return;
       socket.data.activeGroup = String(groupId);
+      // The chat is on screen: everything in it has now been seen (blue ticks).
+      require('../services/messageReceipts.service')
+        .readGroup(userId, groupId)
+        .catch((err) => console.error('[realtime] could not mark messages read:', err.message));
     });
 
     socket.on('chat:close', () => {
@@ -273,6 +284,9 @@ const emitToGroup = (groupId, event, payload) => {
 const emitToUser = (userId, event, payload) => {
   if (io) io.to(userRoom(userId)).emit(event, payload);
 };
+
+// True when any of the user's devices is connected right now.
+const isOnline = (userId) => (connections.get(String(userId))?.size ?? 0) > 0;
 
 // True when any of the user's devices has this group's chat open right now.
 const isViewingGroup = (userId, groupId) => {
@@ -349,6 +363,7 @@ module.exports = {
   emitToUser,
   isViewingConversation,
   isViewingGroup,
+  isOnline,
   removeFromGroup,
   closeGroup,
   disconnectUser,

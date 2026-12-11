@@ -1,4 +1,6 @@
+const mongoose = require('mongoose');
 const Message = require('../models/Message');
+const Group = require('../models/Group');
 const Photo = require('../models/Photo');
 const Reminder = require('../models/Reminder');
 const ApiError = require('../utils/ApiError');
@@ -7,6 +9,9 @@ const storedFileService = require('./storedFile.service');
 const faceScanWorker = require('./faceScan.worker');
 const pushService = require('./push.service');
 const chatActionToken = require('../utils/chatActionToken');
+const receipts = require('./messageReceipts.service');
+const linkPreview = require('./linkPreview.service');
+const { previewLinkOf } = require('../utils/links');
 // Called as realtime.emitToGroup(...), never destructured, so tests can swap the function.
 const realtime = require('../realtime/socket');
 
@@ -38,6 +43,8 @@ const POPULATE = [
   { path: 'attraction', select: '-savedBy' },
   // Just enough of each photo or video to draw the card's tiles.
   { path: 'photos', select: 'imageUrl thumbUrl mediaType durationMs emoji color caption createdAt' },
+  // Who reacted, by name, for the reactions sheet.
+  { path: 'reactions.user', select: 'name' },
   // Just enough of the quoted message to draw the reply preview.
   {
     path: 'replyTo',
@@ -66,6 +73,8 @@ const hiddenReminderIds = (groupId, userId) =>
  */
 const listMessages = async (groupId, userId, { limit = 100, before, after } = {}) => {
   await groupService.getGroupForMember(groupId, userId);
+  // On this phone now: two grey ticks for whoever sent them.
+  await receipts.deliverGroup(userId, groupId);
 
   const query = { group: groupId };
   if (before || after) {
@@ -176,7 +185,7 @@ const notifyChat = (group, message) => {
 
 /**
  * "Mark as read": everything in the group's chat up to now counts as read by
- * this person. Resolves to how many messages that changed.
+ * this person, blue ticks included. Resolves to how many messages that changed.
  */
 const markRead = async (userId, groupId) => {
   await groupService.getGroupForMember(groupId, userId);
@@ -184,7 +193,46 @@ const markRead = async (userId, groupId) => {
     { group: groupId, readBy: { $ne: userId } },
     { $addToSet: { readBy: userId } }
   );
+  await receipts.readGroup(userId, groupId);
   return { marked: result.modifiedCount ?? 0 };
+};
+
+/**
+ * A notification for this group's chat reached the person's phone (Android
+ * says so when it shows one): two grey ticks for what was waiting for them.
+ */
+const markDelivered = async (userId, groupId) => {
+  await groupService.getGroupForMember(groupId, userId);
+  return { delivered: await receipts.deliverGroup(userId, groupId) };
+};
+
+/**
+ * The card under a message with a link, fetched after it is sent so sending
+ * never waits on someone else's website. Open chats get the message again
+ * with its card. A link whose page gives nothing is saved without one, so the
+ * app does not ask again. Never throws.
+ */
+const attachLinkPreview = async (message) => {
+  try {
+    const url = previewLinkOf(message.text);
+    if (!url) return;
+    let card = null;
+    try {
+      card = await linkPreview.getPreview(url);
+    } catch (err) {
+      // Busy: left without a card, so the app asks for one later itself.
+      if (err.code === 'LINK_PREVIEW_BUSY') return;
+      card = null;
+    }
+    const updated = await Message.findOneAndUpdate(
+      { _id: message._id, deletedAt: null },
+      { $set: { linkPreview: card ?? { url } } },
+      { new: true }
+    ).populate(POPULATE);
+    if (updated && card) publishUpdate(updated);
+  } catch (err) {
+    console.error('[chat] link preview not added:', err.message);
+  }
 };
 
 // A reply must quote a person's message from this same group.
@@ -204,10 +252,14 @@ const sendMessage = async (userId, groupId, text, replyToId) => {
     text,
     replyTo: await resolveReplyTo(groupId, replyToId),
     readBy: [userId],
+    ...receipts.initialFields(groupId, group.members, userId),
   });
   await message.populate(POPULATE);
   notifyChat(group, message);
-  return publish(groupId, message);
+  publish(groupId, message);
+  // Not awaited: the card follows a moment later (see attachLinkPreview).
+  attachLinkPreview(message);
+  return message;
 };
 
 // Photos show inline and audio gets a player; everything else is a download.
@@ -232,6 +284,7 @@ const sendAttachment = async (userId, groupId, { attachment, text = '', replyToI
     attachment,
     replyTo: await resolveReplyTo(groupId, replyToId),
     readBy: [userId],
+    ...receipts.initialFields(groupId, group.members, userId),
   });
 
   // Photos shared in the chat also go into the group gallery. Quietly: the chat
@@ -286,6 +339,8 @@ const deleteMessage = async (messageId, groupId, userId) => {
     message.deletedAt = new Date();
     message.text = '';
     message.attachment = null;
+    message.reactions = undefined;
+    message.linkPreview = undefined;
     await message.save();
     if (file) await storedFileService.removeIfUnused(file);
   }
@@ -316,6 +371,8 @@ const postActivity = async ({
   via,
   meta,
 }) => {
+  // Cards someone's action posted get ticks like their messages; system lines do not.
+  const members = senderId ? (await Group.findById(groupId).select('members').lean())?.members : null;
   const message = await Message.create({
     group: groupId,
     sender: senderId ?? null,
@@ -335,6 +392,7 @@ const postActivity = async ({
       ? meta ?? { kind: type, taskId: task ?? null, reminderId: reminder ?? null, expenseId: expense ?? null }
       : undefined,
     readBy: senderId ? [senderId] : [],
+    ...(members ? receipts.initialFields(groupId, members, senderId) : {}),
   });
   return publish(groupId, await message.populate(POPULATE));
 };
@@ -417,9 +475,78 @@ const dropFromGalleryCards = async (photoIds) => {
   left.forEach(publishUpdate);
 };
 
+// ---- Reactions -------------------------------------------------------------
+
+// One emoji: a single picture character (with any skin tone, gender or flag
+// parts it is made of), nothing else.
+const SEGMENTER = new Intl.Segmenter('en', { granularity: 'grapheme' });
+const isOneEmoji = (text) => {
+  if (typeof text !== 'string' || !text || text.length > 32) return false;
+  const parts = [...SEGMENTER.segment(text)];
+  return parts.length === 1 && /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(text);
+};
+
+// What a reaction notification quotes.
+const reactedTo = (message) => {
+  const text = (message.text ?? '').trim();
+  if (message.type === 'text' && text) return `"${text.length > 60 ? `${text.slice(0, 57)}...` : text}"`;
+  if (kindOf(message) === 'video') return 'your video';
+  return { image: 'your photo', audio: 'your voice message', file: 'your file' }[message.type] ?? 'your message';
+};
+
+/**
+ * Sets (or with `emoji` null, takes away) this person's reaction on a message.
+ * One per person, as on WhatsApp: a new one replaces theirs. Open chats get
+ * the message again; its sender is told, unless it is theirs or they muted
+ * the group or have the chat on screen.
+ */
+const react = async (userId, groupId, messageId, emoji) => {
+  const group = await groupService.getGroupForMember(groupId, userId);
+  if (emoji !== null && !isOneEmoji(emoji)) throw ApiError.badRequest('A reaction is one emoji');
+  const message = await Message.findOne({ _id: messageId, group: groupId }).select('type deletedAt sender text');
+  if (!message) throw ApiError.notFound('Message not found');
+  if (!USER_TYPES.includes(message.type) || message.deletedAt) {
+    throw ApiError.badRequest('You cannot react to this message');
+  }
+
+  // One update, so two quick taps cannot leave two reactions from one person.
+  const user = new mongoose.Types.ObjectId(String(userId));
+  const others = { $filter: { input: { $ifNull: ['$reactions', []] }, cond: { $ne: ['$$this.user', user] } } };
+  await Message.updateOne({ _id: message._id }, [
+    { $set: { reactions: emoji ? { $concatArrays: [others, [{ user, emoji: { $literal: emoji }, at: '$$NOW' }]] } : others } },
+  ]);
+
+  const updated = await Message.findById(message._id).populate(POPULATE);
+  publishUpdate(updated);
+
+  const senderId = message.sender ? String(message.sender) : null;
+  if (emoji && senderId && senderId !== String(userId)) {
+    const muted = (group.mutedBy ?? []).some((id) => String(id) === senderId);
+    if (!muted && !realtime.isViewingGroup(senderId, groupId)) {
+      const reactor = group.members.find((m) => String(m._id ?? m) === String(userId));
+      pushService.sendToUsers([senderId], {
+        title: group.name,
+        body: `${reactor?.name ?? 'Someone'} reacted ${emoji} to ${reactedTo(message)}`,
+        data: { type: 'chat', groupId: String(groupId), groupName: group.name },
+      });
+    }
+  }
+  return updated;
+};
+
+// Who has seen one of my messages (see messageReceipts.service infoFor).
+const messageInfo = async (userId, groupId, messageId) => {
+  await groupService.getGroupForMember(groupId, userId);
+  return receipts.infoFor(messageId, groupId, userId);
+};
+
 module.exports = {
   listMessages,
   markRead,
+  markDelivered,
+  react,
+  messageInfo,
+  attachLinkPreview,
   notifyChat,
   stackFields,
   sendMessage,

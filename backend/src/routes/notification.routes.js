@@ -13,7 +13,7 @@ const router = Router();
 const chatActionSchema = {
   body: z
     .object({
-      action: z.enum(['reply', 'read', 'mute']),
+      action: z.enum(['reply', 'read', 'mute', 'delivered']),
       text: z.string().trim().min(1, 'Message cannot be empty').max(2000).optional(),
     })
     .refine((body) => body.action !== 'reply' || body.text, { message: 'Message cannot be empty' }),

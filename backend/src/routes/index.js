@@ -23,6 +23,7 @@ const adminRoutes = require('./admin.routes');
 const inviteRoutes = require('./invite.routes');
 const spendingRoutes = require('./spending.routes');
 const userRoutes = require('./user.routes');
+const linkRoutes = require('./link.routes');
 const { appVersionGate } = require('../middleware/appVersion');
 
 const router = Router();
@@ -58,6 +59,8 @@ router.use('/notifications', notificationRoutes);
 router.use('/support', supportRoutes);
 router.use('/stream', streamRoutes);
 router.use('/home', homeRoutes);
+// The card under a chat message with a link.
+router.use('/links', linkRoutes);
 router.use('/conversations', directRoutes);
 router.use('/trips', tripRoutes);
 router.use('/wallet', walletRoutes);

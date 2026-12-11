@@ -28,6 +28,29 @@ const markRead = asyncHandler(async (req, res) => {
   res.json({ success: true, data });
 });
 
+// Android: a notification for this chat is now showing on the phone.
+const markDelivered = asyncHandler(async (req, res) => {
+  const data = await messageService.markDelivered(req.user._id, req.params.groupId);
+  res.json({ success: true, data });
+});
+
+// My reaction on a message: set (PUT, { emoji }) or taken away (DELETE).
+const react = asyncHandler(async (req, res) => {
+  const message = await messageService.react(req.user._id, req.params.groupId, req.params.messageId, req.body.emoji);
+  res.json({ success: true, data: { message } });
+});
+
+const unreact = asyncHandler(async (req, res) => {
+  const message = await messageService.react(req.user._id, req.params.groupId, req.params.messageId, null);
+  res.json({ success: true, data: { message } });
+});
+
+// Message info: who has seen one of my messages, and when.
+const messageInfo = asyncHandler(async (req, res) => {
+  const info = await messageService.messageInfo(req.user._id, req.params.groupId, req.params.messageId);
+  res.json({ success: true, data: info });
+});
+
 const deleteMessage = asyncHandler(async (req, res) => {
   const message = await messageService.deleteMessage(
     req.params.messageId,
@@ -86,4 +109,14 @@ const sendAttachment = asyncHandler(async (req, res) => {
   res.status(201).json({ success: true, data: { message } });
 });
 
-module.exports = { listMessages, sendMessage, sendAttachment, deleteMessage, markRead };
+module.exports = {
+  listMessages,
+  sendMessage,
+  sendAttachment,
+  deleteMessage,
+  markRead,
+  markDelivered,
+  react,
+  unreact,
+  messageInfo,
+};

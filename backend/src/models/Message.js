@@ -28,6 +28,40 @@ const attachmentSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const receiptSchema = new mongoose.Schema(
+  {
+    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    at: { type: Date, required: true },
+  },
+  { _id: false }
+);
+
+const reactionSchema = new mongoose.Schema(
+  {
+    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    emoji: { type: String, required: true, maxlength: 32 },
+    at: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
+
+// What a web page says about itself (Open Graph), as services/linkPreview
+// read it. `image` is the server's own copy, never the site's address. A
+// link whose page gave nothing keeps just `url`, so the app knows not to ask.
+const linkPreviewSchema = new mongoose.Schema(
+  {
+    url: { type: String, maxlength: 2000, required: true },
+    kind: { type: String, enum: ['web', 'youtube', 'instagram'], default: 'web' },
+    title: { type: String, maxlength: 300, default: '' },
+    description: { type: String, maxlength: 500, default: '' },
+    siteName: { type: String, maxlength: 100, default: '' },
+    image: { type: String, maxlength: 2000, default: '' },
+    imageWidth: { type: Number, default: 0 },
+    imageHeight: { type: Number, default: 0 },
+  },
+  { _id: false }
+);
+
 const messageSchema = new mongoose.Schema(
   {
     group: {
@@ -93,6 +127,20 @@ const messageSchema = new mongoose.Schema(
     // wiped and the app shows "This message was deleted".
     deletedAt: { type: Date, default: null },
     readBy: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+    // Ticks, as on WhatsApp (see services/messageReceipts.service.js). The
+    // members a message is waiting to reach (`pendingFor`) and to be seen by
+    // (`unreadFor`); each person comes off when their phone gets it / they
+    // open the chat. Both empty: two blue ticks. Messages from before ticks
+    // (Dec 2026) have neither, and the app shows them without colour.
+    pendingFor: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }], default: undefined },
+    unreadFor: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }], default: undefined },
+    // When each person got it and saw it, for Message info. Never in the feed.
+    deliveries: { type: [receiptSchema], default: undefined, select: false },
+    reads: { type: [receiptSchema], default: undefined, select: false },
+    // One emoji per person, as on WhatsApp.
+    reactions: { type: [reactionSchema], default: undefined },
+    // The card under a message with a link: filled in a moment after sending.
+    linkPreview: { type: linkPreviewSchema, default: undefined },
   },
   { timestamps: true }
 );
@@ -102,12 +150,27 @@ messageSchema.index({ group: 1, createdAt: 1 });
 messageSchema.index({ 'attachment.url': 1 }, { sparse: true });
 // Looked up when a gallery photo is deleted, to take it off its card.
 messageSchema.index({ photos: 1 }, { sparse: true });
+// "Everything waiting for me": each person comes off these as their phone
+// gets a message and as they read it, so the lists only ever shrink.
+messageSchema.index({ pendingFor: 1 }, { sparse: true });
+messageSchema.index({ unreadFor: 1, group: 1 }, { sparse: true });
 
 // `select: false` only hides storageKey on reads; a just-created document still
 // carries it, so strip it from anything that is sent to a client.
 messageSchema.set('toJSON', {
   transform(_doc, ret) {
     if (ret.attachment) delete ret.attachment.storageKey;
+    // The ticks, worked out once for everyone: 'sent' (one grey), 'delivered'
+    // (two grey), 'read' (two blue). Who exactly got or saw it is the
+    // sender's to ask (Message info), not something every member is sent.
+    if (Array.isArray(ret.pendingFor) && Array.isArray(ret.unreadFor)) {
+      ret.receipt = ret.pendingFor.length ? 'sent' : ret.unreadFor.length ? 'delivered' : 'read';
+    }
+    delete ret.pendingFor;
+    delete ret.unreadFor;
+    delete ret.readBy;
+    delete ret.deliveries;
+    delete ret.reads;
     return ret;
   },
 });

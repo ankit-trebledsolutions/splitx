@@ -277,6 +277,15 @@ const deleteUser = async (userId, { force = false } = {}) => {
     Task.updateMany({ completedBy: userId }, { $set: { completedBy: null } }),
     Photo.updateMany({ taggedMembers: userId }, { $pull: { taggedMembers: userId } }),
     Message.updateMany({ readBy: userId }, { $pull: { readBy: userId } }),
+    // Ticks, Message info and reactions: nothing left with their name on it,
+    // and nobody's message waiting on a phone that is gone.
+    Message.updateMany(
+      { $or: [{ pendingFor: userId }, { unreadFor: userId }] },
+      { $pull: { pendingFor: userId, unreadFor: userId } }
+    ),
+    Message.updateMany({ 'deliveries.user': userId }, { $pull: { deliveries: { user: userId } } }),
+    Message.updateMany({ 'reads.user': userId }, { $pull: { reads: { user: userId } } }),
+    Message.updateMany({ 'reactions.user': userId }, { $pull: { reactions: { user: userId } } }),
     Message.updateMany({ sender: userId }, { $set: { sender: null } }),
     Message.updateMany({ assignees: userId }, { $pull: { assignees: userId } }),
     // Rows that only concerned this person. Support reports carry screenshots,

@@ -771,9 +771,68 @@ Socket events for the group chat (to everyone with the group open):
 | Event | Payload | When |
 | --- | --- | --- |
 | `message:new` | `{ message }` | a message or card is posted |
-| `message:updated` | `{ message }` | a card already in the feed changed: a `gallery` card gained or lost a photo. Replace it by `_id` |
+| `message:updated` | `{ message }` | a message already in the feed changed: a `gallery` card gained or lost a photo, someone reacted, or a link preview card was added. Replace it by `_id` |
 | `message:removed` | `{ groupId, messageIds }` | cards were deleted along with what they were about, or a `task_done` card because the task was reopened. Drop them |
 | `message:deleted` | `{ message }` | "Delete for everyone" (below): the message stays as a placeholder |
+| `message:receipts` | `{ groupId, receipts: [{ _id, receipt }] }` | to the **sender only**: some of their messages' ticks moved on (see Ticks below) |
+
+### Ticks (Dec 2026)
+
+Every message someone sends (and every card their action posts) carries `receipt`, the same for everyone in the feed:
+
+| `receipt` | Ticks | Means |
+| --- | --- | --- |
+| `sent` | one grey | on the server, not yet on every member's phone |
+| `delivered` | two grey | on every member's phone, not yet seen by all |
+| `read` | two blue | every member has seen it |
+| missing | two grey | sent before ticks existed (nothing was recorded); also missing on `system` lines |
+
+Only members of the group when it was sent count; someone who leaves stops counting. A member's phone **has** a message when their app is connected as it is sent, connects later (socket), loads the chat (`GET /groups/:groupId/messages`), or (Android) shows its notification (`POST /notifications/chat-action` with `action: "delivered"`, or `POST /groups/:groupId/messages/delivered`). A member has **seen** it when they have the chat on screen as it is sent or open it later (the app's `chat:open` socket event), or press "Mark as read" on its notification (`POST /groups/:groupId/messages/read`).
+
+Who is waited on is never sent to members (`readBy` is no longer in the feed either); the sender asks with Message info.
+
+### `GET /groups/:groupId/messages/:messageId/info`
+
+Message info, for **the sender only** (`403` for anyone else):
+
+```json
+{ "receipt": "delivered", "recorded": true,
+  "read":      [{ "user": { "_id": "...", "name": "Ben" }, "at": "2026-12-11T10:02:00.000Z" }],
+  "delivered": [{ "user": { "_id": "...", "name": "Cara" }, "at": "2026-12-11T10:01:10.000Z" }],
+  "waiting":   [{ "user": { "_id": "...", "name": "Dev" } }] }
+```
+
+`read`: has seen it (newest first). `delivered`: their phone has it, not seen yet. `waiting`: not on their phone yet. A message from before ticks answers `recorded: false` and empty lists.
+
+### `POST /groups/:groupId/messages/delivered`
+
+A notification for this chat is now showing on the phone: everything waiting for the caller in this group counts as delivered. Answers `{ delivered: <how many messages changed> }`. (Android does this through `/notifications/chat-action`, which needs no session.)
+
+### Reactions (Dec 2026)
+
+`PUT /groups/:groupId/messages/:messageId/reaction` with `{ "emoji": "👍" }` sets the caller's reaction; `DELETE` on the same path takes it away. One per person: a new one replaces theirs. Only on `text` / `image` / `audio` / `file` messages that are not deleted (`400` otherwise), and the emoji must be exactly one emoji (skin tones, flags and family emoji count as one; `400` otherwise).
+
+Both answer `{ message }` and push it to the group as `message:updated`. Messages carry `reactions: [{ user: { _id, name }, emoji, at }]` (missing when there are none). The sender gets a push ("Ben reacted 👍 to "Dinner at 8?"") unless it is their own reaction, they muted the group or they have the chat open. "Delete for everyone" removes the reactions too.
+
+### Link previews (Dec 2026)
+
+A `text` message whose words include a web link gets `linkPreview` a moment after it is sent (pushed as `message:updated`), for its **first** web link:
+
+`{ url, kind: "web" | "youtube" | "instagram", title, description, siteName, image, imageWidth, imageHeight }`
+
+`image` is the server's own small JPEG copy (≤600 px; YouTube 480×270), never the site's address, so members' phones never contact the site. A link whose page gives nothing keeps `linkPreview: { url }` with empty fields: draw no card and do not ask again. GIF messages (GIPHY links) never get one.
+
+Links are found by the same rules the app underlines them: `http(s)://…`, `www.…`, or a bare name with a common ending (`daizo.in`, `goa.gov.in/visa`); a sentence's closing `.`, `,` or `)` is not part of the link (`backend/src/utils/links.js`, `mobile/src/utils/links.js`).
+
+#### `GET /links/preview?url=<link>`
+
+Signed in. Answers `{ preview }` (as above, or `null` when the page gives nothing to show). For messages sent before previews existed. Kept 7 days per link (a link with nothing to show: 1 hour).
+
+- YouTube: YouTube's oEmbed (title, channel as `description`) and the video thumbnail.
+- Instagram: the post page's own tags. Meta's oEmbed stopped returning thumbnails and author names on 3 Nov 2025, so it is not used; Instagram sometimes shows servers a sign-in page, and then there is no card.
+- Everything else: Open Graph / Twitter tags, then `<title>`.
+
+Only public `http` / `https` addresses on ports 80/443 are fetched; every address a name resolves to must be public (no `localhost`, private, link-local or cloud-metadata addresses), redirects are checked the same way (at most 4), 6 s per fetch, pages read up to 512 KB, pictures up to 5 MB. Errors: `400 LINK_NOT_PREVIEWABLE` (not a public web address), `429 LINK_PREVIEW_RATE_LIMITED` (150 per 15 minutes per person), `503 LINK_PREVIEW_BUSY` (try again shortly).
 
 ### `POST /groups/:groupId/messages`
 

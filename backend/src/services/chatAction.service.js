@@ -13,6 +13,9 @@ const groupService = require('./group.service');
  *   reply  sends `text` to that chat as the person, and reads the chat
  *   read   marks the group's chat read (a direct chat keeps no read marks)
  *   mute   mutes the group for them; a direct chat cannot be muted
+ *   delivered  sent by the phone itself when it shows the notification: the
+ *          group's messages have reached it (two grey ticks); a direct chat
+ *          keeps no ticks
  *
  * The same checks as a signed-in request apply: the account must still exist,
  * not be blocked, and not have had its sessions reset since the key was made.
@@ -41,6 +44,9 @@ const perform = async (token, { action, text }) => {
     return { action };
   }
 
+  if (action === 'delivered') {
+    return { action, ...(await messageService.markDelivered(user._id, key.target)) };
+  }
   if (action === 'mute') {
     await groupService.setMuted(key.target, user._id, true);
     return { action, muted: true };
