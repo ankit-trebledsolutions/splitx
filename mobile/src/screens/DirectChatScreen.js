@@ -308,9 +308,15 @@ const DirectChatScreen = ({ route, navigation }) => {
           <Ionicons name="chevron-back" size={18} color={theme.text} />
         </TouchableOpacity>
 
-        <View style={styles.headerPeer}>
+        <TouchableOpacity
+          style={styles.headerPeer}
+          activeOpacity={0.7}
+          disabled={!peer?._id}
+          onPress={() => navigation.navigate('MemberProfile', { member: peer, fromDirectChat: true })}
+          accessibilityLabel={peer?.name ? `${peer.name}'s profile` : undefined}
+        >
           <View>
-            <Avatar name={peer?.name} size={38} solid />
+            <Avatar name={peer?.name} uri={peer?.avatar} size={38} solid />
             {status.online && <View style={styles.onlineDot} />}
           </View>
           <View style={styles.headerText}>
@@ -321,7 +327,7 @@ const DirectChatScreen = ({ route, navigation }) => {
               {peerTyping ? 'typing…' : status.label}
             </Text>
           </View>
-        </View>
+        </TouchableOpacity>
 
         {/* Keeps the name centred against the back button. */}
         <View style={styles.headerSpacer} />

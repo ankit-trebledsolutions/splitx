@@ -45,6 +45,9 @@ import usePlaceSuggestions from '../hooks/usePlaceSuggestions';
 import usePlaceSearch from '../hooks/usePlaceSearch';
 import {
   fetchGroup,
+  chatLockedFor,
+  callsDisabledIn,
+  CALLS_DISABLED_TEXT,
   fetchExpensePage,
   appendExpenses,
   setGroupDestination,
@@ -163,6 +166,8 @@ const GroupChatScreen = ({ route, navigation }) => {
   const [tab, setTab] = useState(initialTab ?? 'chat');
   const [group, setGroup] = useState(null);
   const [tellOpen, setTellOpen] = useState(false);
+  // 'itinerary' when Tell Daizo was opened to change the trip plan.
+  const [tellFocus, setTellFocus] = useState(null);
   const [callMenuOpen, setCallMenuOpen] = useState(false);
   // The chat's emoji picker takes the keyboard's place, so the + button hides for it too.
   const [chatEmojiOpen, setChatEmojiOpen] = useState(false);
@@ -684,7 +689,22 @@ const GroupChatScreen = ({ route, navigation }) => {
     socket.on('group:deleted', onGroupDeleted);
     socket.on('reminder:changed', onReminderChanged);
     socket.on('task:changed', onTaskChanged);
+    // An admin turned chat or calls off (or back on): follow it straight away.
+    const onGroupSettings = (event) => {
+      if (String(event?.groupId) !== String(groupId)) return;
+      setGroup((prev) =>
+        prev
+          ? {
+              ...prev,
+              ...('chatLocked' in event ? { chatLocked: Boolean(event.chatLocked) } : {}),
+              ...('callsDisabled' in event ? { callsDisabled: Boolean(event.callsDisabled) } : {}),
+            }
+          : prev
+      );
+    };
+    socket.on('group:settings', onGroupSettings);
     return () => {
+      socket.off('group:settings', onGroupSettings);
       socket.off('task:changed', onTaskChanged);
       socket.off('message:new', onMessage);
       socket.off('message:deleted', onMessageDeleted);
@@ -756,6 +776,11 @@ const GroupChatScreen = ({ route, navigation }) => {
       // The server also pushes this back over the socket; keep whichever lands first.
       setMessages((prev) => (prev.some((m) => m._id === message._id) ? prev : [...prev, message]));
     } catch (err) {
+      if (err.code === 'CHAT_LOCKED') {
+        setGroup((prev) => (prev ? { ...prev, chatLocked: true } : prev));
+        AppAlert.alert('Chat is turned off', 'Only admins can send messages in this group right now.');
+        return;
+      }
       AppAlert.alert('Could not send', err.message);
     }
   };
@@ -1073,6 +1098,17 @@ const GroupChatScreen = ({ route, navigation }) => {
     }
   };
 
+  // "Change by voice" in the itinerary's + menu: Tell Daizo, reading what is
+  // said as a change to this trip's plan (swap, add, move, suggestions).
+  const openVoicePlanner = () => {
+    if (!isGroupAdmin(group, currentUserId)) {
+      AppAlert.alert('Only admins can do this', 'Only a group admin can change the itinerary.');
+      return;
+    }
+    setTellFocus('itinerary');
+    setTellOpen(true);
+  };
+
   // "Plan with AI" / "Replan with AI" in the + menu, the nudge's chip, and the
   // failed banner's "Try again": whether this replaces days is worked out
   // afresh each time, from the days on screen now.
@@ -1187,6 +1223,21 @@ const GroupChatScreen = ({ route, navigation }) => {
   const openStayFromCard = (stay) => focusFromCard('stays', stay, stays, fetchStays, setStays);
   const openAttractionFromCard = (attraction) =>
     focusFromCard('attractions', attraction, attractions, fetchAttractions, setAttractions);
+  // A tap on someone's photo or name in the chat: their profile (yours: nothing).
+  const openMemberFromChat = useCallback(
+    (sender) => {
+      if (!sender?._id || String(sender._id) === String(currentUserId)) return;
+      const member = group?.members?.find((m) => String(m?._id) === String(sender._id)) ?? sender;
+      navigation.navigate('MemberProfile', {
+        member,
+        groupId,
+        isAdmin: groupAdminIds(group).includes(String(sender._id)),
+        viewerIsAdmin: isGroupAdmin(group, currentUserId),
+      });
+    },
+    [group, groupId, currentUserId, navigation]
+  );
+
   const openMediaFromCard = (photo) => focusFromCard('gallery', photo, photos, fetchPhotos, setPhotos);
   const focusIdFor = (tabKey) => (focus?.tab === tabKey ? focus.id : null);
 
@@ -1504,6 +1555,13 @@ const GroupChatScreen = ({ route, navigation }) => {
       label: 'Add Day',
       onPress: openDaySheet,
     },
+    voicePlan: {
+      key: 'voicePlan',
+      icon: 'mic-outline',
+      tint: '#A78BFA',
+      label: 'Change by voice',
+      onPress: () => openVoicePlanner(),
+    },
     ai: {
       key: 'ai',
       icon: 'sparkles',
@@ -1657,7 +1715,12 @@ const GroupChatScreen = ({ route, navigation }) => {
       expenses: [ACTION.expense],
       tasks: [ACTION.task],
       reminders: [ACTION.reminder],
-      itinerary: [ACTION.day, group?.groupType === 'trip' && ACTION.ai],
+      itinerary: [
+        ACTION.day,
+        group?.groupType === 'trip' && ACTION.ai,
+        // Changing the plan by voice: same rule as AI replan, admins only.
+        group?.groupType === 'trip' && itineraryDays.length > 0 && isAdmin && ACTION.voicePlan,
+      ],
       gallery: [ACTION.photos, ACTION.videos],
       attractions: [ACTION.attraction],
       stays: [ACTION.stay],
@@ -1761,6 +1824,7 @@ const GroupChatScreen = ({ route, navigation }) => {
         <ChatTab
           groupId={groupId}
           onReplaceMessage={replaceMessage}
+          chatLocked={chatLockedFor(group, isGroupAdmin(group, currentUserId))}
           onEmojiOpenChange={setChatEmojiOpen}
           messages={feed}
           loading={messagesLoading}
@@ -1784,11 +1848,23 @@ const GroupChatScreen = ({ route, navigation }) => {
           onOpenStay={openStayFromCard}
           onOpenAttraction={openAttractionFromCard}
           onOpenMedia={openMediaFromCard}
-          onTellDaizo={() => setTellOpen(true)}
+          onOpenMember={openMemberFromChat}
+          onTellDaizo={() => {
+            setTellFocus(null);
+            setTellOpen(true);
+          }}
         />
   );
   const tellSheetEl = (
-      <TellDaizoSheet visible={tellOpen} onClose={() => setTellOpen(false)} group={group ?? { _id: groupId, name: route.params.name }} />
+      <TellDaizoSheet
+        visible={tellOpen}
+        onClose={() => setTellOpen(false)}
+        group={group ?? { _id: groupId, name: route.params.name }}
+        focus={tellFocus}
+        onDone={(created, draft) => {
+          if (draft?.kind === 'itinerary') refreshItinerary();
+        }}
+      />
   );
   // One tab's content, any tab but chat. `shown` here is the tab asked for:
   // a swipe page draws its own tab, the wide layout the one picked.
@@ -2074,7 +2150,18 @@ const GroupChatScreen = ({ route, navigation }) => {
         <TouchableOpacity
           style={styles.headerIcon}
           activeOpacity={0.7}
-          onPress={() => setCallMenuOpen(true)}
+          onPress={() => {
+            if (callsDisabledIn(group)) {
+              AppAlert.alert(
+                'Calls are off',
+                isGroupAdmin(group, currentUserId)
+                  ? 'You turned off calls for this group. Turn them back on in Group info.'
+                  : CALLS_DISABLED_TEXT
+              );
+              return;
+            }
+            setCallMenuOpen(true);
+          }}
           accessibilityLabel="Start a call"
         >
           <Ionicons name="call-outline" size={17} color={theme.text} />
@@ -2082,7 +2169,11 @@ const GroupChatScreen = ({ route, navigation }) => {
         <TouchableOpacity
           style={[styles.headerIcon, styles.headerMic]}
           activeOpacity={0.8}
-          onPress={() => setTellOpen(true)}
+          onPress={() => {
+            // From the itinerary tab, Daizo reads it as a change to the plan.
+            setTellFocus(shown === 'itinerary' && group?.groupType === 'trip' ? 'itinerary' : null);
+            setTellOpen(true);
+          }}
           accessibilityLabel="Tell Daizo: add a reminder, task or expense by voice"
         >
           <Ionicons name="mic" size={18} color="#04121C" />

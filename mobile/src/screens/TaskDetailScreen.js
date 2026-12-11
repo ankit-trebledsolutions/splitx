@@ -221,7 +221,7 @@ const TaskDetailScreen = ({ route, navigation }) => {
             <View style={styles.boxValueRow}>
               {assignee ? (
                 <>
-                  <Avatar name={assignee.name} size={18} solid />
+                  <Avatar name={assignee.name} uri={assignee?.avatar} size={18} solid />
                   <Text style={styles.boxValue} numberOfLines={1}>
                     {assignee.name}
                   </Text>

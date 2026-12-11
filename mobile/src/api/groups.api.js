@@ -152,3 +152,16 @@ export const reopenExpense = async (expenseId) => {
 export const deleteExpense = async (expenseId) => {
   await client.delete(`/expenses/${expenseId}`);
 };
+
+// Admin only. { chatLocked } stops everyone but admins sending messages;
+// { callsDisabled } stops voice and video calls. The server posts a line in
+// the chat saying who changed it and sends `group:settings` over the socket.
+export const updateGroupSettings = async (groupId, patch) => {
+  const { data } = await client.patch(`/groups/${groupId}/settings`, patch);
+  return data.data.group ?? data.data;
+};
+
+// Who may send and call, read from the group the server sent.
+export const chatLockedFor = (group, isAdmin) => Boolean(group?.chatLocked) && !isAdmin;
+export const callsDisabledIn = (group) => Boolean(group?.callsDisabled);
+export const CALLS_DISABLED_TEXT = 'Sorry, this feature is disabled by your admin.';

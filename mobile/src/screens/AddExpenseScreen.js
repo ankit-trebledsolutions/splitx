@@ -336,7 +336,7 @@ const AddExpenseScreen = ({ route, navigation }) => {
             activeOpacity={0.8}
             onPress={() => setPayerPickerOpen((open) => !open)}
           >
-            <Avatar name={payer?.name} size={32} solid />
+            <Avatar name={payer?.name} uri={payer?.avatar} size={32} solid />
             <Text style={styles.payerName}>
               {payer?.name}
               {payer?._id === user?._id ? ' (You)' : ''}
@@ -357,7 +357,7 @@ const AddExpenseScreen = ({ route, navigation }) => {
                     setPayerPickerOpen(false);
                   }}
                 >
-                  <Avatar name={member.name} size={26} solid />
+                  <Avatar name={member.name} uri={member?.avatar} size={26} solid />
                   <Text style={styles.payerOptionText}>{member.name}</Text>
                   {member._id === paidBy && (
                     <Ionicons name="checkmark" size={16} color={theme.accentGreen} />
@@ -399,7 +399,7 @@ const AddExpenseScreen = ({ route, navigation }) => {
                 <View style={[styles.checkbox, included && styles.checkboxOn]}>
                   {included && <Ionicons name="checkmark" size={12} color="#04241A" />}
                 </View>
-                <Avatar name={member.name} size={28} solid />
+                <Avatar name={member.name} uri={member?.avatar} size={28} solid />
                 <Text style={styles.splitName} numberOfLines={1}>
                   {member.name}
                   {member._id === user?._id ? ' (You)' : ''}

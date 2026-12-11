@@ -12,6 +12,7 @@ import {
   Keyboard,
   Linking,
   StyleSheet,
+  BackHandler,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -120,6 +121,11 @@ const ChatTab = ({
   onOpenStay,
   onOpenAttraction,
   onOpenMedia,
+  // The admin turned off chat and this member isn't an admin: a note
+  // stands where the composer was.
+  chatLocked = false,
+  // (sender) a tap on someone's photo or name in the chat.
+  onOpenMember,
 }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
@@ -189,6 +195,31 @@ const ChatTab = ({
     });
     return () => sub.remove();
   }, [measureTop]);
+
+  // Like the keyboard: a tap on the messages closes the emoji panel (a drag to
+  // scroll them does not), and so does the phone's Back button.
+  const tapStart = useRef(null);
+  const closeEmojiOnTap = {
+    onTouchStart: (e) => {
+      const { pageX, pageY } = e.nativeEvent;
+      tapStart.current = { x: pageX, y: pageY, at: Date.now() };
+    },
+    onTouchEnd: (e) => {
+      const start = tapStart.current;
+      tapStart.current = null;
+      if (!start || !emojiOpen) return;
+      const moved = Math.abs(e.nativeEvent.pageX - start.x) + Math.abs(e.nativeEvent.pageY - start.y);
+      if (moved < 12 && Date.now() - start.at < 500) setEmojiOpen(false);
+    },
+  };
+  useEffect(() => {
+    if (!emojiOpen) return undefined;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setEmojiOpen(false);
+      return true;
+    });
+    return () => sub.remove();
+  }, [emojiOpen]);
 
   const toggleEmoji = () => {
     if (emojiOpen) {
@@ -520,7 +551,7 @@ const ChatTab = ({
     const link = actionsLink ?? (message.type === 'text' ? firstWebLink(message.text) : null);
     const copyLabel = { web: 'Copy link', email: 'Copy email address', phone: 'Copy phone number' };
     return [
-      { key: 'reply', icon: 'arrow-undo-outline', label: 'Reply', onPress: () => startReply(message) },
+      !chatLocked && { key: 'reply', icon: 'arrow-undo-outline', label: 'Reply', onPress: () => startReply(message) },
       link && {
         key: 'copy-link',
         icon: 'link-outline',
@@ -621,6 +652,7 @@ const ChatTab = ({
           onOpenReactions={setReactionsFor}
           onOpenQuote={jumpToMessage}
           highlighted={highlightId === item._id}
+          onOpenMember={onOpenMember}
         />
       );
       // Only what people wrote can be answered: not cards, system lines,
@@ -644,6 +676,7 @@ const ChatTab = ({
       savedFileIds,
       savingFileIds,
       openActions,
+      onOpenMember,
     ]
   );
 
@@ -658,11 +691,11 @@ const ChatTab = ({
           <ActivityIndicator color={theme.accentGreen} />
         </View>
       ) : rows.length === 0 ? (
-        <View style={styles.flex}>
+        <View style={styles.flex} {...closeEmojiOnTap}>
           <Text style={styles.empty}>No messages yet — say hello to your group.</Text>
         </View>
       ) : (
-        <View style={styles.flex}>
+        <View style={styles.flex} {...closeEmojiOnTap}>
           <FlatList
             ref={listRef}
             data={rows}
@@ -756,11 +789,11 @@ const ChatTab = ({
 
       {/* Tapping anywhere outside the attach menu closes it. Drawn before the
           menu and composer so those stay on top and keep their own touches. */}
-      {attachOpen && (
+      {attachOpen && !chatLocked && (
         <Pressable style={StyleSheet.absoluteFill} onPress={() => setAttachOpen(false)} />
       )}
 
-      {attachOpen && (
+      {attachOpen && !chatLocked && (
         <View style={styles.attachMenu}>
           {ATTACH_OPTIONS.map((option) => (
             <TouchableOpacity
@@ -780,7 +813,7 @@ const ChatTab = ({
 
       {/* The message being answered; whatever is sent next (text, file or
           voice note) goes out as a reply to it. */}
-      {replyingTo && (
+      {replyingTo && !chatLocked && (
         <View style={styles.replyBar}>
           <Ionicons name="arrow-undo" size={15} color={theme.accentGreen} />
           <View style={styles.replyBody}>
@@ -799,7 +832,12 @@ const ChatTab = ({
       )}
 
       {/* Clear the gesture bar when resting at the bottom; sit tight on the keyboard otherwise. */}
-      {recording ? (
+      {chatLocked ? (
+        <View style={[styles.lockedBar, { paddingBottom: composerBottomPadding(insets) }]}>
+          <Ionicons name="lock-closed-outline" size={15} color={theme.textMuted} />
+          <Text style={styles.lockedText}>Only admins can send messages</Text>
+        </View>
+      ) : recording ? (
         <VoiceRecorderBar
           style={{ paddingBottom: composerBottomPadding(insets) }}
           onSend={sendVoiceNote}
@@ -880,7 +918,7 @@ const ChatTab = ({
       </View>
       )}
 
-      {emojiOpen && !recording ? (
+      {emojiOpen && !recording && !chatLocked ? (
         <View style={{ paddingBottom: keyboardVisible ? 0 : insets.bottom, backgroundColor: theme.composer }}>
           <EmojiPanel
             height={gifSearching && keyboardVisible ? 210 : emojiHeight}
@@ -946,6 +984,8 @@ const typingLabel = (names) => {
 };
 
 const makeStyles = (theme) => StyleSheet.create({
+    lockedBar: { minHeight: COMPOSER_HEIGHT, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingTop: spacing.sm, backgroundColor: theme.composer },
+    lockedText: { color: theme.textMuted, fontSize: 14, fontWeight: '600' },
   flex: { flex: 1 },
   listUnderFab: { paddingTop: 76 },
   older: { paddingVertical: spacing.md },

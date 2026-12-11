@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import DarkScreen, { TOP_ONLY } from '../components/DarkScreen';
-import Avatar from '../components/Avatar';
+import ProfilePhotoPicker from '../components/ProfilePhotoPicker';
 import AppearanceSheet from '../components/AppearanceSheet';
 import { useAuth } from '../context/AuthContext';
 import { profileDefaults, accountSettings, helpSupport, NOT_ADDED } from '../data/profile';
@@ -61,7 +61,7 @@ const ProfileScreen = ({ navigation }) => {
           activeOpacity={0.85}
           onPress={() => navigation.navigate('EditProfile')}
         >
-          <Avatar name={profile.name} size={56} />
+          <ProfilePhotoPicker name={profile.name} size={56} />
           <View style={styles.profileBody}>
             <Text style={styles.profileName}>{profile.name}</Text>
             {handle ? <Text style={styles.profileHandle}>{handle}</Text> : null}

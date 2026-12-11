@@ -191,6 +191,12 @@ export const ActiveCallProvider = ({ children }) => {
               showNoCredits(err);
               return;
             }
+            // The group's admin turned calls off.
+            if (err?.code === 'CALLS_DISABLED') {
+              clear();
+              AppAlert.alert('Calls are off', 'Sorry, this feature is disabled by your admin.');
+              return;
+            }
           }
         }
 

@@ -26,6 +26,8 @@ import {
 import { File } from 'expo-file-system';
 import AppAlert from './AppAlert';
 import { askByVoice, askByText, commitDraft } from '../api/assistant.api';
+import { undoItineraryChange } from '../api/itinerary.api';
+import ItineraryDraftCard from './ItineraryDraftCard';
 import { syncReminderAlarms } from '../utils/reminderAlarms';
 import { startTimer } from '../utils/taskTimer';
 import { formatDateTime, rupees } from '../utils/format';
@@ -38,7 +40,13 @@ import useSheetDrag from '../hooks/useSheetDrag';
  * Sun 10:00 AM"). Nothing is saved until "Set it". "Type instead" sends text.
  *
  * props: visible, onClose, group ({ _id, name } or null for Just me / Home),
- *        onDone(created) after something was saved.
+ *        onDone(created, draft) after something was saved,
+ *        focus ('itinerary' when opened from a trip's itinerary: the server
+ *        reads the request as a change to the plan, and the examples match).
+ *
+ * Itinerary changes come back as one draft of kind "itinerary" (see
+ * ItineraryDraftCard). When that draft asks something back, the next thing
+ * said is sent with its draftId as followUpId so the server keeps context.
  */
 
 const MAX_MS = 30000;
@@ -57,6 +65,15 @@ const EXAMPLES = [
   '"Wake me up at 6 tomorrow"',
   '"25 minute timer to clean the kitchen"',
   '"What do I have today?"',
+  '"Swap Panaji market for Burger Factory on day 1"',
+];
+
+const ITINERARY_EXAMPLES = [
+  '"Swap Panaji market for Burger Factory on day 1"',
+  '"Make day 2 lighter, we land late"',
+  '"Add a late night party on day 2"',
+  '"Any concert while we are there?"',
+  '"Move dinner to 9 PM on day 1"',
 ];
 
 const KIND_ICON = {
@@ -66,6 +83,9 @@ const KIND_ICON = {
   expense: 'wallet-outline',
   timer: 'timer-outline',
 };
+
+// Shown when a request can't be done, as plain words.
+const ITINERARY_ADMIN_ONLY = 'Only a group admin can change the itinerary.';
 
 const discard = (uri) => {
   try {
@@ -94,12 +114,12 @@ const detailsOf = (draft) => {
   return lines;
 };
 
-const TellDaizoSheet = ({ visible, onClose, group = null, onDone }) => {
+const TellDaizoSheet = ({ visible, onClose, group = null, onDone, focus = null }) => {
   if (!visible) return null;
-  return <Body onClose={onClose} group={group} onDone={onDone} />;
+  return <Body onClose={onClose} group={group} onDone={onDone} focus={focus} />;
 };
 
-const Body = ({ onClose, group, onDone }) => {
+const Body = ({ onClose, group, onDone, focus }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const recorder = useAudioRecorder(RECORDING_OPTIONS);
@@ -115,6 +135,13 @@ const Body = ({ onClose, group, onDone }) => {
   const pulse = useRef(new Animated.Value(1)).current;
   const alive = useRef(true);
   const groupId = group?._id ?? null;
+  const examples = focus === 'itinerary' ? ITINERARY_EXAMPLES : EXAMPLES;
+  // The itinerary draft the next request answers or refines, if any.
+  const followUpId = useRef(null);
+  const context = () => ({
+    ...(focus ? { focus } : {}),
+    ...(followUpId.current ? { followUpId: followUpId.current } : {}),
+  });
 
   const startListening = async () => {
     setError(null);
@@ -160,11 +187,11 @@ const Body = ({ onClose, group, onDone }) => {
       ])
     );
     loop.start();
-    const examples = setInterval(() => setExample((i) => (i + 1) % EXAMPLES.length), 2600);
+    const cycle = setInterval(() => setExample((i) => i + 1), 2600);
     return () => {
       alive.current = false;
       loop.stop();
-      clearInterval(examples);
+      clearInterval(cycle);
       try {
         if (recorder.isRecording) recorder.stop();
       } catch {
@@ -197,6 +224,7 @@ const Body = ({ onClose, group, onDone }) => {
       return 'Not enough credits for this. Your free credits top up every month.';
     if (err.code === 'DRAFT_EXPIRED' || err.status === 410) return 'That one timed out. Tap the mic and say it again.';
     if (err.code === 'AUDIO_TOO_LONG' || err.status === 413) return 'That was too long. Try a shorter sentence (under 30 seconds).';
+    if (err.code === 'ITINERARY_ADMIN_ONLY') return ITINERARY_ADMIN_ONLY;
     if (err.status === 403) return "You're not in this group any more, so Daizo can't add things here.";
     if (err.code === 'ASSISTANT_UNAVAILABLE' || err.status === 503)
       return 'Tell Daizo is being switched on. Please try again a little later.';
@@ -208,6 +236,9 @@ const Body = ({ onClose, group, onDone }) => {
     try {
       const result = await send();
       if (!alive.current) return;
+      // Keep talking about the same plan: the next request refines this one.
+      const plan = (result?.drafts ?? []).find((d) => d.kind === 'itinerary');
+      followUpId.current = plan?.draftId ?? null;
       setAnswer(result);
       setPhase('result');
     } catch (err) {
@@ -233,26 +264,55 @@ const Body = ({ onClose, group, onDone }) => {
       return;
     }
     await ask(() =>
-      askByVoice({ uri, name: `tell-daizo-${Date.now()}.m4a`, type: 'audio/m4a' }, groupId).finally(() => discard(uri))
+      askByVoice({ uri, name: `tell-daizo-${Date.now()}.m4a`, type: 'audio/m4a' }, groupId, 'phone', context()).finally(() =>
+        discard(uri)
+      )
     );
   };
 
   const sendText = () => {
     const value = text.trim();
     if (!value) return;
-    ask(() => askByText(value, groupId));
+    setText('');
+    ask(() => askByText(value, groupId, 'phone', context()));
   };
 
-  const setIt = async (draft) => {
+  // The itinerary changed: say so, and offer to put it back.
+  const confirmItinerary = (draft) => {
+    AppAlert.alert('Itinerary updated', 'Everyone in the group can see the new plan.', [
+      {
+        text: 'Undo',
+        style: 'cancel',
+        onPress: async () => {
+          try {
+            await undoItineraryChange(groupId, draft.draftId);
+            onDone?.(null, draft);
+          } catch (err) {
+            AppAlert.alert('Could not undo', explain(err));
+          }
+        },
+      },
+      { text: 'OK' },
+    ]);
+  };
+
+  const setIt = async (draft, edits = {}) => {
     setSaving(draft.draftId);
     try {
-      const created = await commitDraft(draft.draftId);
+      const created = await commitDraft(draft.draftId, edits);
+      if (draft.kind === 'itinerary') {
+        followUpId.current = null;
+        onDone?.(created, draft);
+        onClose();
+        confirmItinerary(draft);
+        return;
+      }
       if (created?.reminder) syncReminderAlarms();
       if (draft.kind === 'timer' && created?.task && draft.minutes) {
         await startTimer(created.task, draft.minutes, group).catch(() => {});
       }
       const rest = (answer?.drafts ?? []).filter((d) => d.draftId !== draft.draftId);
-      onDone?.(created);
+      onDone?.(created, draft);
       if (rest.length) setAnswer({ ...answer, drafts: rest });
       else onClose();
     } catch (err) {
@@ -302,7 +362,7 @@ const Body = ({ onClose, group, onDone }) => {
                 <Text style={styles.listening}>
                   Listening{recState.durationMillis ? `  ${Math.floor(recState.durationMillis / 1000)}s` : ''}
                 </Text>
-                <Text style={styles.example}>{EXAMPLES[example]}</Text>
+                <Text style={styles.example}>{examples[example % examples.length]}</Text>
                 <Text style={styles.hint}>Tap the mic when you're done. Hindi, English or Hinglish.</Text>
                 <TouchableOpacity onPress={() => { try { recorder.stop(); } catch {} setPhase('typing'); }}>
                   <Text style={styles.link}>Type instead</Text>
@@ -333,7 +393,7 @@ const Body = ({ onClose, group, onDone }) => {
                 />
                 {error ? <Text style={styles.error}>{error}</Text> : null}
                 <Row>
-                  <SmallButton label="🎙  Speak" onPress={startListening} styles={styles} />
+                  <SmallButton label="Speak" icon="mic-outline" onPress={startListening} styles={styles} theme={theme} />
                   <SmallButton label="Send" primary onPress={sendText} styles={styles} theme={theme} />
                 </Row>
               </View>
@@ -353,10 +413,18 @@ const Body = ({ onClose, group, onDone }) => {
             {phase === 'result' && (
               <ScrollView style={{ maxHeight: 460 }} contentContainerStyle={{ paddingVertical: spacing.sm }} {...drag.pullProps}>
                 {answer?.transcript ? <Text style={styles.transcript}>"{answer.transcript}"</Text> : null}
-                {answer?.spoken && (!drafts.length || answer.question) ? (
+                {answer?.spoken && (!drafts.length || answer.question) && !drafts.some((d) => d.kind === 'itinerary') ? (
                   <Text style={styles.spoken}>{answer.question || answer.spoken}</Text>
                 ) : null}
-                {drafts.map((draft) => (
+                {drafts.map((draft) =>
+                  draft.kind === 'itinerary' ? (
+                    <ItineraryDraftCard
+                      key={draft.draftId}
+                      draft={{ ...draft, reply: draft.reply ?? answer?.question ?? answer?.spoken }}
+                      saving={saving === draft.draftId}
+                      onApply={(edits) => setIt(draft, edits)}
+                    />
+                  ) : (
                   <View key={draft.draftId} style={styles.draft}>
                     <View style={styles.draftHead}>
                       <Ionicons name={KIND_ICON[draft.kind] ?? 'sparkles'} size={20} color={theme.accentGreen} />
@@ -369,7 +437,8 @@ const Body = ({ onClose, group, onDone }) => {
                     ))}
                     <Row>
                       <SmallButton
-                        label={saving === draft.draftId ? 'Saving…' : '✓  Set it'}
+                        label={saving === draft.draftId ? 'Saving…' : 'Set it'}
+                        icon={saving === draft.draftId ? null : 'checkmark'}
                         primary
                         onPress={() => setIt(draft)}
                         styles={styles}
@@ -377,9 +446,10 @@ const Body = ({ onClose, group, onDone }) => {
                       />
                     </Row>
                   </View>
-                ))}
+                  )
+                )}
                 <Row>
-                  <SmallButton label="🎙  Say it again" onPress={startListening} styles={styles} />
+                  <SmallButton label="Say it again" icon="mic-outline" onPress={startListening} styles={styles} theme={theme} />
                   <SmallButton label="Cancel" onPress={onClose} styles={styles} />
                 </Row>
               </ScrollView>
@@ -393,15 +463,18 @@ const Body = ({ onClose, group, onDone }) => {
 
 const Row = ({ children }) => <View style={{ flexDirection: 'row', gap: 10, marginTop: spacing.md }}>{children}</View>;
 
-const SmallButton = ({ label, onPress, primary, styles, theme }) =>
+// Single-colour Ionicons beside the label, never emoji.
+const SmallButton = ({ label, icon, onPress, primary, styles, theme }) =>
   primary ? (
     <TouchableOpacity style={{ flex: 1 }} onPress={onPress} activeOpacity={0.85}>
-      <LinearGradient colors={theme.gradient} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={styles.btn}>
+      <LinearGradient colors={theme.gradient} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={[styles.btn, styles.btnRow]}>
+        {icon ? <Ionicons name={icon} size={18} color="#04121C" /> : null}
         <Text style={styles.btnTextPrimary}>{label}</Text>
       </LinearGradient>
     </TouchableOpacity>
   ) : (
-    <TouchableOpacity style={[styles.btn, styles.btnPlain, { flex: 1 }]} onPress={onPress} activeOpacity={0.8}>
+    <TouchableOpacity style={[styles.btn, styles.btnRow, styles.btnPlain, { flex: 1 }]} onPress={onPress} activeOpacity={0.8}>
+      {icon ? <Ionicons name={icon} size={18} color={theme?.text} /> : null}
       <Text style={styles.btnText}>{label}</Text>
     </TouchableOpacity>
   );
@@ -448,6 +521,7 @@ const makeStyles = (theme) =>
     draftTitle: { color: theme.text, fontSize: 16.5, fontWeight: '800', flex: 1 },
     draftLine: { color: theme.textSoft, fontSize: 13.5, marginTop: 3, marginLeft: 30 },
     btn: { height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
+    btnRow: { flexDirection: 'row', gap: 6 },
     btnPlain: { backgroundColor: theme.surface },
     btnText: { color: theme.text, fontSize: 15, fontWeight: '700' },
     btnTextPrimary: { color: '#04121C', fontSize: 15, fontWeight: '800' },

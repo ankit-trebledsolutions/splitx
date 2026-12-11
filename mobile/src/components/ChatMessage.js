@@ -143,6 +143,8 @@ const ChatMessage = ({
   onOpenQuote,
   // Briefly true after someone jumps here from a reply's quote.
   highlighted = false,
+  // (sender) tapping someone's photo or name: their profile, like WhatsApp.
+  onOpenMember,
 }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
@@ -166,13 +168,25 @@ const ChatMessage = ({
     >
       {!isMine &&
         (sender ? (
-          <Avatar name={sender?.name} size={30} solid style={styles.rowAvatar} />
+          <TouchableOpacity
+            activeOpacity={0.7}
+            onPress={() => onOpenMember?.(sender)}
+            disabled={!onOpenMember}
+            accessibilityLabel={`${sender.name}'s profile`}
+            style={styles.rowAvatar}
+          >
+            <Avatar name={sender?.name} uri={sender?.avatar} size={30} solid />
+          </TouchableOpacity>
         ) : (
           <View style={styles.rowAvatarSpacer} />
         ))}
       <View style={styles.rowBody}>
         {!isMine && sender && (
-          <Text style={[styles.senderName, { color: theme.ink(avatarColor(sender.name)) }]}>
+          <Text
+            style={[styles.senderName, { color: theme.ink(avatarColor(sender.name)) }]}
+            onPress={onOpenMember ? () => onOpenMember(sender) : undefined}
+            suppressHighlighting
+          >
             {sender.name}
           </Text>
         )}

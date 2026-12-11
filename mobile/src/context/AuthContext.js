@@ -14,6 +14,8 @@ import {
   emailCodeLoginRequest,
   phoneLinkRequest,
   updateMeRequest,
+  uploadAvatarRequest,
+  removeAvatarRequest,
 } from '../api/auth.api';
 import { signInWithGoogle, signOutOfGoogle } from '../utils/googleSignIn';
 import { signInWithApple } from '../utils/appleSignIn';
@@ -226,6 +228,16 @@ export const AuthProvider = ({ children }) => {
     AsyncStorage.setItem(USER_KEY, JSON.stringify(updated)).catch(() => {});
   }, []);
 
+  // Profile photo: a picked photo ({ uri, name, type }) is uploaded; null
+  // removes it. Throws the server's message.
+  const setProfilePhoto = useCallback(async (file) => {
+    const startedIn = epoch;
+    const { user: updated } = file ? await uploadAvatarRequest(file) : await removeAvatarRequest();
+    if (startedIn !== epoch) return;
+    setUser(updated);
+    AsyncStorage.setItem(USER_KEY, JSON.stringify(updated)).catch(() => {});
+  }, []);
+
   const logout = useCallback(async () => {
     // Needs the auth token, so it runs before the session is cleared.
     await unregisterFromPush();
@@ -296,6 +308,7 @@ export const AuthProvider = ({ children }) => {
       logout,
       signOutDeleted,
       updateProfile,
+      setProfilePhoto,
       suspendedNotice,
       clearSuspendedNotice,
     }),
@@ -313,6 +326,7 @@ export const AuthProvider = ({ children }) => {
       logout,
       signOutDeleted,
       updateProfile,
+      setProfilePhoto,
       suspendedNotice,
       clearSuspendedNotice,
     ]

@@ -184,7 +184,7 @@ export const TaskRow = ({ title, subtitle, done, round, onToggle, onPress, onLon
 };
 
 // A member's coloured initial, as on the right of a row.
-export const Initial = ({ user, size = 28 }) => <Avatar name={user?.name} size={size} solid />;
+export const Initial = ({ user, size = 28 }) => <Avatar name={user?.name} uri={user?.avatar} size={size} solid />;
 
 // A small tinted chip: "Done ✓", "Today", "I'll bring".
 export const Chip = ({ label, color, tint, onPress, accessibilityLabel }) => {

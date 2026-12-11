@@ -15,6 +15,7 @@ const MemberAvatars = ({ users = [], size = 22, max = 5, style }) => {
         <Avatar
           key={user?._id ?? index}
           name={user?.name}
+          uri={user?.avatar}
           size={size}
           solid
           style={[styles.avatar, index > 0 && { marginLeft: -size * 0.32 }]}

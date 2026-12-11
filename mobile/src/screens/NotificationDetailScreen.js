@@ -151,7 +151,7 @@ const NotificationDetailScreen = ({ route, navigation }) => {
             <Text style={styles.sectionLabel}>SPLIX BREAKDOWN</Text>
 
             <View style={styles.row}>
-              <Avatar name={adder?.name} size={30} />
+              <Avatar name={adder?.name} uri={adder?.avatar} size={30} />
               <Text style={styles.rowLabel}>Added by</Text>
               <Text style={styles.rowValue} numberOfLines={1}>
                 {idOf(adder) === me ? 'You' : adder?.name ?? '—'}
@@ -165,7 +165,7 @@ const NotificationDetailScreen = ({ route, navigation }) => {
               </Text>
             </View>
             <View style={[styles.row, styles.rowLast]}>
-              <Avatar name={user?.name} size={30} />
+              <Avatar name={user?.name} uri={user?.avatar} size={30} />
               <Text style={styles.rowLabel}>{shareLabel}</Text>
               <Text style={[styles.rowValue, styles.rowValueAccent]} numberOfLines={1}>
                 {shareValue}

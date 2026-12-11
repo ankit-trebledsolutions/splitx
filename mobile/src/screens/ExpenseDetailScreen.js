@@ -227,7 +227,7 @@ const ExpenseDetailScreen = ({ route, navigation }) => {
 
         <View style={styles.card}>
           <View style={styles.cardRow}>
-            <Avatar name={payer?.name} size={38} solid />
+            <Avatar name={payer?.name} uri={payer?.avatar} size={38} solid />
             <View style={styles.cardBody}>
               <Text style={styles.cardTitle}>
                 {payer?.name}
@@ -268,7 +268,7 @@ const ExpenseDetailScreen = ({ route, navigation }) => {
               <View key={split.user?._id ?? index}>
                 {index > 0 && <View style={styles.divider} />}
                 <View style={styles.cardRow}>
-                  <Avatar name={split.user?.name} size={32} solid />
+                  <Avatar name={split.user?.name} uri={split.user?.avatar} size={32} solid />
                   <View style={styles.splitWho}>
                     <Text style={styles.splitName} numberOfLines={1}>
                       {shortName(split.user?.name)}

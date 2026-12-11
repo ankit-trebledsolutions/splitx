@@ -26,6 +26,7 @@ import {
   setGroupMuted,
   setSimplifyDebts,
   updateGroupLists,
+  updateGroupSettings,
 } from '../api/groups.api';
 import { ALL_LIST_KEYS, DEFAULT_LIST, listMeta, listsForType } from '../utils/taskLists';
 import { useAuth } from '../context/AuthContext';
@@ -191,6 +192,38 @@ const GroupDetailScreen = ({ route, navigation }) => {
     }
   };
 
+  // Admin controls for the whole group: "Turn off chat" (only admins can send)
+  // and "Turn off calls". Optimistic, put back if the server says no.
+  const toggleGroupSetting = async (key, next) => {
+    const before = Boolean(group?.[key]);
+    setGroup((prev) => ({ ...prev, [key]: next }));
+    try {
+      const updated = await updateGroupSettings(groupId, { [key]: next });
+      if (updated && key in updated) setGroup((prev) => ({ ...prev, [key]: Boolean(updated[key]) }));
+    } catch (err) {
+      setGroup((prev) => ({ ...prev, [key]: before }));
+      AppAlert.alert(
+        'Could not update the group',
+        err.status === 404 ? 'This switch will work as soon as the server update is live.' : err.message
+      );
+    }
+  };
+
+  const confirmChatLock = (next) => {
+    if (!next) {
+      toggleGroupSetting('chatLocked', false);
+      return;
+    }
+    AppAlert.alert(
+      'Turn off chat?',
+      "Members won't be able to send messages. Admins still can. Everyone gets a note in the chat.",
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Turn off', style: 'destructive', onPress: () => toggleGroupSetting('chatLocked', true) },
+      ]
+    );
+  };
+
   // The admin picks which lists the group's Tasks tab has. A list that is
   // switched off keeps its tasks: it shows again while it still holds any.
   const toggleList = async (key) => {
@@ -339,7 +372,7 @@ const GroupDetailScreen = ({ route, navigation }) => {
                 onPress={() => openMember(member)}
               >
                 <View>
-                  <Avatar name={member.name} size={40} solid />
+                  <Avatar name={member.name} uri={member?.avatar} size={40} solid />
                   <View
                     style={[
                       styles.presenceDot,
@@ -367,6 +400,40 @@ const GroupDetailScreen = ({ route, navigation }) => {
 
         {iAmAdmin ? (
           <>
+            <Text style={[styles.sectionLabel, styles.prefsLabel]}>ADMIN CONTROLS</Text>
+            <View style={styles.card}>
+              <View style={styles.prefRow}>
+                <View style={styles.prefIcon}>
+                  <Ionicons name="chatbubble-ellipses-outline" size={16} color={theme.textMuted} />
+                </View>
+                <View style={styles.prefTextBlock}>
+                  <Text style={styles.prefTitle}>Turn off chat</Text>
+                  <Text style={styles.prefHint}>Only admins can send messages</Text>
+                </View>
+                <AppSwitch
+                  value={Boolean(group?.chatLocked)}
+                  onValueChange={confirmChatLock}
+                  trackColor={{ false: theme.overlayStrong, true: '#22C55E' }}
+                  thumbColor="#FFFFFF"
+                />
+              </View>
+              <View style={[styles.prefRow, styles.prefRowBorder]}>
+                <View style={styles.prefIcon}>
+                  <Ionicons name="call-outline" size={16} color={theme.textMuted} />
+                </View>
+                <View style={styles.prefTextBlock}>
+                  <Text style={styles.prefTitle}>Turn off calls</Text>
+                  <Text style={styles.prefHint}>No voice or video calls in this group</Text>
+                </View>
+                <AppSwitch
+                  value={Boolean(group?.callsDisabled)}
+                  onValueChange={(next) => toggleGroupSetting('callsDisabled', next)}
+                  trackColor={{ false: theme.overlayStrong, true: '#22C55E' }}
+                  thumbColor="#FFFFFF"
+                />
+              </View>
+            </View>
+
             <Text style={[styles.sectionLabel, styles.prefsLabel]}>LISTS IN THIS GROUP</Text>
             <View style={styles.card}>
               {listChoices.map((key, index) => {
@@ -585,7 +652,7 @@ const GroupDetailScreen = ({ route, navigation }) => {
                     activeOpacity={0.7}
                     onPress={() => setNewAdminId(member._id)}
                   >
-                    <Avatar name={member.name} size={36} solid />
+                    <Avatar name={member.name} uri={member?.avatar} size={36} solid />
                     <Text style={[styles.memberName, styles.sheetMemberName]} numberOfLines={1}>
                       {member.name}
                     </Text>

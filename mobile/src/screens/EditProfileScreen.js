@@ -11,7 +11,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import DarkScreen from '../components/DarkScreen';
 import ScreenHeader from '../components/ScreenHeader';
-import Avatar from '../components/Avatar';
+import ProfilePhotoPicker from '../components/ProfilePhotoPicker';
 import TextField from '../components/TextField';
 import GradientButton from '../components/GradientButton';
 import { useAuth } from '../context/AuthContext';
@@ -90,25 +90,13 @@ const EditProfileScreen = ({ navigation }) => {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.avatarWrap}>
-            <Avatar name={form.name} size={96} />
-            <TouchableOpacity
-              style={styles.cameraBadge}
-              activeOpacity={0.8}
-              onPress={() =>
-                AppAlert.alert('Profile photo', 'Photo upload is not wired up yet.')
-              }
-            >
-              <Ionicons name="camera" size={14} color="#04121C" />
-            </TouchableOpacity>
-          </View>
-
-          <TouchableOpacity
-            activeOpacity={0.7}
-            onPress={() => AppAlert.alert('Profile photo', 'Photo upload is not wired up yet.')}
-          >
-            <Text style={styles.changePhoto}>Change Profile Photo</Text>
-          </TouchableOpacity>
+          <ProfilePhotoPicker
+            name={form.name}
+            size={96}
+            style={styles.avatarWrap}
+            caption={(hasPhoto) => (hasPhoto ? 'Change Profile Photo' : 'Add Profile Photo')}
+            captionStyle={styles.changePhoto}
+          />
 
           <TextField
             label="Full Name"

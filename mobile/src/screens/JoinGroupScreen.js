@@ -167,7 +167,7 @@ const JoinGroupScreen = ({ route, navigation }) => {
                   {member.avatar ? (
                     <Image source={{ uri: member.avatar }} style={styles.memberPhoto} />
                   ) : (
-                    <Avatar name={member.name} size={36} solid />
+                    <Avatar name={member.name} uri={member?.avatar} size={36} solid />
                   )}
                   <Text style={styles.memberName} numberOfLines={1}>
                     {member.name}

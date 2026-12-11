@@ -289,7 +289,7 @@ const HomeScreen = ({ navigation }) => {
             accessibilityRole="button"
             accessibilityLabel="Open your profile"
           >
-            <Avatar name={name} size={44} />
+            <Avatar name={name} uri={user?.avatar} size={44} />
           </TouchableOpacity>
           <View style={styles.topText}>
             <Text style={styles.greeting} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>

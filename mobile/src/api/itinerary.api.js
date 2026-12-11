@@ -52,3 +52,9 @@ export const fetchItineraryGeneration = async (groupId) => {
   const { data } = await client.get(`/groups/${groupId}/itinerary/generate`);
   return data.data;
 };
+
+// Puts back the days a Tell Daizo itinerary change touched (kept 24 hours).
+export const undoItineraryChange = async (groupId, draftId) => {
+  const { data } = await client.post(`/groups/${groupId}/itinerary/undo/${draftId}`);
+  return data.data;
+};

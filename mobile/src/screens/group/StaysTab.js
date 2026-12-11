@@ -145,7 +145,7 @@ const StaysTab = ({
           <View style={styles.divider} />
 
           <View style={styles.bookerRow}>
-            <Avatar name={item.bookedBy?.name} size={26} solid />
+            <Avatar name={item.bookedBy?.name} uri={item.bookedBy?.avatar} size={26} solid />
             <View style={styles.bookerBody}>
               <Text style={styles.bookerName} numberOfLines={1}>
                 {item.bookedBy?.name ?? 'Unknown'}

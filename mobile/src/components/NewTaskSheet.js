@@ -508,7 +508,7 @@ const NewTaskSheet = ({
              <RevealContext.Provider value={reveal.reveal}>
               {suggestion?.from && (
                 <View style={styles.quote}>
-                  <Avatar name={suggestion.from.name} size={28} solid />
+                  <Avatar name={suggestion.from.name} uri={suggestion.from?.avatar} size={28} solid />
                   <View style={styles.quoteBody}>
                     <Text style={styles.quoteMeta}>
                       Mentioned by {suggestion.from.name}
@@ -586,7 +586,7 @@ const NewTaskSheet = ({
                               accessibilityState={{ checked: active }}
                               accessibilityLabel={member.name}
                             >
-                              <Avatar name={member.name} size={42} solid style={active ? styles.personOn : styles.personOff} />
+                              <Avatar name={member.name} uri={member?.avatar} size={42} solid style={active ? styles.personOn : styles.personOff} />
                               <Text style={[styles.personName, active && styles.personNameOn]} numberOfLines={1}>
                                 {firstNameOf(member)}
                               </Text>

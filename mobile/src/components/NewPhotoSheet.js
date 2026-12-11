@@ -104,6 +104,7 @@ const NewPhotoSheet = ({ visible, members = [], onClose, onSubmit }) => {
               >
                 <Avatar
                   name={member.name}
+                  uri={member.avatar}
                   size={40}
                   solid
                   style={active ? styles.memberActive : styles.memberIdle}

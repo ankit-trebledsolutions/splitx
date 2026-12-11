@@ -17,13 +17,20 @@ import { presenceFrom } from '../utils/presence';
 import { useGroupPresence } from '../hooks/useGroupPresence';
 import { initials } from '../utils/format';
 import AppAlert from '../components/AppAlert';
+import ImageViewer from '../components/ImageViewer';
+import { absoluteUrl } from '../utils/attachments';
 
-// Profile page for another group member (never opened for yourself).
+// Profile page for another member (never opened for yourself): from Group
+// info, from a photo or name in a group chat, or from a one-to-one chat's
+// header (then without a group: fromDirectChat).
 const MemberProfileScreen = ({ route, navigation }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   // isAdmin: the person being viewed is the admin. viewerIsAdmin: we are.
-  const { member, groupId, isAdmin: wasAdmin, viewerIsAdmin } = route.params;
+  const { member, groupId = null, isAdmin: wasAdmin, viewerIsAdmin, fromDirectChat = false } = route.params;
+  // Their photo full screen, like WhatsApp.
+  const [viewingPhoto, setViewingPhoto] = useState(false);
+  const photo = absoluteUrl(member.avatar);
   // Admins can make other members admins too (and take it back), like WhatsApp.
   const [isAdmin, setIsAdmin] = useState(Boolean(wasAdmin));
   const [changingRole, setChangingRole] = useState(false);
@@ -120,9 +127,15 @@ const MemberProfileScreen = ({ route, navigation }) => {
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.hero}>
-          <View style={styles.avatarRing}>
-            <Avatar name={member.name} size={92} solid />
-          </View>
+          <TouchableOpacity
+            style={styles.avatarRing}
+            activeOpacity={0.8}
+            onPress={() => setViewingPhoto(true)}
+            disabled={!photo}
+            accessibilityLabel={photo ? `See ${member.name}'s photo` : undefined}
+          >
+            <Avatar name={member.name} uri={member?.avatar} size={92} solid />
+          </TouchableOpacity>
           <View style={styles.nameRow}>
             <Text style={styles.name}>{member.name}</Text>
             {isAdmin && (
@@ -149,27 +162,21 @@ const MemberProfileScreen = ({ route, navigation }) => {
           </View>
         </View>
 
-        <Text style={styles.sectionLabel}>CONTACT INFORMATION</Text>
-        <View style={styles.card}>
-          <View style={styles.contactRow}>
-            <View style={styles.contactIcon}>
-              <Ionicons name="call-outline" size={16} color={theme.textMuted} />
-            </View>
-            <View style={styles.contactBody}>
-              <Text style={styles.contactLabel}>Phone</Text>
-              <Text style={styles.contactValue}>{member.phone || 'Not added'}</Text>
-            </View>
-          </View>
-          <View style={[styles.contactRow, styles.contactRowBorder]}>
-            <View style={styles.contactIcon}>
-              <Ionicons name="mail-outline" size={16} color={theme.textMuted} />
-            </View>
-            <View style={styles.contactBody}>
-              <Text style={styles.contactLabel}>Email</Text>
-              <Text style={styles.contactValue}>{member.email ?? '—'}</Text>
-            </View>
-          </View>
-        </View>
+        {/* No phone or email here: members of a group (a 20 person tour, say)
+            talk and call inside Daizo without anyone's number being shared. */}
+
+        {!fromDirectChat && (
+          <TouchableOpacity
+            style={styles.messageButton}
+            activeOpacity={0.8}
+            onPress={() => navigation.navigate('DirectChat', { peer: member })}
+            accessibilityRole="button"
+            accessibilityLabel={`Message ${member.name}`}
+          >
+            <Ionicons name="chatbubble-ellipses-outline" size={22} color={theme.accentGreen} />
+            <Text style={styles.messageButtonText}>Message</Text>
+          </TouchableOpacity>
+        )}
 
         {viewerIsAdmin && (
           <TouchableOpacity
@@ -239,6 +246,11 @@ const MemberProfileScreen = ({ route, navigation }) => {
           </View>
         )}
       </ScrollView>
+
+      <ImageViewer
+        image={viewingPhoto && photo ? { uri: photo, title: member.name } : null}
+        onClose={() => setViewingPhoto(false)}
+      />
     </DarkScreen>
   );
 };
@@ -360,6 +372,21 @@ const makeStyles = (theme) => StyleSheet.create({
     borderColor: 'rgba(0,196,208,0.35)',
   },
   roleButtonText: { color: theme.accentGreen, fontSize: 15, fontWeight: '700' },
+  messageButton: {
+    alignSelf: 'center',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    minWidth: 96,
+    paddingVertical: spacing.sm + 2,
+    paddingHorizontal: spacing.lg,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: theme.border,
+    backgroundColor: theme.surface,
+    marginBottom: spacing.sm,
+  },
+  messageButtonText: { color: theme.text, fontSize: 13, fontWeight: '700' },
   removeButton: {
     backgroundColor: 'rgba(249,115,98,0.10)',
     borderWidth: 1,

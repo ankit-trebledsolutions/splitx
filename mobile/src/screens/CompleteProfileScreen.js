@@ -6,6 +6,7 @@ import TextField from '../components/TextField';
 import GradientButton from '../components/GradientButton';
 import AuthFooter from '../components/AuthFooter';
 import AppAlert from '../components/AppAlert';
+import ProfilePhotoPicker from '../components/ProfilePhotoPicker';
 import {
   BIO_MAX,
   normalizeUsername,
@@ -44,13 +45,15 @@ const CompleteProfileScreen = () => {
   });
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
-  // Sign-up no longer stops here: a username is picked for the person and
-  // saved straight away (RootNavigator then opens the app). The form below is
-  // only the fallback when that save fails.
+  // A new account first gets one optional step: a profile photo (Dec 2026).
+  // Then a username is picked for the person and saved straight away
+  // (RootNavigator then opens the app). The form below is only the fallback
+  // when that save fails.
+  const [photoStep, setPhotoStep] = useState(!user?.username);
   const [autoSaving, setAutoSaving] = useState(!user?.username);
 
   useEffect(() => {
-    if (user?.username) return undefined;
+    if (user?.username || photoStep) return undefined;
     let cancelled = false;
     (async () => {
       for (let attempt = 0; attempt < 3 && !cancelled; attempt += 1) {
@@ -70,9 +73,9 @@ const CompleteProfileScreen = () => {
     return () => {
       cancelled = true;
     };
-    // Once, on arrival.
+    // Once, when the photo step is done.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [photoStep]);
 
   const setField = (key) => (value) => {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -107,6 +110,29 @@ const CompleteProfileScreen = () => {
     }
   };
 
+  if (photoStep) {
+    return (
+      <AuthLayout
+        title="Add a profile photo"
+        subtitle="Optional. People in your groups will see it. You can change it any time in your profile."
+      >
+        <ProfilePhotoPicker
+          name={user?.name}
+          size={128}
+          style={styles.photo}
+          caption={(hasPhoto) => (hasPhoto ? 'Change photo' : 'Tap to add a photo')}
+          captionStyle={styles.photoCaption}
+        />
+        <GradientButton
+          title={user?.avatar ? 'Continue' : 'Skip for now'}
+          onPress={() => setPhotoStep(false)}
+          style={styles.button}
+        />
+        <AuthFooter text="Not you?" linkText="Log Out" onPress={logout} />
+      </AuthLayout>
+    );
+  }
+
   if (autoSaving) {
     return (
       <View style={styles.autoWrap}>
@@ -121,6 +147,13 @@ const CompleteProfileScreen = () => {
       title="Complete your profile"
       subtitle="Tell your friends who you are. You can change this later in your profile."
     >
+      <ProfilePhotoPicker
+        name={form.name}
+        size={88}
+        style={styles.photo}
+        caption={(hasPhoto) => (hasPhoto ? 'Change photo' : 'Add a photo (optional)')}
+        captionStyle={styles.photoCaption}
+      />
       <TextField
         label="Full Name"
         value={form.name}
@@ -190,6 +223,8 @@ const makeStyles = (theme) => StyleSheet.create({
     marginBottom: spacing.md,
   },
   button: { marginTop: spacing.sm },
+  photo: { alignSelf: 'center', alignItems: 'center', marginBottom: spacing.lg },
+  photoCaption: { color: theme.accentGreen, fontSize: 14, fontWeight: '600', marginTop: spacing.md, textAlign: 'center' },
 });
 
 export default CompleteProfileScreen;

@@ -87,6 +87,24 @@ export const updateMeRequest = async (patch) => {
   return data.data;
 };
 
+// Your profile photo (Dec 2026): `file` is { uri, name, type }. The server
+// crops it square and shrinks it. Returns { user } with the new `avatar`.
+export const uploadAvatarRequest = async (file) => {
+  const form = new FormData();
+  form.append('photo', { uri: file.uri, name: file.name, type: file.type });
+  const { data } = await client.put('/users/me/avatar', form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 60000,
+  });
+  return data.data;
+};
+
+// Back to initials. Returns { user }.
+export const removeAvatarRequest = async () => {
+  const { data } = await client.delete('/users/me/avatar');
+  return data.data;
+};
+
 export const forgotPasswordRequest = async (email) => {
   const { data } = await client.post('/auth/forgot-password', { email });
   return data.data;

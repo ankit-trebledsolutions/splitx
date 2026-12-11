@@ -203,7 +203,7 @@ const ContributionsScreen = ({ route, navigation }) => {
         return (
           <View key={member.user._id} style={styles.memberCard}>
             <View style={styles.memberTop}>
-              <Avatar name={member.user.name} size={30} solid />
+              <Avatar name={member.user.name} uri={member.user?.avatar} size={30} solid />
               <Text style={styles.memberName} numberOfLines={1}>
                 {member.user.name}
               </Text>
@@ -359,7 +359,7 @@ const ContributionsScreen = ({ route, navigation }) => {
 
       {data.members.map((member) => (
         <View key={member.user._id} style={styles.taskCard}>
-          <Avatar name={member.user.name} size={30} solid />
+          <Avatar name={member.user.name} uri={member.user?.avatar} size={30} solid />
           <View style={styles.taskBody}>
             <View style={styles.memberStatHeader}>
               <Text style={styles.memberName} numberOfLines={1}>

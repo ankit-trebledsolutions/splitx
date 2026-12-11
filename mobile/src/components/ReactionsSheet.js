@@ -51,7 +51,7 @@ const ReactionsSheet = ({ visible, message, currentUserId, onRemoveMine, onClose
                     onRemoveMine?.();
                   }}
                 >
-                  <Avatar name={reaction.user?.name ?? '?'} size={34} solid />
+                  <Avatar name={reaction.user?.name ?? '?'} uri={reaction.user?.avatar} size={34} solid />
                   <View style={styles.who}>
                     <Text style={styles.name} numberOfLines={1}>
                       {name}

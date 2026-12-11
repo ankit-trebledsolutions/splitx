@@ -61,7 +61,7 @@ const MessageInfoSheet = ({ visible, groupId, message, onClose }) => {
         </View>
         {rows.map((row) => (
           <View key={row.user._id} style={styles.row}>
-            <Avatar name={row.user.name} size={32} solid />
+            <Avatar name={row.user.name} uri={row.user?.avatar} size={32} solid />
             <View style={styles.who}>
               <Text style={styles.name} numberOfLines={1}>
                 {row.user.name}

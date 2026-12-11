@@ -100,7 +100,7 @@ const BalancesCard = ({ debts, simplified, currentUserId, onSettle, settling, on
           const other = iOwe ? debt.to : debt.from;
           return (
             <View key={`${idOf(debt.from)}-${idOf(debt.to)}`} style={styles.debtRow}>
-              <Avatar name={other?.name} size={30} solid />
+              <Avatar name={other?.name} uri={other?.avatar} size={30} solid />
               <View style={styles.debtText}>
                 <Text style={styles.debtLine} numberOfLines={1}>
                   {iOwe ? `You owe ${other?.name}` : `${other?.name} owes you`}
