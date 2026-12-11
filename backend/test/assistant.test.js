@@ -39,7 +39,8 @@ const walletService = require('../src/services/wallet.service');
 const blank = {
   groupId: '',
   title: '',
-  when: '',
+  day: '',
+  time: '',
   repeat: '',
   forIds: [],
   list: '',
@@ -108,12 +109,11 @@ const fakeM4a = (seconds) => {
 
 test('times: a past time moves to the next day, no time is 9 AM, all in the person\'s zone', () => {
   const zone = 'Asia/Kolkata';
-  const now = new Date('2026-12-07T15:00:00Z'); // 8:30 PM in India
-  const at = assistant.parseLocal('2026-12-13 10:00', zone);
+  const now = new Date('2026-12-07T15:00:00Z'); // Monday, 8:30 PM in India
+  const at = assistant.reminderTime({ day: '2026-12-13', time: '10:00' }, zone, now);
   assert.equal(at.toISOString(), '2026-12-13T04:30:00.000Z');
-  assert.equal(assistant.reminderTime('2026-12-07 06:00', zone, now).toISOString(), '2026-12-08T00:30:00.000Z');
-  assert.equal(assistant.reminderTime('', zone, now).toISOString(), '2026-12-08T03:30:00.000Z');
-  assert.equal(assistant.parseLocal('tomorrow', zone), null);
+  assert.equal(assistant.reminderTime({ day: '', time: '06:00' }, zone, now).toISOString(), '2026-12-08T00:30:00.000Z');
+  assert.equal(assistant.reminderTime({}, zone, now).toISOString(), '2026-12-08T03:30:00.000Z');
   assert.equal(assistant.whenText(at, zone, now), 'Sun 10:00 AM');
 });
 
@@ -254,7 +254,7 @@ withDb('a reminder for Aman: a draft first, nothing saved until "Set it"', async
       language: 'hi-en',
       question: '',
       spoken: "Theek hai, main Aman ko Sunday 10 baje yaad dila dunga.",
-      drafts: [{ ...blank, kind: 'reminder', groupId: String(group._id), title: 'Pay rent', when: '2027-01-10 10:00', forIds: [String(aman._id)] }],
+      drafts: [{ ...blank, kind: 'reminder', groupId: String(group._id), title: 'Pay rent', day: '2027-01-10', time: '10:00', forIds: [String(aman._id)] }],
     };
   };
 
@@ -329,7 +329,7 @@ withDb('people and groups the model names are checked: strangers are dropped, ot
     language: 'en',
     question: '',
     spoken: 'Okay.',
-    drafts: [{ ...blank, kind: 'reminder', groupId: String(other._id), title: 'Call', when: '2027-01-10 10:00', forIds: [String(stranger._id), String(aman._id)] }],
+    drafts: [{ ...blank, kind: 'reminder', groupId: String(other._id), title: 'Call', day: '2027-01-10', time: '10:00', forIds: [String(stranger._id), String(aman._id)] }],
   };
   const res = await call('POST', '/assistant/text', { as: rishi, body: { text: 'remind', groupId: String(group._id) } });
   assert.equal(res.status, 200);
@@ -430,7 +430,7 @@ withDb('Just me: a personal reminder rings only for me and tells nobody; a perso
     language: 'hi-en',
     question: '',
     spoken: 'Kal subah 6 baje utha dunga.',
-    drafts: [{ ...blank, kind: 'reminder', title: 'Wake up', when: '2027-02-01 06:00' }],
+    drafts: [{ ...blank, kind: 'reminder', title: 'Wake up', day: '2027-02-01', time: '06:00' }],
   };
   script['500 ka petrol'] = {
     language: 'hi-en',
@@ -528,7 +528,7 @@ withDb('every command costs the Tell Daizo price; one that does nothing is given
       language: 'hi-en',
       question: '',
       spoken: 'Kal subah 6 baje utha dunga.',
-      drafts: [{ ...blank, kind: 'reminder', title: 'Wake up', when: '2027-02-01 06:00' }],
+      drafts: [{ ...blank, kind: 'reminder', title: 'Wake up', day: '2027-02-01', time: '06:00' }],
     };
     const done = await call('POST', '/assistant/text', { as: rishi, body: { text: 'Kal subah 6 baje uthana', groupId: '' } });
     assert.equal(done.status, 200, JSON.stringify(done.body));

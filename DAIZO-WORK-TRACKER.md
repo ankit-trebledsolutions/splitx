@@ -302,7 +302,13 @@ Server (brief items in Rishi's order):
 - [x] All 784 server tests pass (11 Dec)
 - [x] Me: committed and pushed (app a9dbde1, server 8ed8094), 11 Dec
 - [ ] You: redeploy the server (git pull, docker compose up -d --build api); run the Watch check; tell Rishi 1 and 4 are live
-- [ ] Rishi: his 11 Dec Watch reminder is probably saved for Sat 12 Dec 3:49 AM and may ring then: delete it
+- [x] You: redeployed 11 Dec (admins filled in for 57 groups, sweep on) and ran the Watch check
+- [x] Check result (night of 11 Dec, 2:28 to 4:58 AM): 7 Tell Daizo commands (6.5 to 8.5 s each), 3 reminders saved, all a day late (made 3:17, 3:36, 3:40 AM, saved for Sat 3:50 AM and Sat 9:00 AM twice). All 3 alarms were set on the phone (the silent push worked). The 3:48 "in 1 minute" one is not there (never saved, or deleted)
+- [ ] Rishi: delete those 3 reminders, or they ring Sat 12 Dec 3:50 AM and 9:00 AM
+- [x] Found: the 30 s fix covers only "in N minutes". The other 3 are the AI choosing tomorrow's date at night
+- [x] Me (11 Dec): fixed. The AI now returns only the day as said (today / tomorrow / day after / a weekday / a date) and the clock time; the server works out the date in the person's time zone. Before 5 AM "tomorrow" (kal) means the coming morning (the same date), "parso" one day after that. A weekday named is the coming one (next week once its time has gone). The four reminders of that night now all land on Friday (tested). All 789 server tests pass. Not committed or deployed yet
+- [ ] You: OK to push, then redeploy (same 3 commands)
+- [ ] Rishi: confirm the night rule is what he wants (note 7)
 - [ ] Rishi: Time Sensitive Notifications capability on iOS, or the time-sensitive flag is ignored
 - [ ] 2. Tell Daizo faster (under 2 s)
 - [ ] 3. Place search on Google Places (needs a Google Cloud key with billing; check Google's rules on keeping results for 24 h first)

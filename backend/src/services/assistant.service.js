@@ -49,7 +49,7 @@ const isId = (value) => typeof value === 'string' && mongoose.isValidObjectId(va
 const clip = (value, max) => String(value ?? '').trim().slice(0, max);
 const round2 = (n) => Math.round(n * 100) / 100;
 
-// "Sunday, 2026-12-07 21:15" where the person is.
+// "Friday, 2026-12-11 03:40" where the person is.
 const localNow = (zone, now = new Date()) => {
   const wall = new Date(wallClock(now, zone));
   const weekday = wall.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
@@ -72,16 +72,6 @@ const rupeesText = (amount) => `₹${Number(amount).toLocaleString('en-IN', { ma
 const LIST_LABELS = { grocery: 'Groceries', todo: 'To-do', packing: 'Packing', work: 'Work', chore: 'Chores', bill: 'Bills' };
 const listLabel = (list) => LIST_LABELS[list] ?? list.charAt(0).toUpperCase() + list.slice(1);
 
-// "2026-12-13 10:00" in `zone`, as a moment. Null for anything else.
-const parseLocal = (text, zone) => {
-  const match = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(String(text ?? '').trim());
-  if (!match) return null;
-  const [, y, mo, d, h, mi] = match.map(Number);
-  if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59) return null;
-  const at = instantOf(Date.UTC(y, mo - 1, d, h, mi), zone);
-  return Number.isNaN(at.getTime()) ? null : at;
-};
-
 // The longest "in so many minutes" taken as such: a week.
 const MAX_IN_MINUTES = 7 * 24 * 60;
 // A named time this close behind "now" was meant as now ("at 3:48", said at
@@ -99,31 +89,110 @@ const fromNow = (inMinutes, now) => {
   return new Date(now.getTime() + Math.round(minutes) * 60 * 1000);
 };
 
+const MINUTE_MS = 60 * 1000;
+const NINE_AM = 9 * 60;
+// Until this hour someone still up says "tomorrow" (kal) for the morning ahead.
+const NIGHT_ENDS_HOUR = 5;
+const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+// What the model may send for a day, besides a weekday or a date. The Hindi
+// words are only a fallback: the prompt asks for the English ones.
+const DAY_WORDS = {
+  today: 0,
+  aaj: 0,
+  tomorrow: 1,
+  kal: 1,
+  day_after: 2,
+  day_after_tomorrow: 2,
+  parso: 2,
+};
+
+// "09:30" as minutes after midnight. Null for anything else.
+const clockOf = (text) => {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(String(text ?? '').trim());
+  if (!match) return null;
+  const [hours, minutes] = [Number(match[1]), Number(match[2])];
+  return hours <= 23 && minutes <= 59 ? hours * 60 + minutes : null;
+};
+
+// "2026-12-25" as the local midnight of that day (wall-clock ms). Null when not a real date.
+const dateOf = (text) => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (!match) return null;
+  const [y, mo, d] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const ms = Date.UTC(y, mo - 1, d);
+  const back = new Date(ms);
+  return back.getUTCFullYear() === y && back.getUTCMonth() === mo - 1 && back.getUTCDate() === d ? ms : null;
+};
+
 /**
- * A reminder time (spec 2.3). Said relative to now: see fromNow. Otherwise the
- * local time named, worked out in the person's time zone (never the server's
- * clock or UTC), or 9 AM when none was said. It moves on a day only when it
- * is really in the past, comparing two moments: "at 9 AM" said at 10 AM is
- * tomorrow, but "in 1 minute" said at 3:48:35 AM (which the model may write
- * as 03:49) stays today. Before Dec 2026 anything less than 30 seconds ahead
- * moved a day, which is how Rishi's 3:49 AM reminder ended up on the next day.
+ * The calendar day a spoken day names, as its local midnight (wall-clock ms),
+ * and how far to step on when the time on it has already gone: a weekday
+ * comes round again in a week, anything else the next day. No day, or one not
+ * understood, is today.
+ *
+ * Up past midnight, before 5 AM, "tomorrow" is the morning ahead: at 3:40 AM
+ * on Friday, "kal subah 9 baje" is Friday 9 AM, not Saturday, and "parso" is
+ * Saturday. That is what people still awake mean (11 Dec 2026: three reminders
+ * set between 3 and 4 AM all landed a day late). A weekday or a date named is
+ * taken as it is.
  */
-const reminderTime = (when, zone, now = new Date(), inMinutes = 0) => {
-  const soon = fromNow(inMinutes, now);
-  if (soon) return soon;
-  let at = parseLocal(when, zone);
-  if (!at) {
-    const wall = wallClock(now, zone);
-    at = instantOf(wall - (wall % DAY_MS) + 9 * 60 * 60 * 1000, zone);
+const dayNamed = (day, wallNow) => {
+  const today = wallNow - (wallNow % DAY_MS);
+  const word = String(day ?? '').trim().toLowerCase().replace(/\s+/g, '_');
+  const offset = DAY_WORDS[word];
+  if (offset !== undefined) {
+    const night = offset > 0 && wallNow - today < NIGHT_ENDS_HOUR * 60 * MINUTE_MS;
+    return { day: today + (night ? offset - 1 : offset) * DAY_MS, step: DAY_MS };
   }
+  const weekday = WEEKDAYS.findIndex((name) => word === name || word === name.slice(0, 3));
+  if (weekday >= 0) {
+    const ahead = (weekday - new Date(today).getUTCDay() + 7) % 7;
+    return { day: today + ahead * DAY_MS, step: 7 * DAY_MS };
+  }
+  return { day: dateOf(word) ?? today, step: DAY_MS };
+};
+
+/**
+ * The moment a spoken day and clock time name (`said`: the model's { day,
+ * time }), worked out here in the person's time zone, never the server's
+ * clock or UTC. The model only reports the words; the calendar is done here,
+ * because it got it wrong at night. With no time: `noTime` minutes after
+ * midnight, or null when there is none.
+ *
+ * It moves on only when really in the past, comparing two moments: "at 9 AM"
+ * said at 10 AM is tomorrow, "on Friday at 9" said on Friday at 10 is next
+ * Friday, but a time in the minute just gone ("at 3:48" said at 3:48:20) rings
+ * now. Before Dec 2026 anything less than 30 seconds ahead moved a day, which
+ * is how a 3:49 AM reminder ended up on the next day.
+ */
+const timeSaid = (said, zone, now, noTime) => {
+  const clock = clockOf(said?.time) ?? noTime;
+  if (clock === null || clock === undefined) return null;
+  const { day, step } = dayNamed(said?.day, wallClock(now, zone));
+  let wall = day + clock * MINUTE_MS;
+  let at = instantOf(wall, zone);
   if (at.getTime() > now.getTime()) return at;
   if (now.getTime() - at.getTime() < JUST_NOW_MS) return new Date(now.getTime() + SOON_MS);
-  // "A time already past today means the next day."
   for (let i = 0; i < 400 && at.getTime() <= now.getTime(); i += 1) {
-    at = new Date(at.getTime() + DAY_MS);
+    wall += step;
+    at = instantOf(wall, zone);
   }
   return at;
 };
+
+/**
+ * A reminder time (spec 2.3): "in 1 minute", "after 2 hours" from the moment
+ * it was said (fromNow), otherwise the day and time said (timeSaid), at 9 AM
+ * when no time was said.
+ */
+const reminderTime = (said, zone, now = new Date(), inMinutes = 0) =>
+  fromNow(inMinutes, now) ?? timeSaid(said, zone, now, NINE_AM);
+
+// A task's due time: the same, but none when no time was said.
+const taskDue = (said, zone, now = new Date(), inMinutes = 0) =>
+  fromNow(inMinutes, now) ?? timeSaid(said, zone, now, null);
+
+const spokenTime = (raw) => ({ day: raw.day, time: raw.time });
 
 // ---- Context for OpenAI ---------------------------------------------------------
 
@@ -216,7 +285,7 @@ const shapeDraft = (raw, { user, scope, zone, openTasks, now = new Date() }) => 
 
   if (kind === 'reminder') {
     if (!title) return null;
-    draft.remindAt = reminderTime(raw.when, zone, now, raw.inMinutes);
+    draft.remindAt = reminderTime(spokenTime(raw), zone, now, raw.inMinutes);
     draft.repeat = repeat;
     draft.summary = `${title}${forText()} · ${whenText(draft.remindAt, zone)}${repeat ? ` · every ${repeat.replace('ly', '').replace('dai', 'day')}` : ''}`;
     return draft;
@@ -224,7 +293,7 @@ const shapeDraft = (raw, { user, scope, zone, openTasks, now = new Date() }) => 
 
   if (kind === 'task') {
     if (!title) return null;
-    const due = fromNow(raw.inMinutes, now) ?? parseLocal(raw.when, zone);
+    const due = taskDue(spokenTime(raw), zone, now, raw.inMinutes);
     draft.remindAt = due;
     draft.summary = `${title}${forText()}${due ? ` · ${whenText(due, zone)}` : ''}`;
     return draft;
@@ -473,7 +542,7 @@ const applyEdits = (draft, edits = {}, zone) => {
   if (edits.minutes !== undefined) next.minutes = edits.minutes;
   if (!next.title && (next.kind === 'reminder' || next.kind === 'task')) throw ApiError.badRequest('Give it a title');
   if (next.kind === 'list_items' && !next.items.length) throw ApiError.badRequest('Add at least one item');
-  if (next.kind === 'reminder' && !next.remindAt) next.remindAt = reminderTime('', zone);
+  if (next.kind === 'reminder' && !next.remindAt) next.remindAt = reminderTime({}, zone);
   return next;
 };
 
@@ -628,4 +697,4 @@ const commit = async ({ user, draftId, edits, source }) => {
 // Tests only.
 const _drafts = drafts;
 
-module.exports = { ask, commit, shapeDraft, reminderTime, parseLocal, localNow, whenText, todaySpoken, _drafts };
+module.exports = { ask, commit, shapeDraft, reminderTime, taskDue, localNow, whenText, todaySpoken, _drafts };

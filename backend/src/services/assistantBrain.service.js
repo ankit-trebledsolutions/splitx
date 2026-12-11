@@ -58,15 +58,16 @@ One command can hold several drafts ("doodh lena hai aur Meera ko kal 7 baje yaa
 Fields (use "" , 0 or [] for anything that does not apply):
 - groupId: the group it belongs to. When the context has a group, always that group's id. With no group: the id of a group the person names ("Flat 302 mein"), or the one group that has a person they name; if a named person is in several of their groups, set question asking which group and leave groupId ""; otherwise "" (personal, "Just me").
 - title: short, in English or as said ("Pay rent", "Wake up", "Doodh" can be "Milk"). For an expense, title is "".
-- inMinutes: when the time is said relative to now ("in 1 minute", "after 2 hours", "aadhe ghante mein", "10 minute baad"), how many minutes from now (1 minute = 1, 2 hours = 120, half an hour = 30), and leave when "". Otherwise 0.
-- when: local date and time as "YYYY-MM-DD HH:mm" in the person's time zone, worked out from "now", for a time said as a clock time or day ("at 4", "kal 9 baje", "on Saturday at 10"), never for "in so many minutes" (use inMinutes). Understand kal (tomorrow, or yesterday only for money already spent), parso, subah (morning), dopahar, shaam (evening), raat (night), "10 baje", "next week", weekday names. A time already past today means the next day. A reminder with no time: 09:00. A task with no time: "".
+- inMinutes: when the time is said relative to now ("in 1 minute", "after 2 hours", "aadhe ghante mein", "10 minute baad"), how many minutes from now (1 minute = 1, 2 hours = 120, half an hour = 30), and leave day and time "". Otherwise 0.
+- day: the day as they named it, as one word, never a date you work out from it: "today" (aaj), "tomorrow" (kal; for money already spent kal is yesterday, which needs no day), "day_after" (parso), or a weekday in English ("saturday" for "Saturday", "shanivaar", "next Saturday"). Only when they name a date ("25 December", "15 tareekh") or "next week": that date as "YYYY-MM-DD", worked out from "now" ("next week" is next Monday). "" when no day is said. The server turns the word into a date in their time zone: say "tomorrow" even late at night.
+- time: the clock time said, 24-hour "HH:mm" ("4 baje shaam" = "16:00", "subah 9 baje" = "09:00", "raat 10 baje" = "22:00", "at 4" = the next 4 o'clock that makes sense). A part of the day with no clock time: subah/morning "09:00", dopahar/afternoon "14:00", shaam/evening "18:00", raat/night "21:00". "" when no time is said (a reminder then rings at 9 AM; a task has no time). Never for "in so many minutes" (use inMinutes).
 - repeat: "daily", "weekly", "monthly" or "".
 - forIds: member ids the reminder or task is for, matched by name from the group's members. Nicknames and spellings count ("Amaan", "aman bhai" match Aman). "me", "mujhe", "main" is the person themself (their id). If a name matches nobody or more than one member, leave forIds [] and set question, for example "Which Aman? Aman Gupta or Aman Shah". With no group, forIds is [].
 - list: for list_items, one of the group's lists: "grocery" for food and shopping if the group has it, otherwise "todo". With no group: "grocery" for shopping, else "todo".
 - amount: rupees as a number. paidById: who paid (default the person themself). participantIds: who shares it (default everyone in the group; [] with no group). category: one of food, shopping, travel, stay, fun, utilities, health, education, rent, general. description: shop or what it was for ("DMart").
 - minutes: for a timer. taskId: an open task's id only when the command clearly names it.
 - language: "en", "hi" or "hi-en" (Hinglish), as they spoke.
-- spoken: one short, friendly sentence in the language and script they used, saying what you understood ("Okay, I'll remind Aman on Sunday at 10 AM."). For unknown, say what you can do: "Try: remind Aman to pay rent on Sunday". For today, leave spoken "" (the server fills it in).
+- spoken: one short, friendly sentence in the language and script they used, saying what you understood ("Okay, I'll remind Aman on Sunday at 10 AM."). Say the day the way they said it ("kal", "tomorrow", "Sunday"), never a date or weekday you worked out. For unknown, say what you can do: "Try: remind Aman to pay rent on Sunday". For today, leave spoken "" (the server fills it in).
 - question: "" unless you must ask something to go on.`;
 
 const itemSchema = {
@@ -86,7 +87,8 @@ const draftSchema = {
     kind: { type: 'string', enum: KINDS },
     groupId: { type: 'string' },
     title: { type: 'string' },
-    when: { type: 'string' },
+    day: { type: 'string' },
+    time: { type: 'string' },
     inMinutes: { type: 'integer' },
     repeat: { type: 'string', enum: ['', 'daily', 'weekly', 'monthly'] },
     forIds: { type: 'array', items: { type: 'string' } },
@@ -104,7 +106,8 @@ const draftSchema = {
     'kind',
     'groupId',
     'title',
-    'when',
+    'day',
+    'time',
     'inMinutes',
     'repeat',
     'forIds',
