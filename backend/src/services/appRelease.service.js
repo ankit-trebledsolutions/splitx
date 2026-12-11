@@ -82,6 +82,16 @@ const updateRelease = async (values, actor) => {
   return withDefaults(doc);
 };
 
+/**
+ * What this server can do that an app may need to know before offering it.
+ * The app hides a choice until its feature is listed here, so a new build
+ * never offers what an older server would refuse.
+ */
+const FEATURES = Object.freeze({
+  // Reminders for people picked by hand (scope 'people'), Dec 2026.
+  reminderPeople: true,
+});
+
 // What one build on one platform is told. `build` may be null (unknown), in
 // which case nothing is required or offered: there is nothing to compare.
 const verdictFor = (release, platform, build) => {
@@ -96,11 +106,13 @@ const verdictFor = (release, platform, build) => {
     notes: target.notes,
     updateRequired: build !== null && build < target.minBuild,
     updateAvailable: build !== null && build < target.latestBuild,
+    features: { ...FEATURES },
   };
 };
 
 module.exports = {
   CACHE_MS,
+  FEATURES,
   platformOf,
   buildOf,
   getRelease,

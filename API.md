@@ -86,9 +86,11 @@ The app shows a screen it cannot dismiss whose one button opens `downloadUrl`. A
 
 No auth, and never refused. What the calling build is told, from its headers (`?platform=` for anyone else; `android` by default):
 
-`{ "data": { "release": { "platform", "build", "minBuild", "latestBuild", "latestVersion", "downloadUrl", "notes", "updateRequired", "updateAvailable" } } }`
+`{ "data": { "release": { "platform", "build", "minBuild", "latestBuild", "latestVersion", "downloadUrl", "notes", "updateRequired", "updateAvailable", "features" } } }`
 
 `build` is `null`, and both flags `false`, when no build was named.
+
+`features` lists what this server can do that the app should only offer once it is there (Dec 2026): `{ "reminderPeople": true }` (reminders for picked people, `scope: "people"`). The app hides "Pick" until it sees it.
 
 ### Admin panel
 
@@ -1038,6 +1040,7 @@ A reminder is one of three kinds:
 | Kind | `group` | `scope` | Rings for |
 | --- | --- | --- | --- |
 | Shared | a group | `group` | every member of the group |
+| Picked | a group | `people` | every member sees it; it rings only for the members in `people` and its creator (Dec 2026) |
 | Private | a group | `me` | its creator only; nobody else can see it, and it gets no chat card |
 | Personal | `null` | `me` | its creator only; it belongs to no group |
 
@@ -1045,12 +1048,13 @@ Reminder object, as returned by every endpoint here. It is written for the perso
 
 | Field | Meaning |
 | --- | --- |
-| `_id`, `title`, `subtitle`, `remindAt`, `scope`, `repeatWeekly`, `icon`, `task`, `createdBy: { _id, name, email }` | as stored |
+| `_id`, `title`, `subtitle`, `remindAt`, `scope`, `repeatWeekly`, `icon`, `task`, `createdBy: { _id, name, avatar }` | as stored |
 | `group`, `groupName` | the group's id and name; both `null` for a personal reminder |
 | `enabled` | `false` means switched off for everybody |
 | `muted` | the caller switched it off for themselves |
-| `rings` | whether it rings on the caller's phone: `enabled`, not `muted`, the caller is in its `audience`, and it is not someone else's reminder in a group the caller has muted. The app sets an alarm only when this is `true` |
-| `audience` | `me` \| `assignees` \| `everyone`: who hears it. `me` always goes with `scope: "me"`; the other two with `scope: "group"` (everyone in the group **sees** the reminder; with `assignees` only the linked task's assignees are rung, or its creator when nobody is assigned) |
+| `rings` | whether it rings on the caller's phone: `enabled`, not `muted`, the caller is in its `audience`, and it is not someone else's reminder in a group the caller has muted. A reminder aimed at the caller by name (they are an assignee, or one of the `people`) rings even in a muted group, like a mention. The app sets an alarm only when this is `true` |
+| `audience` | `me` \| `assignees` \| `everyone` \| `people`: who hears it. `me` always goes with `scope: "me"`, `people` with `scope: "people"`; the other two with `scope: "group"` (everyone in the group **sees** the reminder; with `assignees` only the linked task's assignees are rung, or its creator when nobody is assigned) |
+| `people` | for `scope: "people"`, who it is for: `[{ _id, name, avatar }]` (no email or phone). The creator is not listed but is rung too. `[]` otherwise |
 | `earlyMinutes` | "Also ring 1 hour before": minutes ahead of `remindAt` it rings as well, or `null` |
 | `earlyOf` | `null` on a normal reminder. The early ring is kept as a second reminder that copies the main one (same title, `subtitle` "In 1 hour", `remindAt` that much earlier) and carries the main one's id here. It appears only in `GET /reminders`, so phones set an alarm for it like any other; lists should show reminders with `earlyOf: null`. It cannot be edited (`400 EARLY_RING`): it follows the main reminder's time, audience, mute and on/off. Deleting it sets the main one's `earlyMinutes` to `null` |
 | `repeatUntil` | for a weekly reminder in a trip with a start date, the end of the trip's last day; otherwise `null` (no end) |
@@ -1067,14 +1071,15 @@ The group's shared reminders plus the caller's own private ones, soonest first.
 | `title` | string | required, ≤200 |
 | `subtitle` | string | optional, ≤200 |
 | `remindAt` | date | required, not in the past (`400` "Pick a time in the future for the reminder") |
-| `audience` | enum | optional: `me` \| `assignees` \| `everyone`. `assignees` needs `task` (`400` otherwise) |
-| `scope` | enum | optional, the older way to say it: `group` (= everyone) \| `me`. `audience` wins when both are sent; with neither, everyone |
+| `audience` | enum | optional: `me` \| `assignees` \| `everyone` \| `people`. `assignees` needs `task` (`400` otherwise) |
+| `scope` | enum | optional, the older way to say it: `group` (= everyone) \| `me` \| `people`. `audience` wins when both are sent; with neither, everyone |
+| `people` | ObjectId[] | with `scope: "people"`: the members it is for (≤200). Each must be in the group (`400 NOT_GROUP_MEMBER`); none at all is `400 NO_PEOPLE_PICKED` |
 | `earlyMinutes` | int \| null | optional, 1–10080. Also ring this many minutes before. No early ring is set when that moment has already passed |
 | `repeatWeekly` | boolean | optional |
 | `icon` | string | optional Ionicons name, ≤40 |
 | `task` | ObjectId | optional linked task; must be a task of this group. The task's `alert` becomes `{ "kind": "reminder", "reminderId" }` |
 
-A shared reminder (`everyone` or `assignees`) posts a card in the group chat and notifies the other members ("Reminder Set"). A private one does neither. The early ring never posts a card of its own.
+A shared reminder (`everyone` or `assignees`) posts a card in the group chat and notifies the other members ("Reminder Set"). A picked one posts the card too, but only its `people` are notified. A private one does neither. The early ring never posts a card of its own.
 
 The group list (`GET /groups/:groupId/reminders`) leaves early rings out.
 
@@ -1088,14 +1093,16 @@ Creates a **personal** reminder. Body: `title`, `subtitle`, `remindAt`, `earlyMi
 
 ### `PATCH /reminders/:reminderId`
 
-Any subset of `title`, `subtitle`, `remindAt`, `audience`, `scope`, `earlyMinutes`, `repeatWeekly`, `icon`, plus:
+Any subset of `title`, `subtitle`, `remindAt`, `audience`, `scope`, `people`, `earlyMinutes`, `repeatWeekly`, `icon`, plus:
 
 | Body field | Meaning |
 | --- | --- |
 | `muted` | boolean. The caller's own switch: off on their phone, still ringing for everyone else |
 | `enabled` | boolean. Off or on for everybody |
 
-Any member of the group may edit a shared reminder. Only its creator may change who it is for, `audience` or `scope` (`403` otherwise); making it private removes its chat card. A new `remindAt` must be in the future.
+Any member of the group may edit a shared reminder. Only its creator may change who it is for, `audience`, `scope` or `people` (`403` otherwise); making it private removes its chat card. A new `remindAt` must be in the future.
+
+`scope: "people"` with no `people` keeps a picked reminder's list as it is; switching another reminder to `people` needs the list (`400`). Moving away from `people` clears the list. Members taken off the list get a `remove` silent push and `reminder:changed`.
 
 ### `DELETE /reminders/:reminderId`
 
@@ -1119,7 +1126,7 @@ Whenever a reminder is created, changed, deleted, switched off, or its audience 
 
 Leaving or being removed from a group deletes that member's private reminders there.
 
-The realtime event `reminder:changed` `{ groupId }` goes to the group's members for a shared reminder, and to the creator alone for a private or personal one (`groupId` is `null` for personal). It carries no data: refetch.
+The realtime event `reminder:changed` `{ groupId }` goes to the group's members for a shared reminder, and to the creator alone for a private or personal one (`groupId` is `null` for personal). One aimed at named members (`assignees` or `people`) also goes straight to each of them, and to anyone it was for before a change, so their phone sets or drops the alarm even if it is not following the group yet (each device gets it once). It carries no data: refetch.
 
 ### At reminder time
 

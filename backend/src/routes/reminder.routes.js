@@ -38,8 +38,10 @@ const updateReminderSchema = {
     title: z.string().min(1).max(200).optional(),
     subtitle: z.string().max(200).optional(),
     remindAt: z.coerce.date().optional(),
-    scope: z.enum(['group', 'me']).optional(),
-    audience: z.enum(['me', 'assignees', 'everyone']).optional(),
+    scope: z.enum(['group', 'me', 'people']).optional(),
+    audience: z.enum(['me', 'assignees', 'everyone', 'people']).optional(),
+    // With scope 'people': who it is for (members of the group).
+    people: z.array(objectId).max(200).optional(),
     earlyMinutes: z.number().int().min(1).max(10080).nullable().optional(),
     repeatWeekly: z.boolean().optional(),
     icon: z.string().max(40).optional(),

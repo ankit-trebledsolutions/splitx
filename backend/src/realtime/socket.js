@@ -285,6 +285,16 @@ const emitToUser = (userId, event, payload) => {
   if (io) io.to(userRoom(userId)).emit(event, payload);
 };
 
+// The group's room and these people's own rooms at once: a device in more
+// than one of them still gets the event once. For something aimed at named
+// members, whose phones may not be in the group's room yet.
+const emitToGroupAndUsers = (groupId, userIds, event, payload) => {
+  if (!io) return;
+  const rooms = [...new Set((userIds ?? []).map((id) => userRoom(String(id))))];
+  if (groupId) rooms.push(groupRoom(groupId));
+  if (rooms.length) io.to(rooms).emit(event, payload);
+};
+
 // True when any of the user's devices is connected right now.
 const isOnline = (userId) => (connections.get(String(userId))?.size ?? 0) > 0;
 
@@ -361,6 +371,7 @@ module.exports = {
   init,
   emitToGroup,
   emitToUser,
+  emitToGroupAndUsers,
   isViewingConversation,
   isViewingGroup,
   isOnline,

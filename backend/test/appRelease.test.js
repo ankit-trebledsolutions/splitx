@@ -149,6 +149,8 @@ test('an old build can still ask where the new one is, and is told what it needs
       notes: FORCED.android.notes,
       updateRequired: true,
       updateAvailable: true,
+      // What the server can do, so the app shows only what it supports.
+      features: { reminderPeople: true },
     });
 
     // Allowed in, but not the newest: an update is on offer, not required.

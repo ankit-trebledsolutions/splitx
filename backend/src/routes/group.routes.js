@@ -230,9 +230,11 @@ const createReminderSchema = {
     subtitle: z.string().max(200).optional(),
     remindAt: z.coerce.date(),
     // Who hears it. `audience` is the full choice; `scope` is what apps from
-    // before it send ('group' = everyone). With neither, everyone.
-    scope: z.enum(['group', 'me']).optional(),
-    audience: z.enum(['me', 'assignees', 'everyone']).optional(),
+    // before it send ('group' = everyone). With neither, everyone. Scope
+    // 'people' ("Pick", Dec 2026) is for the members listed in `people`.
+    scope: z.enum(['group', 'me', 'people']).optional(),
+    audience: z.enum(['me', 'assignees', 'everyone', 'people']).optional(),
+    people: z.array(objectId).max(200).optional(),
     // "Also ring 1 hour before": minutes ahead of `remindAt`, up to a week.
     earlyMinutes: z.number().int().min(1).max(10080).nullable().optional(),
     repeatWeekly: z.boolean().optional(),

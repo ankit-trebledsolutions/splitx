@@ -15,10 +15,14 @@ const reminderSchema = new mongoose.Schema(
     remindAt: { type: Date, required: true },
     // 'group' rings for every member, 'me' only for the creator.
     scope: { type: String, enum: ['group', 'me'], default: 'group' },
-    // Who hears a shared one: 'everyone' in the group, or only the linked
-    // task's 'assignees'. 'me' goes with scope 'me' and nothing else: scope
-    // says who can see the reminder, audience who it rings for.
-    audience: { type: String, enum: ['me', 'assignees', 'everyone'], default: 'everyone' },
+    // Who hears a shared one: 'everyone' in the group, only the linked
+    // task's 'assignees', or the 'people' its creator picked (and the creator).
+    // 'me' goes with scope 'me' and nothing else: scope says who can see the
+    // reminder, audience who it rings for. The app is shown scope 'people'
+    // for a picked one (reminder.service present).
+    audience: { type: String, enum: ['me', 'assignees', 'everyone', 'people'], default: 'everyone' },
+    // The members a 'people' reminder is for (Dec 2026). Empty otherwise.
+    people: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
     // The linked task's assignees, kept in step with the task so that ringing
     // needs no second lookup. Only read while audience is 'assignees'.
     assignees: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
@@ -67,7 +71,8 @@ reminderSchema.index({ firedAt: 1, remindAt: 1 });
 reminderSchema.pre('validate', function personalIsPrivate(next) {
   if (!this.group) this.scope = 'me';
   if (this.scope === 'me') this.audience = 'me';
-  else if (this.audience !== 'assignees') this.audience = 'everyone';
+  else if (this.audience !== 'assignees' && this.audience !== 'people') this.audience = 'everyone';
+  if (this.audience !== 'people' && this.people?.length) this.people = [];
   next();
 });
 

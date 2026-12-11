@@ -19,6 +19,8 @@ const RECENT_MS = 30 * DAY_MS;
 
 const WITH = [
   { path: 'createdBy', select: 'name avatar' },
+  // A picked reminder's people, as the app lists them ("Rishi, Kashish").
+  { path: 'people', select: 'name avatar' },
   { path: 'group', select: 'name startDate totalDays mutedBy members admins admin createdBy' },
 ];
 
@@ -74,13 +76,28 @@ const repeatUntilFor = (group) => {
 };
 
 /**
- * 'me', 'assignees' or 'everyone'. Read from scope first, so reminders from
- * before `audience` existed, and anything an old app saves with only a scope,
- * come out right.
+ * 'me', 'assignees', 'people' or 'everyone'. Read from scope first, so
+ * reminders from before `audience` existed, and anything an old app saves with
+ * only a scope, come out right.
  */
 const audienceKind = (reminder) => {
   if (reminder.scope !== 'group' || !reminder.group) return 'me';
-  return reminder.audience === 'assignees' ? 'assignees' : 'everyone';
+  if (reminder.audience === 'assignees' || reminder.audience === 'people') return reminder.audience;
+  return 'everyone';
+};
+
+/**
+ * A reminder aimed at named members (a task's assignees, or people picked by
+ * hand) rather than at a whole group or at its creator alone.
+ */
+const isAimed = (reminder) => ['assignees', 'people'].includes(audienceKind(reminder));
+
+// Whether this person is one of those it was aimed at by name.
+const namedIn = (reminder, userId) => {
+  const kind = audienceKind(reminder);
+  if (kind === 'assignees') return has((reminder.assignees ?? []).map(idOf), userId);
+  if (kind === 'people') return has((reminder.people ?? []).map(idOf), userId);
+  return false;
 };
 
 /**
@@ -92,8 +109,14 @@ const audienceKind = (reminder) => {
 const audienceOf = (reminder) => {
   const kind = audienceKind(reminder);
   if (kind === 'me') return [creatorId(reminder)];
-  const members = reminder.group.members.map(String);
+  const members = reminder.group.members.map(idOf);
   if (kind === 'everyone') return members;
+  if (kind === 'people') {
+    // The people picked who are still in the group, and whoever set it.
+    const picked = new Set((reminder.people ?? []).map(idOf));
+    const chosen = members.filter((id) => picked.has(id));
+    return [...new Set([creatorId(reminder), ...chosen])];
+  }
   const assigned = new Set((reminder.assignees ?? []).map(idOf));
   const picked = members.filter((id) => assigned.has(id));
   return picked.length ? picked : [creatorId(reminder)];
@@ -101,11 +124,15 @@ const audienceOf = (reminder) => {
 
 /**
  * Whether it rings on this person's phone. Their own reminders ring even in a
- * group they have muted: muting a group silences what other people set.
+ * group they have muted: muting a group silences what other people set. So
+ * does one aimed at them by name (a task given to them, or picked for them),
+ * the way a muted chat still shows a mention. Their own switch on that one
+ * reminder (`mutedBy`) still silences it.
  */
 const ringsFor = (reminder, userId) => {
   if (!reminder.enabled || has(reminder.mutedBy, userId)) return false;
-  return sameId(creatorId(reminder), userId) || !has(reminder.group?.mutedBy, userId);
+  if (sameId(creatorId(reminder), userId) || namedIn(reminder, userId)) return true;
+  return !has(reminder.group?.mutedBy, userId);
 };
 
 const ringersOf = (reminder) => audienceOf(reminder).filter((id) => ringsFor(reminder, id));
@@ -132,12 +159,22 @@ const alarmOf = (reminder) => ({
  * else's business, so those lists become `muted` and `rings` for the asker.
  */
 const present = (reminder, userId) => {
-  const { mutedBy, armedBy, assignees, group, ...rest } = reminder.toObject();
+  const { mutedBy, armedBy, assignees, group, people, ...rest } = reminder.toObject();
+  const kind = audienceKind(reminder);
   return {
     ...rest,
+    // A picked one shows as scope 'people', the third choice on the sheet.
+    scope: kind === 'people' ? 'people' : rest.scope,
     group: group ? group._id : null,
     groupName: group?.name ?? null,
-    audience: audienceKind(reminder),
+    audience: kind,
+    // Who a picked one is for: name and photo only, never contact details.
+    people:
+      kind === 'people'
+        ? (people ?? [])
+            .filter((person) => person && typeof person === 'object' && person.name !== undefined)
+            .map((person) => ({ _id: person._id, name: person.name, avatar: person.avatar ?? null }))
+        : [],
     earlyMinutes: rest.earlyMinutes ?? null,
     // Set on the extra ring that "also ring 1 hour before" adds: the id of
     // the reminder it belongs to. Lists show the main one only.
@@ -168,11 +205,52 @@ const visibleTo = async (userId) => {
   };
 };
 
-// Open screens reload their list. A private reminder only tells its owner.
-const broadcast = (reminder, { toGroup = reminder.scope === 'group' } = {}) => {
+/**
+ * Open screens reload their list. A private reminder only tells its owner.
+ * One aimed at named members also goes to each of them directly (and to
+ * whoever it was for before a change, `alsoTo`): their phone sets its alarm
+ * when this arrives, and might not be in the group's room yet.
+ */
+const broadcast = (reminder, { toGroup = reminder.scope === 'group', alsoTo = [] } = {}) => {
   const groupId = reminder.group ? idOf(reminder.group) : null;
-  if (toGroup && groupId) realtime.emitToGroup(groupId, 'reminder:changed', { groupId });
-  else realtime.emitToUser(creatorId(reminder), 'reminder:changed', { groupId });
+  const named = toGroup && groupId && isAimed(reminder) ? audienceOf(reminder) : [];
+  const direct = [...new Set([...named, ...alsoTo].map(String))];
+  if (toGroup && groupId && direct.length) {
+    realtime.emitToGroupAndUsers(groupId, direct, 'reminder:changed', { groupId });
+  } else if (toGroup && groupId) {
+    realtime.emitToGroup(groupId, 'reminder:changed', { groupId });
+  } else {
+    realtime.emitToUser(creatorId(reminder), 'reminder:changed', { groupId });
+    const others = alsoTo.map(String).filter((id) => !sameId(id, creatorId(reminder)));
+    for (const id of others) realtime.emitToUser(id, 'reminder:changed', { groupId });
+  }
+};
+
+/**
+ * Everyone in the group the "Reminder Set" notification should skip: for a
+ * reminder picked for some people, the members it is not for. The chat card
+ * is still there for all, as the reminder is on everyone's list.
+ */
+const notTold = (reminder) => {
+  if (audienceKind(reminder) !== 'people') return [];
+  const told = new Set(audienceOf(reminder));
+  return reminder.group.members.map(idOf).filter((id) => !told.has(id));
+};
+
+/**
+ * The people a "Pick" reminder is for, checked against the group: each must
+ * be a member, and at least one must be picked. Duplicates are dropped.
+ */
+const pickedPeople = (group, ids) => {
+  const unique = [...new Set((ids ?? []).map(String))];
+  if (!unique.length) {
+    throw new ApiError(400, 'Pick who should be reminded.', { code: 'NO_PEOPLE_PICKED' });
+  }
+  const members = new Set((group.members ?? []).map(idOf));
+  if (unique.some((id) => !members.has(id))) {
+    throw new ApiError(400, 'Everyone you pick must be in this group.', { code: 'NOT_GROUP_MEMBER' });
+  }
+  return unique;
 };
 
 // A shared reminder shows up in the group chat and in the others' notifications.
@@ -292,6 +370,7 @@ const syncEarly = async (parent) => {
     scope: parent.scope,
     audience: parent.audience,
     assignees: parent.assignees,
+    people: (parent.people ?? []).map(idOf),
     repeat: repeatKind(parent),
     repeatWeekly: repeatKind(parent) === 'weekly',
     tz: parent.tz,
@@ -337,17 +416,28 @@ const linkTask = async (reminder, alert) => {
 /**
  * What a request asks about who hears the reminder, as scope and audience
  * together. `audience` is the newer and finer field; an app that only knows
- * `scope` ('group' or 'me') still gets what it asked for.
+ * `scope` ('group' or 'me') still gets what it asked for. Scope 'people' (the
+ * "Pick" choice) is kept as scope 'group' with audience 'people', and so is a
+ * `people` list sent on its own.
  */
-const wantedAudience = ({ audience, scope }) => {
+const wantedAudience = ({ audience, scope, people }) => {
+  if (audience === 'people' || scope === 'people') return { scope: 'group', audience: 'people' };
   if (audience) return { scope: audience === 'me' ? 'me' : 'group', audience };
   if (scope) return { scope, audience: scope === 'me' ? 'me' : 'everyone' };
+  if (people !== undefined) return { scope: 'group', audience: 'people' };
   return null;
+};
+
+// The same members, in any order.
+const samePeople = (a, b) => {
+  const left = new Set((a ?? []).map(idOf));
+  const right = new Set((b ?? []).map(idOf));
+  return left.size === right.size && [...left].every((id) => right.has(id));
 };
 
 // groupId null makes a personal reminder: no group, no chat card, only for its owner.
 const createReminder = async (userId, groupId, payload, { tz } = {}) => {
-  if (groupId) await groupService.getGroupForMember(groupId, userId);
+  const group = groupId ? await groupService.getGroupForMember(groupId, userId) : null;
   assertFuture(payload.remindAt);
   // A personal reminder can be on one of the person's own tasks (spec 3.8).
   const task = payload.task
@@ -366,6 +456,7 @@ const createReminder = async (userId, groupId, payload, { tz } = {}) => {
   if (who.audience === 'assignees' && !task) {
     throw ApiError.badRequest('Only a reminder on a task can be for its assignees');
   }
+  const people = who.audience === 'people' ? pickedPeople(group, payload.people) : [];
 
   const reminder = await Reminder.create({
     group: groupId ?? null,
@@ -375,6 +466,7 @@ const createReminder = async (userId, groupId, payload, { tz } = {}) => {
     scope: who.scope,
     audience: who.audience,
     assignees: task?.assignees ?? [],
+    people,
     earlyMinutes: payload.earlyMinutes ?? null,
     repeat,
     repeatWeekly: repeat === 'weekly',
@@ -387,7 +479,9 @@ const createReminder = async (userId, groupId, payload, { tz } = {}) => {
 
   await reminder.populate(WITH);
   // Private reminders stay private: no chat card, nobody else is told.
-  if (reminder.scope === 'group') await announce(reminder, userId, { exceptIds: payload.notifySeparately ?? [] });
+  if (reminder.scope === 'group') {
+    await announce(reminder, userId, { exceptIds: [...(payload.notifySeparately ?? []), ...notTold(reminder)] });
+  }
 
   reminderSync.upsert(ringersOf(reminder), alarmOf(reminder));
   await syncEarly(reminder);
@@ -415,7 +509,7 @@ const updateReminder = async (reminderId, userId, payload, { tz } = {}) => {
       code: 'EARLY_RING',
     });
   }
-  const before = { scope: reminder.scope, ringers: ringersOf(reminder) };
+  const before = { scope: reminder.scope, ringers: ringersOf(reminder), audience: audienceOf(reminder) };
 
   // A one-off that already rang and is now made to repeat has turns still to
   // come: the sweep must pick it up again to move it on.
@@ -439,10 +533,15 @@ const updateReminder = async (reminderId, userId, payload, { tz } = {}) => {
   }
 
   const who = wantedAudience(payload);
+  const current = audienceKind(reminder);
   // An app that only knows `scope` and sends back 'group' for a reminder that
-  // is for the assignees is not asking to change it.
+  // is for the assignees is not asking to change it. Scope 'people' with no
+  // list (or the same list) keeps a picked one as it is.
   const sameAudience =
-    who && who.scope === reminder.scope && (!payload.audience || who.audience === audienceKind(reminder));
+    who &&
+    (who.audience === 'people'
+      ? current === 'people' && (payload.people === undefined || samePeople(payload.people, reminder.people))
+      : who.scope === reminder.scope && current !== 'people' && (!payload.audience || who.audience === current));
   if (who && !sameAudience) {
     if (!sameId(creatorId(reminder), userId)) {
       throw ApiError.forbidden('Only the reminder creator can change who it is for');
@@ -450,6 +549,13 @@ const updateReminder = async (reminderId, userId, payload, { tz } = {}) => {
     if (!reminder.group) throw ApiError.badRequest('A personal reminder is only for you');
     if (who.audience === 'assignees' && !reminder.task) {
       throw ApiError.badRequest('Only a reminder on a task can be for its assignees');
+    }
+    if (who.audience === 'people') {
+      // Switching to "Pick" needs the list; a picked one keeps its own if none is sent.
+      const ids = payload.people ?? (current === 'people' ? reminder.people.map(idOf) : []);
+      reminder.people = pickedPeople(reminder.group, ids);
+    } else {
+      reminder.people = [];
     }
     reminder.scope = who.scope;
     reminder.audience = who.audience;
@@ -462,6 +568,7 @@ const updateReminder = async (reminderId, userId, payload, { tz } = {}) => {
   }
 
   await reminder.save();
+  if (!reminder.populated('people')) await reminder.populate({ path: 'people', select: 'name avatar' });
 
   const scopeChanged = before.scope !== reminder.scope;
   if (scopeChanged) {
@@ -480,7 +587,12 @@ const updateReminder = async (reminderId, userId, payload, { tz } = {}) => {
   }
   // The early ring follows: its time, who it is for, on or off, muted or not.
   await syncEarly(reminder);
-  broadcast(reminder, { toGroup: scopeChanged || reminder.scope === 'group' });
+  // Anyone it was aimed at before and is not now hears of it too.
+  const now = audienceOf(reminder);
+  broadcast(reminder, {
+    toGroup: scopeChanged || reminder.scope === 'group',
+    alsoTo: before.audience.filter((id) => !now.includes(id)),
+  });
 
   return present(reminder, userId);
 };
@@ -499,6 +611,7 @@ const copyForTask = async (reminder, task, remindAt) => {
     scope: reminder.scope,
     audience: reminder.audience,
     assignees: (task.assignees ?? []).map((user) => user?._id ?? user),
+    people: (reminder.people ?? []).map(idOf),
     earlyMinutes: reminder.earlyMinutes ?? null,
     repeat: null,
     repeatWeekly: false,
@@ -597,7 +710,7 @@ const forgetMember = async (groupId, userId) => {
   }
   await Reminder.updateMany(
     { group: groupId },
-    { $pull: { mutedBy: userId, armedBy: userId, assignees: userId } },
+    { $pull: { mutedBy: userId, armedBy: userId, assignees: userId, people: userId } },
     { timestamps: false }
   );
   reminderSync.refresh([userId]);
@@ -635,7 +748,9 @@ module.exports = {
   oneTurnOn,
   audienceKind,
   audienceOf,
+  isAimed,
   wantedAudience,
+  pickedPeople,
   earlyLabel,
   earlyTimeFor,
   ringsFor,
