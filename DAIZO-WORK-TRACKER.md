@@ -300,7 +300,8 @@ Server (brief items in Rishi's order):
 - [x] 4. Reminder date bug: cause found and fixed. The server moved any time less than 30 s ahead to the next day; "in 1 minute" at 3:48:35 came back from the model as 03:49 (25 s ahead) → Saturday. Now: "in N minutes" is a number (inMinutes) added to the moment it was said; a time moves a day only when it is really past; a time in the minute just gone rings now; a late "Set it" rings now instead of failing. Watch reminders already send the same reminder-sync push as app ones (now tested). Backup push: time-sensitive on iPhone, checked every 5 s instead of 30 s. 11 tests
 - [x] Read-only check for the 11 Dec Watch reminder: `scripts/check-watch-reminders.js` (run on the VPS after the redeploy)
 - [x] All 784 server tests pass (11 Dec)
-- [ ] You: OK to commit + push, then redeploy the server; run the Watch check; tell Rishi 1 and 4 are live
+- [x] Me: committed and pushed (app a9dbde1, server 8ed8094), 11 Dec
+- [ ] You: redeploy the server (git pull, docker compose up -d --build api); run the Watch check; tell Rishi 1 and 4 are live
 - [ ] Rishi: his 11 Dec Watch reminder is probably saved for Sat 12 Dec 3:49 AM and may ring then: delete it
 - [ ] Rishi: Time Sensitive Notifications capability on iOS, or the time-sensitive flag is ignored
 - [ ] 2. Tell Daizo faster (under 2 s)
