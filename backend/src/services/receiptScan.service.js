@@ -19,7 +19,8 @@ const { textCostUsd } = require('../utils/openaiPrices');
  *
  * Anything it cannot read is null, so a blurry photo or one that is not a bill
  * answers 200 with nulls and the app lets the person type it in. A bill in
- * another currency also gives amount null: an expense is in rupees.
+ * another currency than the person's own (X-Currency, else rupees) also gives
+ * amount null: amounts are never converted.
  *
  * When the grand total is cut off or unreadable, the amount is added up here
  * from what OpenAI copied off the bill: the subtotal (or else the item lines),
@@ -133,9 +134,9 @@ const requestFor = (jpeg, model, userId) => ({
 
 const round2 = (n) => Math.round(n * 100) / 100;
 
-const amountOf = (raw, currency) => {
+const amountOf = (raw, currency, own = 'INR') => {
   const code = typeof currency === 'string' ? currency.trim().toUpperCase() : '';
-  if (code && code !== 'INR') return null;
+  if (code && code !== own) return null;
   const amount = Number(raw);
   if (raw === null || !Number.isFinite(amount) || amount <= 0 || amount > MAX_AMOUNT) return null;
   return round2(amount);
@@ -177,11 +178,11 @@ const addedUp = (data) => {
 };
 
 // What OpenAI read, checked: only values the app can put in an expense.
-const shape = (data, now) => {
-  const printed = amountOf(data?.amount ?? null, data?.currency);
+const shape = (data, now, own = 'INR') => {
+  const printed = amountOf(data?.amount ?? null, data?.currency, own);
   // Added up only when no total was printed at all: a total that was read but
   // refused (another currency, 0, absurdly large) is not replaced by a sum.
-  const added = printed === null && data?.amount == null ? amountOf(addedUp(data), data?.currency) : null;
+  const added = printed === null && data?.amount == null ? amountOf(addedUp(data), data?.currency, own) : null;
   const amount = printed ?? added;
   return {
     amount,
@@ -206,7 +207,8 @@ const countToday = (userId) =>
  * The price is taken before OpenAI is asked and given back unless something
  * was read from the bill.
  */
-const scan = async (userId, photo) => {
+// currency: what the person's amounts are in ("INR", "USD", ...): a bill in it is read.
+const scan = async (userId, photo, { currency = 'INR' } = {}) => {
   const settings = config();
   if (!settings.apiKey) {
     throw new ApiError(503, 'Bill scan is not available right now. Type the amount in instead.', { code: 'SCAN_UNAVAILABLE' });
@@ -227,7 +229,7 @@ const scan = async (userId, photo) => {
   const log = { _id: logId, user: userId, model: settings.model };
   try {
     const result = await outside.respond(requestFor(jpeg, settings.model, userId));
-    const read = shape(result.data);
+    const read = shape(result.data, undefined, currency);
     Object.assign(log, {
       ok: Object.values(read).some((value) => value !== null),
       error: Object.values(read).every((value) => value === null) ? 'NOTHING_READ' : null,

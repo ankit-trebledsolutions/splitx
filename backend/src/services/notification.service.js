@@ -4,6 +4,19 @@ const Task = require('../models/Task');
 const Expense = require('../models/Expense');
 const ApiError = require('../utils/ApiError');
 const pushService = require('./push.service');
+const { userCurrency } = require('../utils/money');
+
+/**
+ * Text about money is written for each reader (12 Dec 2026): a body may be a
+ * function of the reader's currency ("INR", "USD", ...) instead of a string.
+ * Returns each person's currency, for the people asked about.
+ */
+const currenciesOf = async (userIds) => {
+  const User = require('../models/User');
+  const rows = await User.find({ _id: { $in: userIds } }).select('currency').lean();
+  const byId = new Map(rows.map((row) => [String(row._id), userCurrency(row)]));
+  return (id) => byId.get(String(id)) ?? userCurrency(null);
+};
 
 /**
  * Fan a notification out to every group member except the actor, in-app and as
@@ -21,21 +34,29 @@ const notifyGroup = async ({ groupId, actorId, type, title, body, amount = null,
     const skip = new Set(exceptIds.map(String));
     const recipients = group.members.filter((m) => !m.equals(actorId) && !skip.has(String(m)));
     if (!recipients.length) return;
+    // One body for all, or written in each reader's own currency.
+    const currency = typeof body === 'function' ? await currenciesOf(recipients) : null;
+    const bodyFor = (user) => (currency ? body(currency(user)) : body);
     await Notification.insertMany(
-      recipients.map((user) => ({ user, group: groupId, type, title, body, amount, entityId }))
+      recipients.map((user) => ({ user, group: groupId, type, title, body: bodyFor(user), amount, entityId }))
     );
     // Members who muted the group still get the in-app entry, just no device push.
     const unmuted = recipients.filter((m) => !group.mutedBy.some((muted) => muted.equals(m)));
-    // Not awaited: the request should not wait on Expo's push service.
-    pushService.sendToUsers(unmuted, {
-      title,
-      body,
-      data: {
-        type,
-        groupId: groupId.toString(),
-        ...(entityId ? { entityId: entityId.toString() } : {}),
-      },
-    });
+    // One push per wording, so each person reads their own currency.
+    const byBody = new Map();
+    for (const user of unmuted) byBody.set(bodyFor(user), [...(byBody.get(bodyFor(user)) ?? []), user]);
+    for (const [text, users] of byBody) {
+      // Not awaited: the request should not wait on Expo's push service.
+      pushService.sendToUsers(users, {
+        title,
+        body: text,
+        data: {
+          type,
+          groupId: groupId.toString(),
+          ...(entityId ? { entityId: entityId.toString() } : {}),
+        },
+      });
+    }
   } catch (err) {
     console.error('notifyGroup failed:', err.message);
   }
@@ -52,14 +73,17 @@ const notifyGroup = async ({ groupId, actorId, type, title, body, amount = null,
  * entityId: what the notification is about when it is not a group — the
  * support report an admin answered — so the tap can open that instead.
  */
-const notifyUser = async ({ userId, type, title, body, groupId = null, entityId = null }) => {
+const notifyUser = async ({ userId, type, title, body: wording, groupId = null, entityId = null, pushType = type }) => {
   try {
+    // Text about money is written in their own currency.
+    const body = typeof wording === 'function' ? wording((await currenciesOf([userId]))(userId)) : wording;
     await Notification.create({ user: userId, group: groupId, type, title, body, entityId });
     pushService.sendToUsers([userId], {
       title,
       body,
       data: {
-        type,
+        // pushType: what the push says it is when that differs from the list entry's type.
+        type: pushType,
         ...(groupId ? { groupId: groupId.toString() } : {}),
         ...(entityId ? { entityId: entityId.toString() } : {}),
       },

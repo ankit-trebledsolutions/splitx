@@ -9,7 +9,7 @@ const reminderSync = require('./reminderSync.service');
 const regions = require('./regions.service');
 const balanceService = require('./balance.service');
 const { shareOf } = require('../utils/debts');
-const { rupees } = require('../utils/spendingRules');
+const { money, userCurrency } = require('../utils/money');
 const { adminIdsOf, isGroupAdmin } = require('../utils/groupAdmins');
 
 // Other people as every member may see them (Rishi's privacy brief, Dec 2026):
@@ -409,6 +409,19 @@ const setMemberRole = async (groupId, actorId, memberId, role) => {
       : `${who} dismissed ${member.name} as admin`;
   await postSystem(groupId, text);
   require('../realtime/socket').emitToGroup(String(group._id), 'group:changed', { groupId: String(group._id) });
+  // The person it is about hears of it, a push and an entry in their list
+  // (Rishi's brief, 12 Dec 2026). Nobody else does, nor someone dismissing
+  // themselves. A tap opens the group.
+  if (!sameId(memberId, actorId)) {
+    await notificationService.notifyUser({
+      userId: member._id,
+      type: 'member',
+      pushType: 'group',
+      title: group.name,
+      body: makeAdmin ? `${who} made you an admin` : `${who} removed you as admin`,
+      groupId: group._id,
+    });
+  }
   return group;
 };
 
@@ -672,15 +685,18 @@ const recordPayment = async (groupId, userId, { from, to, amount }) => {
   await Payment.create({ group: group._id, from: payer._id, to: receiver._id, amount: value, createdBy: userId });
   await balanceService.reconcile(group._id);
 
-  const text = `${payer.name} paid ${receiver.name} ${rupees(value)}`;
-  await postSystem(groupId, text);
+  // The chat line is one for everyone: in the currency of whoever recorded it.
+  const recorder = await User.findById(userId).select('currency').lean();
+  const textIn = (currency) => `${payer.name} paid ${receiver.name} ${money(value, currency)}`;
+  await postSystem(groupId, textIn(userCurrency(recorder)));
   const other = sameId(payer._id, userId) ? receiver : payer;
   await notificationService.notifyUser({
     userId: other._id,
     groupId: group._id,
     type: 'expense',
     title: 'Payment recorded',
-    body: `${text} in "${group.name}".`,
+    // The other person reads it in theirs.
+    body: (currency) => `${textIn(currency)} in "${group.name}".`,
   });
 
   return balanceSheet(group, userId);

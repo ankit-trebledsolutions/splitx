@@ -64,6 +64,10 @@ test('what is read is checked: rupees only, a real past date, a known category, 
   // No currency shown: taken as rupees. Another currency: no amount.
   assert.equal(scanner.shape({ amount: 250, currency: null }, now).amount, 250);
   assert.equal(scanner.shape({ amount: 12.5, currency: 'USD' }, now).amount, null);
+  // Someone whose amounts are in dollars: a dollar bill is read, a rupee one is not.
+  assert.equal(scanner.shape({ amount: 12.5, currency: 'USD' }, now, 'USD').amount, 12.5);
+  assert.equal(scanner.shape({ amount: 250, currency: 'INR' }, now, 'USD').amount, null);
+  assert.equal(scanner.shape({ amount: 250, currency: null }, now, 'USD').amount, 250);
   assert.equal(scanner.shape({ amount: 0, currency: 'INR' }, now).amount, null);
   assert.equal(scanner.shape({ amount: 20_000_000, currency: 'INR' }, now).amount, null);
   // Dates: no 31 Feb, nothing from the future, nothing before 2000.

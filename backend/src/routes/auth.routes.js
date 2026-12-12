@@ -2,6 +2,7 @@ const { Router } = require('express');
 const { z } = require('zod');
 const validate = require('../middleware/validate');
 const { protect } = require('../middleware/auth');
+const { CURRENCIES } = require('../utils/money');
 const controller = require('../controllers/auth.controller');
 const { loginLimiter, phoneLimiter } = require('../middleware/guessLimiter');
 
@@ -43,6 +44,8 @@ const updateMeSchema = {
       username: usernameField.optional(),
       phone: phoneField.optional(),
       bio: z.string().trim().max(160, 'Bio must be 160 characters or fewer').optional(),
+      // Exactly one of these: anything else is 400.
+      currency: z.enum(CURRENCIES, { message: 'Currency must be INR, USD, EUR or GBP' }).optional(),
     })
     .strict(),
 };

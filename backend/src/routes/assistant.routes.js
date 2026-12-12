@@ -5,6 +5,7 @@ const validate = require('../middleware/validate');
 const { protect } = require('../middleware/auth');
 const asyncHandler = require('../utils/asyncHandler');
 const ApiError = require('../utils/ApiError');
+const { requestCurrency } = require('../utils/money');
 const assistantService = require('../services/assistant.service');
 
 /**
@@ -122,7 +123,13 @@ router.post(
   '/text',
   validate(textSchema),
   asyncHandler(async (req, res) => {
-    const answer = await assistantService.askOrJob({ user: req.user, ...req.body, jobs: takesJobs(req) });
+    const answer = await assistantService.askOrJob({
+      user: req.user,
+      ...req.body,
+      // Amounts in the answer, in the currency the app shows (X-Currency).
+      currency: requestCurrency(req),
+      jobs: takesJobs(req),
+    });
     if (answer.jobId) res.status(202).json({ success: true, data: { jobId: answer.jobId } });
     else res.json({ success: true, data: answer.data });
   })
@@ -137,7 +144,13 @@ router.post(
     const audio = req.file;
     let pending = null;
     try {
-      const answer = await assistantService.askOrJob({ user: req.user, audio, ...req.body, jobs: takesJobs(req) });
+      const answer = await assistantService.askOrJob({
+        user: req.user,
+        audio,
+        ...req.body,
+        currency: requestCurrency(req),
+        jobs: takesJobs(req),
+      });
       if (answer.jobId) {
         pending = answer.work;
         res.status(202).json({ success: true, data: { jobId: answer.jobId } });

@@ -386,8 +386,11 @@ Every user object the app gets about itself carries `username`, `phone`, `bio` a
 | `username` | string | optional, 3–20 of `a-z 0-9 . _`; stored lowercase; unique |
 | `phone` | string | optional, same rules as at register |
 | `bio` | string | optional, up to 160 chars, `""` clears it |
+| `currency` | string | optional, exactly `INR` | `USD` | `EUR` | `GBP` (anything else is `400`) |
 
 Only the fields sent change; anything else (email included) is a `400`. A username someone else holds answers `409`.
+
+**Currency (12 Dec 2026).** The user object the app gets about itself carries `currency` (`null` until the app sends one: it sends the phone's on the next open). Amounts are never converted; only the symbol and digit grouping change. Text the server writes about money uses the reader's currency: pushes and in-app notifications the recipient's saved one (rupees if none), budget and monthly-summary pushes the person's own, Tell Daizo answers and bill scan the request's `X-Currency: INR | USD | EUR | GBP` header (then the saved one, then rupees). Format: symbol then whole units, `₹1,00,000` / `$100,000`. Bill scan reads a bill in the person's currency and gives `amount: null` for any other. A group's own currency is not built yet.
 
 **Response `200`:** `{ "data": { "user" } }`
 
@@ -571,6 +574,10 @@ Leave the group. Fails (`400`) if the caller still has unsettled shares, owed ei
 Optional body: `{ "newAdminId": "<userId>" }`. When the **admin** leaves, the role is handed over: automatically if only one other member remains, otherwise `newAdminId` is required and must be a remaining member. Posts "X left the group" (and "Y is now the group admin") in the chat, notifies the other members, and emits the realtime event `group:member-left` `{ groupId, userId }`.
 
 Group responses carry `admin` (the current admin's user id; falls back to `createdBy` for older groups) and `mutedBy` (ids of members who muted the group).
+
+### `PATCH /groups/:groupId/members/:memberId/role`
+
+**Admin only** (`403 ADMIN_ONLY`). Body `{ "role": "admin" | "member" }`: "Make group admin" / "Dismiss as admin". A group keeps at least one admin (`400 LAST_ADMIN`). Posts the change in the chat and emits `group:changed`. Since 12 Dec 2026 the member it is about (not the one who changed it, not the rest of the group, nobody when someone steps down themselves) gets a push and an in-app notification: title the group name, body "Rajeev made you an admin" / "Rajeev removed you as admin", push data `{ type: "group", groupId }` (the list entry is type `member`). Asking for what is already so changes and sends nothing. **Response `200`:** `{ "data": { "group" } }`
 
 ### `DELETE /groups/:groupId/members/:memberId`
 
@@ -1058,7 +1065,7 @@ Reminder object, as returned by every endpoint here. It is written for the perso
 | `muted` | the caller switched it off for themselves |
 | `rings` | whether it rings on the caller's phone: `enabled`, not `muted`, the caller is in its `audience`, and it is not someone else's reminder in a group the caller has muted. A reminder aimed at the caller by name (they are an assignee, or one of the `people`) rings even in a muted group, like a mention. The app sets an alarm only when this is `true` |
 | `audience` | `me` \| `assignees` \| `everyone` \| `people`: who hears it. `me` always goes with `scope: "me"`, `people` with `scope: "people"`; the other two with `scope: "group"` (everyone in the group **sees** the reminder; with `assignees` only the linked task's assignees are rung, or its creator when nobody is assigned) |
-| `people` | for `scope: "people"`, who it is for: `[{ _id, name, avatar }]` (no email or phone). The creator is not listed but is rung too. `[]` otherwise |
+| `people` | for `scope: "people"`, who it is for: `[{ _id, name, avatar }]` (no email or phone). Only they are rung: the creator too only if they picked themselves (since 12 Dec 2026), and still sees and can edit it. `[]` otherwise |
 | `earlyMinutes` | "Also ring 1 hour before": minutes ahead of `remindAt` it rings as well, or `null` |
 | `earlyOf` | `null` on a normal reminder. The early ring is kept as a second reminder that copies the main one (same title, `subtitle` "In 1 hour", `remindAt` that much earlier) and carries the main one's id here. It appears only in `GET /reminders`, so phones set an alarm for it like any other; lists should show reminders with `earlyOf: null`. It cannot be edited (`400 EARLY_RING`): it follows the main reminder's time, audience, mute and on/off. Deleting it sets the main one's `earlyMinutes` to `null` |
 | `repeatUntil` | for a weekly reminder in a trip with a start date, the end of the trip's last day; otherwise `null` (no end) |
@@ -1106,7 +1113,9 @@ Any subset of `title`, `subtitle`, `remindAt`, `audience`, `scope`, `people`, `e
 
 Any member of the group may edit a shared reminder. Only its creator may change who it is for, `audience`, `scope` or `people` (`403` otherwise); making it private removes its chat card. A new `remindAt` must be in the future.
 
-`scope: "people"` with no `people` keeps a picked reminder's list as it is; switching another reminder to `people` needs the list (`400`). Moving away from `people` clears the list. Members taken off the list get a `remove` silent push and `reminder:changed`.
+`scope: "people"` with no `people` keeps a picked reminder's list as it is; switching another reminder to `people` needs the list (`400`). Moving away from `people` clears the list.
+
+Whoever it no longer rings for after an edit (a new audience, people, time or repeat) gets the silent push `{ type: "reminder-sync", action: "remove", reminderId }` and `reminder:changed`, and their "alarm set" mark (`POST /reminders/armed`) is cleared; those it rings for get `action: "upsert"`. The backup push and the in-app entry at the time are worked out from the reminder as it is then. A delete sends `remove` to everyone who had it. A task's reminder for its assignees follows the task: someone taken off it gets `remove`, someone given it `upsert`.
 
 ### `DELETE /reminders/:reminderId`
 

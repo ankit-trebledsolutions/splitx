@@ -3,7 +3,7 @@ const Expense = require('../models/Expense');
 const Payment = require('../models/Payment');
 const User = require('../models/User');
 const ApiError = require('../utils/ApiError');
-const { rupees } = require('../utils/spendingRules');
+const { money } = require('../utils/money');
 const groupService = require('./group.service');
 const balanceService = require('./balance.service');
 const messageService = require('./message.service');
@@ -101,7 +101,9 @@ const createExpense = async (userId, groupId, payload) => {
     actorId: userId,
     type: 'expense',
     title: 'Expense Added',
-    body: `An expense of ${rupees(expense.amount)} for ${expense.description} was added by ${expense.paidBy.name}.`,
+    // Each member reads the amount in their own currency.
+    body: (currency) =>
+      `An expense of ${money(expense.amount, currency)} for ${expense.description} was added by ${expense.paidBy.name}.`,
     amount: -expense.amount,
     entityId: expense._id,
   });
@@ -217,7 +219,8 @@ const reopenExpense = async (expenseId, userId) => {
           entityId: expense._id,
           type: 'expense',
           title: 'Expense Reopened',
-          body: `${actor?.name ?? 'Someone'} reopened "${expense.description}". Your share of ${rupees(s.amount)} is open again.`,
+          body: (currency) =>
+            `${actor?.name ?? 'Someone'} reopened "${expense.description}". Your share of ${money(s.amount, currency)} is open again.`,
         })
       )
     );

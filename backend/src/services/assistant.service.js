@@ -6,6 +6,8 @@ const AssistantLog = require('../models/AssistantLog');
 const ApiError = require('../utils/ApiError');
 const integrations = require('../integrations/store');
 const { CATEGORIES } = require('../utils/spendingRules');
+const { textCostUsd } = require('../utils/openaiPrices');
+const { money, currencyOf, userCurrency, SYMBOLS, DEFAULT_CURRENCY } = require('../utils/money');
 const { DEFAULT_TZ, validTimeZone, wallClock, instantOf, dayBounds } = require('../utils/taskRules');
 const groupService = require('./group.service');
 const taskService = require('./task.service');
@@ -70,7 +72,8 @@ const whenText = (date, zone, now = new Date()) => {
   return `${day} ${time}`;
 };
 
-const rupeesText = (amount) => `₹${Number(amount).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+// "₹500", "$20": in the currency the app asked in (X-Currency).
+const amountText = (amount, currency) => money(amount, currency);
 
 const LIST_LABELS = { grocery: 'Groceries', todo: 'To-do', packing: 'Packing', work: 'Work', chore: 'Chores', bill: 'Bills' };
 const listLabel = (list) => LIST_LABELS[list] ?? list.charAt(0).toUpperCase() + list.slice(1);
@@ -229,9 +232,11 @@ const openTasksOf = async (user, group) =>
     .limit(30)
     .lean();
 
-const contextFor = ({ user, scope, zone, openTasks }) => ({
+const contextFor = ({ user, scope, zone, openTasks, currency }) => ({
   now: localNow(zone),
   timeZone: zone,
+  // What the person's amounts are in: said back with this symbol.
+  currency: { code: currencyOf(currency) ?? DEFAULT_CURRENCY, symbol: SYMBOLS[currencyOf(currency) ?? DEFAULT_CURRENCY] },
   me: { id: idOf(user), name: user.name },
   group: scope.group ? groupCard(scope.group) : null,
   // Only with no group: where a named group or person could be (spec rule 4).
@@ -246,7 +251,7 @@ const contextFor = ({ user, scope, zone, openTasks }) => ({
  * people from that group, a group the person is in, a list the group has, a
  * task that is open. Null for a draft that cannot be confirmed as it is.
  */
-const shapeDraft = (raw, { user, scope, zone, openTasks, now = new Date() }) => {
+const shapeDraft = (raw, { user, scope, zone, openTasks, now = new Date(), currency: ctxCurrency = DEFAULT_CURRENCY }) => {
   const kind = brain.KINDS.includes(raw?.kind) ? raw.kind : 'unknown';
   if (!COMMITTABLE.has(kind)) return null;
 
@@ -334,9 +339,9 @@ const shapeDraft = (raw, { user, scope, zone, openTasks, now = new Date() }) => 
       const participants = [...new Set((raw.participantIds ?? []).filter((id) => memberById.has(id)))];
       draft.paidBy = { _id: payer.id, name: payer.name };
       draft.split = { type: 'equal', participants: participants.length ? participants : members.map((m) => m.id) };
-      draft.summary = `${rupeesText(draft.amount)} · ${draft.description} · paid by ${payer.id === me ? 'you' : payer.name.split(' ')[0]} · split equally (${draft.split.participants.length})`;
+      draft.summary = `${amountText(draft.amount, ctxCurrency)} · ${draft.description} · paid by ${payer.id === me ? 'you' : payer.name.split(' ')[0]} · split equally (${draft.split.participants.length})`;
     } else {
-      draft.summary = `${rupeesText(draft.amount)} · ${draft.description}`;
+      draft.summary = `${amountText(draft.amount, ctxCurrency)} · ${draft.description}`;
     }
     return draft;
   }
@@ -450,6 +455,9 @@ const itineraryEntryFor = (followUpId, user, group) => {
 const itineraryAnswer = async ({ user, scope, transcript, language, zone, via, log, followUp, followUpId, onSlow }) => {
   const result = await itineraryVoice.ask({ user, group: scope.group, text: transcript, zone, followUp, onSlow });
   Object.assign(log, {
+    // What the itinerary steps cost (understanding, research, planning), on
+    // top of the general step's when that ran first. Web search fees are not in it.
+    ...(result.usage ? { brainUsd: Math.round(((log.brainUsd ?? 0) + textCostUsd(result.model, result.usage)) * 1e6) / 1e6 } : {}),
     inputTokens: result.usage?.inputTokens ?? log.inputTokens,
     outputTokens: result.usage?.outputTokens ?? log.outputTokens,
     reasoningTokens: result.usage?.reasoningTokens ?? log.reasoningTokens,
@@ -489,7 +497,7 @@ const itineraryAnswer = async ({ user, scope, transcript, language, zone, via, l
   };
 };
 
-const ask = async ({ user, text, audio, groupId, tz, source, focus, followUpId, onSlow = null }) => {
+const ask = async ({ user, text, audio, groupId, tz, source, focus, followUpId, onSlow = null, currency = null }) => {
   const started = Date.now();
   const zone = zoneOf(tz);
   const via = source === 'watch' ? 'watch' : 'phone';
@@ -559,7 +567,7 @@ const ask = async ({ user, text, audio, groupId, tz, source, focus, followUpId, 
 
     const openTasks = await openTasksLoading;
     // "In 1 minute" counts from when they asked, not from when the model answered.
-    const ctx = { user, scope, zone, openTasks, now: new Date(started) };
+    const ctx = { user, scope, zone, openTasks, now: new Date(started), currency: currencyOf(currency) ?? userCurrency(user) };
     let thought;
     const brainStarted = Date.now();
     try {

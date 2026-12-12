@@ -209,12 +209,13 @@ const withDb = (name, run) =>
 
 const sign = (userId) => jwt.sign({ sub: String(userId) }, env.jwtSecret, { expiresIn: '1h' });
 
-const call = async (method, url, { as, body, form } = {}) => {
+const call = async (method, url, { as, body, form, headers = {} } = {}) => {
   const res = await fetch(`${base}/api/v1${url}`, {
     method,
     headers: {
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       ...(as ? { Authorization: `Bearer ${sign(as._id)}` } : {}),
+      ...headers,
     },
     body: form ?? (body !== undefined ? JSON.stringify(body) : undefined),
   });
@@ -428,6 +429,35 @@ withDb('grocery items go on the Groceries list, an expense splits like a normal 
   const card = await Message.findOne({ group: group._id, type: 'expense' }).lean();
   assert.equal(card.via, 'phone');
   assert.equal(String(card.meta.expenseId), String(expense._id));
+});
+
+withDb('amounts come back in the currency the app asks in (X-Currency), else the saved one', async () => {
+  const { rishi, group } = await flat();
+  script['20 for coffee'] = (context) => ({
+    language: 'en',
+    question: '',
+    spoken: `Added ${context.currency.symbol}20 for coffee.`,
+    drafts: [{ ...blank, kind: 'expense', amount: 20, description: 'Coffee', category: 'food', paidById: String(rishi._id) }],
+  });
+  const asked = await call('POST', '/assistant/text', {
+    as: rishi,
+    headers: { 'X-Currency': 'USD' },
+    body: { text: '20 for coffee', groupId: String(group._id) },
+  });
+  assert.equal(asked.status, 200);
+  assert.deepEqual(brainCalls.at(-1).context.currency, { code: 'USD', symbol: '$' });
+  assert.equal(asked.data.drafts[0].summary, '$20 · Coffee · paid by you · split equally (3)');
+
+  // No header (an older build): the person's saved currency, then rupees.
+  await User.updateOne({ _id: rishi._id }, { $set: { currency: 'EUR' } });
+  const saved = await call('POST', '/assistant/text', { as: rishi, body: { text: '20 for coffee', groupId: String(group._id) } });
+  assert.equal(saved.data.drafts[0].summary, '€20 · Coffee · paid by you · split equally (3)');
+  const junk = await call('POST', '/assistant/text', {
+    as: rishi,
+    headers: { 'X-Currency': 'BTC' },
+    body: { text: '20 for coffee', groupId: String(group._id) },
+  });
+  assert.equal(junk.data.drafts[0].summary, '€20 · Coffee · paid by you · split equally (3)');
 });
 
 withDb('Just me: a personal reminder rings only for me and tells nobody; a personal expense', async () => {

@@ -75,10 +75,10 @@ Fields (use "" , 0 or [] for anything that does not apply):
 - repeat: "daily", "weekly", "monthly" or "".
 - forIds: member ids the reminder or task is for, matched by name from the group's members. Nicknames and spellings count ("Amaan", "aman bhai" match Aman). "me", "mujhe", "main" is the person themself (their id). If a name matches nobody or more than one member, leave forIds [] and set question, for example "Which Aman? Aman Gupta or Aman Shah". With no group, forIds is [].
 - list: for list_items, one of the group's lists: "grocery" for food and shopping if the group has it, otherwise "todo". With no group: "grocery" for shopping, else "todo".
-- amount: rupees as a number. paidById: who paid (default the person themself). participantIds: who shares it (default everyone in the group; [] with no group). category: one of food, shopping, travel, stay, fun, utilities, health, education, rent, general. description: shop or what it was for ("DMart").
+- amount: as a number, in the person's currency (context "currency"; "500 rupaye", "20 dollars" and "20" are all just the number). paidById: who paid (default the person themself). participantIds: who shares it (default everyone in the group; [] with no group). category: one of food, shopping, travel, stay, fun, utilities, health, education, rent, general. description: shop or what it was for ("DMart").
 - minutes: for a timer. taskId: an open task's id only when the command clearly names it.
 - language: "en", "hi" or "hi-en" (Hinglish), as they spoke.
-- spoken: one short, friendly sentence in the language and script they used, saying what you understood ("Okay, I'll remind Aman on Sunday at 10 AM."). Say the day the way they said it ("kal", "tomorrow", "Sunday"), never a date or weekday you worked out. For unknown, say what you can do: "Try: remind Aman to pay rent on Sunday". For today, leave spoken "" (the server fills it in).
+- spoken: one short, friendly sentence in the language and script they used, saying what you understood ("Okay, I'll remind Aman on Sunday at 10 AM."). Write any money with the context's currency symbol, whole units ("₹500", "$20"). Say the day the way they said it ("kal", "tomorrow", "Sunday"), never a date or weekday you worked out. For unknown, say what you can do: "Try: remind Aman to pay rent on Sunday". For today, leave spoken "" (the server fills it in).
 - question: "" unless you must ask something to go on.`;
 
 const itemSchema = {

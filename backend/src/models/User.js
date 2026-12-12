@@ -4,6 +4,7 @@ const mongoose = require('mongoose');
 // pure-JS bcryptjs wrote, so existing passwords keep working.
 const bcrypt = require('bcrypt');
 const { phoneKey } = require('../utils/contactKeys');
+const { CURRENCIES } = require('../utils/money');
 const { ROLES, ROLE_LIST, ACCESS_LEVEL_LIST } = require('../config/permissions');
 
 const otpSchema = new mongoose.Schema(
@@ -77,6 +78,9 @@ const userSchema = new mongoose.Schema(
       maxlength: 20,
     },
     phone: { type: String, trim: true, maxlength: 20 },
+    // ₹, $, € or £ for this person's amounts (12 Dec 2026). Not set for
+    // accounts from before it: the app sends the phone's own on next open.
+    currency: { type: String, enum: CURRENCIES },
     // The phone number as contacts are matched against it: its last ten
     // digits (utils/contactKeys). Kept in step with `phone` on every save;
     // never sent to anyone.
@@ -231,6 +235,8 @@ userSchema.methods.toJSON = function toJSON() {
   // group member shown with just a name and a picture gets no extra keys.
   if (this.isSelected('email')) obj.email = obj.email ?? null;
   if (this.isSelected('verifiedPhone')) obj.verifiedPhone = obj.verifiedPhone ?? null;
+  // Null until the app has sent one, so it knows to send the phone's.
+  if (this.isSelected('currency')) obj.currency = obj.currency ?? null;
   // An account made by phone number, still on its stand-in name.
   if (this.isSelected('namePending')) obj.needsName = this.namePending === true;
   // Older accounts have no flag and are treated as verified everywhere.

@@ -7,8 +7,11 @@ require('../testkit/safeEnv');
  *     alarm, and the backup push at the time goes to any whose phone did not
  *     confirm it.
  *   - "Pick": a group reminder for chosen members (scope 'people'). Only
- *     members can be picked, it rings for them and the creator, and the list
+ *     members can be picked, it rings for them alone (not its creator unless
+ *     they picked themselves: "Reminder fixes", 12 Dec 2026), and the list
  *     shows who it is for (name and photo only).
+ *   - Editing or deleting one takes the alarm off every phone that no longer
+ *     should ring, and a task's reminder follows its assignees.
  *   - GET /app/release says the server can do it (features.reminderPeople).
  *
  * Needs MongoDB on 127.0.0.1:27017 (skipped otherwise). Pushes and sockets are
@@ -238,11 +241,15 @@ withDb('"Pick" makes a reminder for the people chosen, shown with their names', 
   const reminder = res.body.data.reminder;
   assert.equal(reminder.scope, 'people');
   assert.equal(reminder.audience, 'people');
-  assert.equal(reminder.rings, true); // the creator's own
+  // Rishi did not pick himself: he sees it and can change it, but it does not ring for him.
+  assert.equal(reminder.rings, false);
   assert.deepEqual(reminder.people, [{ _id: String(rajeev._id), name: 'Rajeev Singh', avatar: null }]);
 
-  // It rings for Rishi and Rajeev (whose muted group does not silence it), not Cara.
-  assert.deepEqual(ids(syncs('upsert')[0].to), ids([rishi._id, rajeev._id]));
+  // It rings for Rajeev alone (his muted group does not silence it): not Rishi, not Cara.
+  assert.deepEqual(syncs('upsert')[0].to, [String(rajeev._id)]);
+  assert.equal(pushes.some((p) => p.silent && p.to.includes(String(rishi._id))), false);
+  const ofRishi = (await call('GET', '/api/v1/reminders', rishi._id)).body.data.reminders.find((r) => r._id === reminder._id);
+  assert.equal(ofRishi.rings, false);
   assert.ok(toldDirectly().has(String(rajeev._id)));
 
   const ofRajeev = (await call('GET', '/api/v1/reminders', rajeev._id)).body.data.reminders.find((r) => r._id === reminder._id);
@@ -312,8 +319,9 @@ withDb('changing who is picked moves the alarm, and only the creator can', async
   const moved = await call('PATCH', `/api/v1/reminders/${id}`, rishi._id, { scope: 'people', people: [String(cara._id)] });
   assert.equal(moved.status, 200);
   assert.deepEqual(moved.body.data.reminder.people.map((p) => p.name), ['Cara']);
-  assert.deepEqual(ids(syncs('upsert')[0].to), ids([rishi._id, cara._id]));
-  assert.deepEqual(syncs('remove')[0].to, [String(rajeev._id)]);
+  assert.deepEqual(syncs('upsert')[0].to, [String(cara._id)]);
+  // Rajeev drops it, and so does Rishi in case his phone has it from before 12 Dec.
+  assert.deepEqual(ids(syncs('remove')[0].to), ids([rajeev._id, rishi._id]));
   // Rajeev's open list hears of it as well, so it drops off his screen.
   assert.ok(toldDirectly().has(String(rajeev._id)));
   assert.ok(toldDirectly().has(String(cara._id)));
@@ -343,15 +351,24 @@ withDb('at the time, a picked reminder is listed and pushed only for the people 
     people: [String(rajeev._id)],
   });
   const id = made.body.data.reminder._id;
-  await call('POST', '/api/v1/reminders/armed', rishi._id, { ids: [id] });
 
   pushes = [];
   await reminderSweep.sweepOnce(new Date(Date.now() + 2 * 60 * 1000));
   const backup = pushes.filter((p) => !p.silent && p.message.data?.reminderId === id && p.to.length);
-  // Rishi's phone has it set; Rajeev's did not say so.
+  // Only Rajeev: Rishi set it for him, so Rishi's phone shows nothing.
   assert.deepEqual(backup.map((p) => p.to), [[String(rajeev._id)]]);
   const listed = await Notification.find({ title: 'Reminder', body: '"Check out" is due now.' }).distinct('user');
-  assert.deepEqual(ids(listed), ids([rishi._id, rajeev._id]));
+  assert.deepEqual(ids(listed), [String(rajeev._id)]);
+
+  // Picking himself as well makes it his too.
+  const both = await call('POST', `/api/v1/groups/${group._id}/reminders`, rishi._id, {
+    title: 'Both of us',
+    remindAt: soon(1),
+    scope: 'people',
+    people: [String(rajeev._id), String(rishi._id)],
+  });
+  assert.equal(both.body.data.reminder.rings, true);
+  assert.equal(ids(syncs('upsert').at(-1).to).join(), ids([rishi._id, rajeev._id]).join());
   assert.equal(listed.map(String).includes(String(cara._id)), false);
 });
 
@@ -371,6 +388,98 @@ withDb('the early ring and a member leaving keep the people in step', async () =
 
   await reminderService.forgetMember(group._id, cara._id);
   assert.deepEqual((await Reminder.findById(id).lean()).people.map(String), [String(rajeev._id)]);
+});
+
+withDb('Everyone, then only Rajeev, then Everyone again: every phone follows, and a delete clears them all', async () => {
+  const { rishi, rajeev, cara, group } = await team();
+  const made = await call('POST', `/api/v1/groups/${group._id}/reminders`, rishi._id, {
+    title: 'Dinner',
+    remindAt: soon(5),
+    scope: 'group',
+  });
+  const id = made.body.data.reminder._id;
+  // Every phone (Rajeev's group is muted, so not his) confirmed the alarm.
+  for (const person of [rishi, cara]) await call('POST', '/api/v1/reminders/armed', person._id, { ids: [id] });
+
+  // By mistake for Everyone: now only Rajeev.
+  events = [];
+  pushes = [];
+  const onlyRajeev = await call('PATCH', `/api/v1/reminders/${id}`, rishi._id, { scope: 'people', people: [String(rajeev._id)] });
+  assert.equal(onlyRajeev.status, 200);
+  assert.deepEqual(syncs('upsert')[0].to, [String(rajeev._id)]);
+  assert.deepEqual(ids(syncs('remove')[0].to), ids([rishi._id, cara._id]));
+  for (const person of [rishi, cara]) assert.ok(toldDirectly().has(String(person._id)));
+  // Their "my phone has it" marks are gone too.
+  assert.deepEqual((await Reminder.findById(id).lean()).armedBy, []);
+
+  // At the time it is Rajeev's alone, whatever the phones still hold.
+  pushes = [];
+  await reminderSweep.sweepOnce(new Date(Date.now() + 6 * 60 * 1000));
+  const backup = pushes.filter((p) => !p.silent && p.message.data?.reminderId === id && p.to.length);
+  assert.deepEqual(backup.map((p) => p.to), [[String(rajeev._id)]]);
+  const listed = await Notification.find({ title: 'Reminder', body: '"Dinner" is due now.' }).distinct('user');
+  assert.deepEqual(ids(listed), [String(rajeev._id)]);
+
+  // Back to Everyone: every member's phone is told again.
+  const second = await call('POST', `/api/v1/groups/${group._id}/reminders`, rishi._id, {
+    title: 'Lunch',
+    remindAt: soon(5),
+    scope: 'people',
+    people: [String(rajeev._id)],
+  });
+  const id2 = second.body.data.reminder._id;
+  pushes = [];
+  const everyone = await call('PATCH', `/api/v1/reminders/${id2}`, rishi._id, { scope: 'group' });
+  assert.equal(everyone.status, 200);
+  // Rajeev's muted group: a reminder for everyone stays quiet for him.
+  assert.deepEqual(ids(syncs('upsert')[0].to), ids([rishi._id, cara._id]));
+  assert.deepEqual(syncs('remove')[0]?.to ?? [], [String(rajeev._id)]);
+
+  // Deleted: everyone who had it drops it.
+  pushes = [];
+  const gone = await call('DELETE', `/api/v1/reminders/${id2}`, rishi._id);
+  assert.equal(gone.status, 200);
+  assert.deepEqual(ids(syncs('remove')[0].to), ids([rishi._id, rajeev._id, cara._id]));
+  pushes = [];
+  await reminderSweep.sweepOnce(new Date(Date.now() + 6 * 60 * 1000));
+  assert.equal(pushes.filter((p) => !p.silent && p.message.data?.reminderId === id2 && p.to.length).length, 0);
+});
+
+withDb("a task given to someone else moves its alarm: the old assignee's phone drops it", async () => {
+  const { rishi, rajeev, cara, group } = await team();
+  const task = await Task.create({ group: group._id, title: 'Fuel', createdBy: rishi._id, assignees: [rajeev._id] });
+  const made = await call('POST', `/api/v1/groups/${group._id}/reminders`, rishi._id, {
+    title: 'Fuel',
+    remindAt: soon(5),
+    audience: 'assignees',
+    task: String(task._id),
+  });
+  const id = made.body.data.reminder._id;
+  // Rishi gave it away: his own phone is never told to ring.
+  assert.equal(made.body.data.reminder.rings, false);
+  assert.deepEqual(syncs('upsert')[0].to, [String(rajeev._id)]);
+  await call('POST', '/api/v1/reminders/armed', rajeev._id, { ids: [id] });
+
+  events = [];
+  pushes = [];
+  const moved = await call('PATCH', `/api/v1/tasks/${task._id}`, rishi._id, { assignees: [String(cara._id)] });
+  assert.equal(moved.status, 200);
+  assert.deepEqual(syncs('upsert')[0].to, [String(cara._id)]);
+  assert.deepEqual(syncs('remove')[0].to, [String(rajeev._id)]);
+  assert.ok(toldDirectly().has(String(rajeev._id)));
+  assert.ok(toldDirectly().has(String(cara._id)));
+  assert.deepEqual((await Reminder.findById(id).lean()).armedBy, []);
+
+  const ofCara = (await call('GET', '/api/v1/reminders', cara._id)).body.data.reminders.find((r) => r._id === id);
+  assert.equal(ofCara.rings, true);
+  const ofRajeev = (await call('GET', '/api/v1/reminders', rajeev._id)).body.data.reminders.find((r) => r._id === id);
+  assert.equal(ofRajeev.rings, false);
+
+  // Cara's phone did not confirm: at the time she gets the backup push, nobody else.
+  pushes = [];
+  await reminderSweep.sweepOnce(new Date(Date.now() + 6 * 60 * 1000));
+  const backup = pushes.filter((p) => !p.silent && p.message.data?.reminderId === id && p.to.length);
+  assert.deepEqual(backup.map((p) => p.to), [[String(cara._id)]]);
 });
 
 // ---------------------------------------------------------------- the switch

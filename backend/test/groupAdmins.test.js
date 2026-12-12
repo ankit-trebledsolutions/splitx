@@ -21,6 +21,9 @@ const app = require('../src/app');
 const User = require('../src/models/User');
 const Group = require('../src/models/Group');
 const Message = require('../src/models/Message');
+const Notification = require('../src/models/Notification');
+const pushService = require('../src/services/push.service');
+const realtime = require('../src/realtime/socket');
 const { adminIdsOf, isGroupAdmin } = require('../src/utils/groupAdmins');
 const { fillAdmins } = require('../src/migrations/groupAdmins');
 
@@ -170,6 +173,45 @@ withDb('an admin makes a member an admin: the list, GET /groups and the chat all
   const again = await role(group, aman, rishi, 'admin');
   assert.equal(again.status, 200);
   assert.deepEqual(await chatTexts(group), ['Rishi made Aman an admin']);
+});
+
+withDb('the person made or dismissed as admin is told, and nobody else (12 Dec 2026)', async (t) => {
+  const { rishi, aman, chen, group } = await trip();
+  const pushes = [];
+  const events = [];
+  t.mock.method(pushService, 'sendToUsers', (to, message) => pushes.push({ to: to.map(String), message }));
+  t.mock.method(realtime, 'emitToGroup', (groupId, event) => events.push({ groupId: String(groupId), event }));
+  const listOf = async (who) =>
+    (await Notification.find({ user: who._id, group: group._id }).lean()).map((n) => `${n.type}|${n.title}|${n.body}`);
+
+  await role(group, aman, rishi, 'admin');
+  assert.deepEqual(pushes, [
+    {
+      to: [String(aman._id)],
+      message: { title: 'Goa', body: 'Rishi made you an admin', data: { type: 'group', groupId: String(group._id) } },
+    },
+  ]);
+  assert.deepEqual(await listOf(aman), ['member|Goa|Rishi made you an admin']);
+  assert.deepEqual(await listOf(rishi), []);
+  assert.deepEqual(await listOf(chen), []);
+  // Anyone with the group open sees the badge straight away.
+  assert.ok(events.some((e) => e.event === 'group:changed' && e.groupId === String(group._id)));
+
+  // Already an admin: nothing new.
+  await role(group, aman, rishi, 'admin');
+  assert.equal(pushes.length, 1);
+
+  // Dismissed: told the same way.
+  await role(group, aman, rishi, 'member');
+  assert.deepEqual(pushes[1].to, [String(aman._id)]);
+  assert.equal(pushes[1].message.body, 'Rishi removed you as admin');
+  assert.deepEqual(await listOf(aman), ['member|Goa|Rishi made you an admin', 'member|Goa|Rishi removed you as admin']);
+
+  // Stepping down yourself tells nobody.
+  await role(group, aman, rishi, 'admin');
+  await role(group, aman, aman, 'member');
+  assert.equal(pushes.length, 3);
+  assert.deepEqual(await listOf(chen), []);
 });
 
 withDb('only an admin may change who is an admin', async () => {

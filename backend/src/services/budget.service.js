@@ -10,9 +10,13 @@ const {
   daysLeftInMonth,
   wallClock,
   zoneOf,
-  rupees,
   percentOf,
 } = require('../utils/spendingRules');
+const { money, userCurrency } = require('../utils/money');
+const User = require('../models/User');
+
+// The person's saved currency, for text about their own money.
+const currencyOfUser = async (userId) => userCurrency(await User.findById(userId).select('currency').lean());
 
 /**
  * Budgets that ring (spec 3.6, screen 8). A limit per category, a "ring me
@@ -60,9 +64,9 @@ const daysLeftText = (days) => {
 };
 
 // "Shopping budget" / "You've used 97% (₹3,900 of ₹4,000). 27 days left this month."
-const budgetMessage = ({ category, percent, spent, limit, daysLeft }) => ({
+const budgetMessage = ({ category, percent, spent, limit, daysLeft, currency }) => ({
   title: `${categoryLabel(category)} budget`,
-  body: `You've used ${percent}% (${rupees(spent)} of ${rupees(limit)}). ${daysLeftText(daysLeft)}`,
+  body: `You've used ${percent}% (${money(spent, currency)} of ${money(limit, currency)}). ${daysLeftText(daysLeft)}`,
 });
 
 /**
@@ -114,8 +118,17 @@ const checkBudgets = async (userId, { categories, date }) => {
       if (!claimed.modifiedCount) continue;
 
       const data = { type: 'budget', category: budget.category, percent, spent, limit: budget.limit, month };
+      // eslint-disable-next-line no-await-in-loop
+      const currency = await currencyOfUser(userId);
       pushService.sendToUsers([userId], {
-        ...budgetMessage({ category: budget.category, percent, spent, limit: budget.limit, daysLeft: daysLeftInMonth(zone) }),
+        ...budgetMessage({
+          category: budget.category,
+          percent,
+          spent,
+          limit: budget.limit,
+          daysLeft: daysLeftInMonth(zone),
+          currency,
+        }),
         data,
       });
       rung.push(data);
@@ -157,9 +170,10 @@ const sendSummary = async (doc, month) => {
   const summary = await spendingService.monthSummary(doc.user, { month, tz: doc.tz });
   if (!summary.total) return false;
   const top = summary.byCategory[0];
+  const currency = await currencyOfUser(doc.user);
   pushService.sendToUsers([doc.user], {
     title: `${monthName(month)} spending`,
-    body: `${monthName(month)}: you spent ${rupees(summary.total)}.${
+    body: `${monthName(month)}: you spent ${money(summary.total, currency)}.${
       top ? ` ${categoryLabel(top.category)} was the biggest.` : ''
     } Tap to see more.`,
     data: { type: 'spending_summary', month },

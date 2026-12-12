@@ -112,10 +112,11 @@ const audienceOf = (reminder) => {
   const members = reminder.group.members.map(idOf);
   if (kind === 'everyone') return members;
   if (kind === 'people') {
-    // The people picked who are still in the group, and whoever set it.
+    // Only the people picked who are still in the group. Whoever set it is
+    // one of them only if they picked themselves (Rishi's brief, 12 Dec 2026):
+    // they still see it in the group's list and can change it.
     const picked = new Set((reminder.people ?? []).map(idOf));
-    const chosen = members.filter((id) => picked.has(id));
-    return [...new Set([creatorId(reminder), ...chosen])];
+    return members.filter((id) => picked.has(id));
   }
   const assigned = new Set((reminder.assignees ?? []).map(idOf));
   const picked = members.filter((id) => assigned.has(id));
@@ -136,6 +137,29 @@ const ringsFor = (reminder, userId) => {
 };
 
 const ringersOf = (reminder) => audienceOf(reminder).filter((id) => ringsFor(reminder, id));
+
+/**
+ * Everyone whose phone may have this alarm set: those it is for, and for a
+ * picked one also whoever set it (until 12 Dec 2026 it rang for them too).
+ * Telling a phone to drop an alarm it does not have changes nothing.
+ */
+const holdersOf = (reminder) => {
+  const ids = audienceOf(reminder);
+  return audienceKind(reminder) === 'people' ? [...new Set([...ids, creatorId(reminder)])] : ids;
+};
+
+/**
+ * Those dropped from a reminder: their phones drop the alarm, and their
+ * "my phone has it set" mark goes too, so nothing at the time reaches them
+ * and, if they are added back, they are asked to confirm again.
+ */
+const dropFrom = async (reminder, ids) => {
+  const gone = [...new Set(ids.map(String))];
+  if (!gone.length) return;
+  reminderSync.remove(gone, reminder._id);
+  reminder.armedBy = (reminder.armedBy ?? []).filter((id) => !gone.includes(String(id)));
+  await Reminder.updateOne({ _id: reminder._id }, { $pull: { armedBy: { $in: gone } } }, { timestamps: false });
+};
 
 // What a phone needs to set the alarm. The same for everyone it rings for.
 const alarmOf = (reminder) => ({
@@ -355,13 +379,13 @@ const syncEarly = async (parent) => {
   if (!at) {
     if (child) {
       await child.deleteOne();
-      reminderSync.remove(audienceOf(child), child._id);
+      reminderSync.remove(holdersOf(child), child._id);
     }
     return null;
   }
 
   const early = child ?? new Reminder({ earlyOf: parent._id, createdBy: creatorId(parent) });
-  const before = child ? ringersOf(child) : [];
+  const before = child ? [...new Set([...ringersOf(child), ...holdersOf(child)])] : [];
   const moved = !child || child.remindAt.getTime() !== at.getTime();
   early.set({
     group: parent.group ? idOf(parent.group) : null,
@@ -390,7 +414,7 @@ const syncEarly = async (parent) => {
 
   const ringers = ringersOf(early);
   reminderSync.upsert(ringers, alarmOf(early));
-  reminderSync.remove(before.filter((id) => !ringers.includes(id)), early._id);
+  await dropFrom(early, before.filter((id) => !ringers.includes(id)));
   return early;
 };
 
@@ -509,7 +533,7 @@ const updateReminder = async (reminderId, userId, payload, { tz } = {}) => {
       code: 'EARLY_RING',
     });
   }
-  const before = { scope: reminder.scope, ringers: ringersOf(reminder), audience: audienceOf(reminder) };
+  const before = { scope: reminder.scope, ringers: ringersOf(reminder), audience: audienceOf(reminder), holders: holdersOf(reminder) };
 
   // A one-off that already rang and is now made to repeat has turns still to
   // come: the sweep must pick it up again to move it on.
@@ -583,7 +607,8 @@ const updateReminder = async (reminderId, userId, payload, { tz } = {}) => {
     else reminderSync.remove([userId], reminder._id);
   } else {
     reminderSync.upsert(ringers, alarmOf(reminder));
-    reminderSync.remove(before.ringers.filter((id) => !ringers.includes(id)), reminder._id);
+    // Anyone whose phone may still have it and is no longer one it rings for.
+    await dropFrom(reminder, [...before.ringers, ...before.holders].filter((id) => !ringers.includes(String(id))));
   }
   // The early ring follows: its time, who it is for, on or off, muted or not.
   await syncEarly(reminder);
@@ -591,7 +616,7 @@ const updateReminder = async (reminderId, userId, payload, { tz } = {}) => {
   const now = audienceOf(reminder);
   broadcast(reminder, {
     toGroup: scopeChanged || reminder.scope === 'group',
-    alsoTo: before.audience.filter((id) => !now.includes(id)),
+    alsoTo: [...new Set([...before.audience, ...before.holders])].filter((id) => !now.includes(id)),
   });
 
   return present(reminder, userId);
@@ -631,7 +656,7 @@ const copyForTask = async (reminder, task, remindAt) => {
 const removeEverywhere = async (reminder) => {
   await messageService.deleteForEntity('reminder', reminder._id);
   await reminder.deleteOne();
-  reminderSync.remove(audienceOf(reminder), reminder._id);
+  reminderSync.remove(holdersOf(reminder), reminder._id);
   if (reminder.earlyOf) {
     // Only the early ring was removed: the main reminder stops asking for one.
     await Reminder.updateOne({ _id: reminder.earlyOf }, { $set: { earlyMinutes: null } }, { timestamps: false });
@@ -685,13 +710,15 @@ const syncForTask = async (task) => {
   const reminders = await Reminder.find({ task: task._id, earlyOf: null }).populate(WITH);
   for (const reminder of reminders) {
     const before = ringersOf(reminder);
+    const listedBefore = audienceOf(reminder);
     reminder.assignees = (task.assignees ?? []).map((user) => user?._id ?? user);
     await reminder.save();
     if (audienceKind(reminder) === 'assignees') {
       const ringers = ringersOf(reminder);
       reminderSync.upsert(ringers, alarmOf(reminder));
-      reminderSync.remove(before.filter((id) => !ringers.includes(id)), reminder._id);
-      broadcast(reminder);
+      await dropFrom(reminder, before.filter((id) => !ringers.includes(id)));
+      // Someone taken off the task hears of it straight away, as the new ones do.
+      broadcast(reminder, { alsoTo: listedBefore.filter((id) => !audienceOf(reminder).includes(id)) });
     }
     await syncEarly(reminder);
   }
@@ -755,6 +782,7 @@ module.exports = {
   earlyTimeFor,
   ringsFor,
   ringersOf,
+  holdersOf,
   alarmOf,
   present,
   repeatUntilFor,

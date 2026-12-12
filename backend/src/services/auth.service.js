@@ -662,7 +662,7 @@ const getInviteCode = async (userId) => {
  * and Edit Profile later. Only the fields sent are changed. Email is not
  * editable here, since changing it would need the address verified again.
  */
-const updateProfile = async (userId, { name, username, phone, bio }) => {
+const updateProfile = async (userId, { name, username, phone, bio, currency }) => {
   const user = await User.findById(userId);
   if (!user) throw ApiError.notFound('User not found');
 
@@ -681,6 +681,7 @@ const updateProfile = async (userId, { name, username, phone, bio }) => {
   // takes an SMS, through POST /auth/phone/link.
   if (phone !== undefined) user.phone = normalizePhone(phone);
   if (bio !== undefined) user.bio = bio;
+  if (currency !== undefined) user.currency = currency;
 
   try {
     // A Google account has no password and would fail full validation; the
