@@ -13,6 +13,8 @@ import { creditsLabel } from '../data/wallet';
 import { dark, radius, spacing } from '../theme';
 
 const AMBER = '#F5B342';
+const SPEAKER_OFF = '#FF5A5F';
+const SPEAKER_ON = '#00C4D0';
 // Clears the SDK's call controls (44pt buttons with 12pt above and below).
 const LOW_NOTICE_LIFT = 68 + spacing.md;
 const CLOSE_HIT_SLOP = { top: 10, bottom: 10, left: 10, right: 10 };
@@ -25,7 +27,8 @@ const SelfView = (props) => {
   return (
     <FloatingParticipantView
       {...props}
-      draggableContainerStyle={{ marginTop: insets.top + spacing.sm }}
+      // Below the minimize and speaker buttons as well as the status bar.
+      draggableContainerStyle={{ marginTop: Math.max(insets.top, spacing.xl + 40) + spacing.sm }}
     />
   );
 };
@@ -73,7 +76,7 @@ const CreditsLowNotice = ({ onClose }) => {
 // running and shows the minimized bar in the chat — only Hang up ends it, or
 // the server ending it for everyone.
 const CallScreen = ({ navigation }) => {
-  const { call, groupName, status, error, billing, creditsLow, leave, dismissCreditsLow } =
+  const { call, groupName, status, error, billing, creditsLow, leave, dismissCreditsLow, speakerOn, toggleSpeaker } =
     useActiveCall();
   const insets = useSafeAreaInsets();
 
@@ -131,6 +134,18 @@ const CallScreen = ({ navigation }) => {
           activeOpacity={0.8}
         >
           <Ionicons name="chevron-down" size={22} color="#FFFFFF" />
+        </TouchableOpacity>
+        {/* Loudspeaker on or off: red with a line through it while off (sound at
+            the ear), teal while the sound comes out of the speaker. */}
+        <TouchableOpacity
+          style={[styles.speaker, speakerOn && styles.speakerOn]}
+          onPress={toggleSpeaker}
+          activeOpacity={0.8}
+          accessibilityRole="switch"
+          accessibilityState={{ checked: speakerOn }}
+          accessibilityLabel="Speaker"
+        >
+          <Ionicons name={speakerOn ? 'volume-high' : 'volume-mute'} size={20} color={speakerOn ? '#04121C' : SPEAKER_OFF} />
         </TouchableOpacity>
       </StreamCall>
     </View>
@@ -190,6 +205,21 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.45)',
     zIndex: 20,
   },
+  speaker: {
+    position: 'absolute',
+    top: spacing.xl,
+    right: spacing.md,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,90,95,0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,90,95,0.55)',
+    zIndex: 20,
+  },
+  speakerOn: { backgroundColor: SPEAKER_ON, borderColor: SPEAKER_ON },
   fallback: {
     flex: 1,
     backgroundColor: dark.background,

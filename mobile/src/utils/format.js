@@ -1,8 +1,14 @@
-// Every amount on screen is whole rupees (Rishi, 9 Dec 2026: "remove the decimal
-// everywhere"). Stored amounts keep their paise; only the display rounds.
-const wholeRupees = (amount) => Math.round(Math.abs(Number(amount) || 0)).toLocaleString('en-IN');
+import { getCurrency } from './currency';
 
-export const formatMoney = (amount, currency = '₹') => `${currency}${wholeRupees(amount)}`;
+// Every amount on screen is whole units (Rishi, 9 Dec 2026: "remove the decimal
+// everywhere"). Stored amounts keep their paise; only the display rounds. The
+// symbol and the grouping (1,00,000 or 100,000) follow the person's currency
+// (Profile > Currency, utils/currency.js).
+export const groupDigits = (amount) =>
+  Math.round(Math.abs(Number(amount) || 0)).toLocaleString(getCurrency().locale);
+const wholeRupees = groupDigits;
+
+export const formatMoney = (amount, currency = getCurrency().symbol) => `${currency}${wholeRupees(amount)}`;
 
 export const formatDate = (value) =>
   new Date(value).toLocaleDateString(undefined, {
@@ -11,7 +17,7 @@ export const formatDate = (value) =>
     year: 'numeric',
   });
 
-export const usd = (amount = 0) => `₹${wholeRupees(amount)}`;
+export const usd = (amount = 0) => `${getCurrency().symbol}${wholeRupees(amount)}`;
 
 // "2 – 10 Sep" / "28 Sep – 3 Oct" / "2 Sep" / "28 Dec 2026 – 3 Jan 2027"
 export const formatDateRange = (startValue, endValue) => {
@@ -100,6 +106,6 @@ export const shortName = (name = '') => {
 };
 
 // "₹63,508": whole rupees only, for headline totals where paise just add clutter.
-export const rupeesRound = (amount = 0) => `₹${wholeRupees(amount)}`;
+export const rupeesRound = (amount = 0) => `${getCurrency().symbol}${wholeRupees(amount)}`;
 
-export const rupees = (amount = 0) => `₹${wholeRupees(amount)}`;
+export const rupees = (amount = 0) => `${getCurrency().symbol}${wholeRupees(amount)}`;

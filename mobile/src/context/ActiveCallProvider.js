@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform, PermissionsAndroid } from 'react-native';
-import { CallingState } from '@stream-io/video-react-native-sdk';
+import { CallingState, callManager } from '@stream-io/video-react-native-sdk';
 import { useStreamClient } from './StreamVideoProvider';
 import { useSocket } from './SocketProvider';
 import { useAuth } from './AuthContext';
@@ -9,6 +9,7 @@ import { isOldServer, postCallEvent, prepareCall, startCall } from '../api/strea
 import { ensureCallPermissions } from '../components/AlarmPermissionSheet';
 import { isNoCredits, showCallEndedNoCredits, showNoCredits } from '../components/NoCreditsSheet';
 import { callsSupported, setActiveCall } from '../utils/incomingCalls';
+import { startRingback, stopRingback } from '../utils/ringback';
 
 // Android needs runtime consent for the camera/mic before a call can open them;
 // iOS prompts on first use via the Info.plist strings. A voice call only needs
@@ -43,6 +44,10 @@ const REASON_WAIT_MS = 60 * 1000;
 const LOW_GRACE_MS = 60 * 1000;
 const LOW_FALLBACK_MS = 2 * 60 * 1000;
 
+// The caller hears "ring ring" for as long as the others' phones ring: the
+// server's RING_SECONDS (backend/src/services/callRing.service.js).
+const RINGBACK_MS = 45 * 1000;
+
 /**
  * Holds the call the user is currently in, above the navigator, so it keeps
  * running when they leave the call screen to browse the chat (WhatsApp-style
@@ -68,6 +73,9 @@ export const ActiveCallProvider = ({ children }) => {
   const [billing, setBilling] = useState(null);
   // The server's warning that the next block cannot be paid: { endsAt }.
   const [creditsLow, setCreditsLow] = useState(null);
+  // Loudspeaker or earpiece. A voice call starts at the ear like a phone call,
+  // a video call on the loudspeaker; the call screen's speaker button switches.
+  const [speakerOn, setSpeakerOn] = useState(false);
 
   // The call this phone is in, for the handlers below that outlive a render:
   // { call, groupId, leaving, endedByServer }. Whoever lets go of it first
@@ -110,6 +118,9 @@ export const ActiveCallProvider = ({ children }) => {
     setError(null);
     setBilling(null);
     setCreditsLow(null);
+    setSpeakerOn(false);
+    stopRingback();
+    callManager.stop();
   }, []);
 
   // Lets go of a call this phone was in. `announce`: we were the last one in
@@ -205,16 +216,27 @@ export const ActiveCallProvider = ({ children }) => {
         // the others are still being rung.
         if (audioOnly) await nextCall.camera.disable();
         else await nextCall.camera.enable();
+        // Where the sound comes out, set before joining so it starts there.
+        callManager.start({ audioRole: 'communicator', deviceEndpointType: audioOnly ? 'earpiece' : 'speaker' });
         // The server has made the call already; a phone is not allowed to.
         await nextCall.join({ create: !prepared });
+        try {
+          callManager.speaker.setForceSpeakerphoneOn(!audioOnly);
+        } catch {
+          /* the start config above already routed it */
+        }
+        setSpeakerOn(!audioOnly);
 
-        activeRef.current = { call: nextCall, groupId: targetGroupId };
+        // ringingOut: this phone started the call and is ringing the others.
+        activeRef.current = { call: nextCall, groupId: targetGroupId, ringingOut: isFirst && !answering };
         setCall(nextCall);
         setStatus('joined');
         if (bill?.billed) setBilling({ price: bill.price, blockMinutes: bill.blockMinutes });
 
         // Also what makes the other members' phones ring.
         if (isFirst) postCallEvent(targetGroupId, 'started', { video: !audioOnly }).catch(() => {});
+        // And the caller hears it ring, so they know the call is going through.
+        if (isFirst && !answering) startRingback();
       } catch (err) {
         setError(err);
         setStatus('error');
@@ -278,6 +300,22 @@ export const ActiveCallProvider = ({ children }) => {
     };
   }, [call, release]);
 
+  // The caller's "ring ring" stops when someone answers, when the others'
+  // phones stop ringing, or with the call (clear() stops it too).
+  useEffect(() => {
+    const active = activeRef.current;
+    if (!call || active?.call !== call || !active.ringingOut) return undefined;
+    const timer = setTimeout(stopRingback, RINGBACK_MS);
+    const subscription = call.state.remoteParticipants$.subscribe((others) => {
+      if (others.length > 0) stopRingback();
+    });
+    return () => {
+      clearTimeout(timer);
+      subscription.unsubscribe();
+      stopRingback();
+    };
+  }, [call]);
+
   // Credits for a call, from the server to the person paying for it.
   useEffect(() => {
     if (!socket || !connected) return undefined;
@@ -330,6 +368,18 @@ export const ActiveCallProvider = ({ children }) => {
 
   const dismissCreditsLow = useCallback(() => setCreditsLow(null), []);
 
+  const toggleSpeaker = useCallback(() => {
+    setSpeakerOn((on) => {
+      const next = !on;
+      try {
+        callManager.speaker.setForceSpeakerphoneOn(next);
+      } catch {
+        return on;
+      }
+      return next;
+    });
+  }, []);
+
   const value = useMemo(
     () => ({
       call,
@@ -342,8 +392,10 @@ export const ActiveCallProvider = ({ children }) => {
       join,
       leave,
       dismissCreditsLow,
+      speakerOn,
+      toggleSpeaker,
     }),
-    [call, groupId, groupName, status, error, billing, creditsLow, join, leave, dismissCreditsLow]
+    [call, groupId, groupName, status, error, billing, creditsLow, join, leave, dismissCreditsLow, speakerOn, toggleSpeaker]
   );
 
   return <ActiveCallContext.Provider value={value}>{children}</ActiveCallContext.Provider>;

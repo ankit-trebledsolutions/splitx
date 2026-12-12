@@ -44,6 +44,14 @@ export const accountSettings = [
     value: 'Dark',
   },
   {
+    // ₹, $, € or £, set from where the phone is until the person picks one.
+    // Opens the Currency sheet (ProfileScreen); the value is the current one.
+    key: 'currency',
+    icon: 'cash',
+    label: 'Currency',
+    value: 'Indian Rupee (₹)',
+  },
+  {
     // The value is the balance once it has loaded (ProfileScreen).
     key: 'wallet',
     icon: 'wallet',

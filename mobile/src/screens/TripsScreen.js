@@ -81,7 +81,9 @@ const ProgressBar = ({ value, color, track }) => {
 // frame and no page header of its own.
 const EmbeddedFrame = ({ children }) => <View style={{ flex: 1 }}>{children}</View>;
 
-const TripsScreen = ({ navigation, embedded = false, onScroll, padTop = 0 }) => {
+// onlyIds: the Groups filter ("Created by me", "I'm an admin") is on, so only
+// these trips show. Null shows every trip.
+const TripsScreen = ({ navigation, embedded = false, onlyIds = null, onScroll, padTop = 0 }) => {
   const Frame = embedded ? EmbeddedFrame : DarkScreen;
   const theme = useTheme();
   const styles = useStyles(makeStyles);
@@ -111,7 +113,12 @@ const TripsScreen = ({ navigation, embedded = false, onScroll, padTop = 0 }) => 
     setRefreshing(false);
   };
 
-  const trips = data?.trips ?? [];
+  const allTrips = data?.trips ?? [];
+  const trips = useMemo(() => {
+    if (!onlyIds) return allTrips;
+    const keep = new Set(onlyIds);
+    return allTrips.filter((t) => keep.has(String(t._id)));
+  }, [allTrips, onlyIds]);
   const stats = data?.stats;
 
   const counts = useMemo(() => {
@@ -246,6 +253,11 @@ const TripsScreen = ({ navigation, embedded = false, onScroll, padTop = 0 }) => 
             <TouchableOpacity style={styles.retry} onPress={load} activeOpacity={0.85}>
               <Text style={styles.retryText}>Try again</Text>
             </TouchableOpacity>
+          </View>
+        ) : !trips.length && allTrips.length ? (
+          <View style={styles.empty}>
+            <Text style={styles.emptyTitle}>No trips here</Text>
+            <Text style={styles.emptyBody}>None of your trips match this filter.</Text>
           </View>
         ) : !trips.length ? (
           <View style={styles.empty}>

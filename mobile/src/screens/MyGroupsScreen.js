@@ -8,6 +8,8 @@ import {
   RefreshControl,
   StyleSheet,
   Animated,
+  Modal,
+  Pressable,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -26,6 +28,17 @@ import TripsScreen from './TripsScreen';
 import { GROUP_TYPES_META, groupTypeMeta } from '../utils/groupTypes';
 import { useTour } from '../tour/TourProvider';
 import useTourTarget from '../tour/useTourTarget';
+import { useAuth } from '../context/AuthContext';
+import { isGroupAdmin } from '../utils/groupAdmins';
+
+// The filter at the top right: whose groups to show. It works across every
+// category tab (Trips, Home, Work...), so "Mine" can be combined with a type.
+const OWNER_FILTERS = [
+  { key: 'all', label: 'All groups', hint: 'Every group you are in', icon: 'apps-outline' },
+  { key: 'created', label: 'Created by me', hint: 'Groups you started', icon: 'create-outline' },
+  { key: 'admin', label: "I'm an admin", hint: 'Groups you can manage', icon: 'shield-checkmark-outline' },
+];
+const ownerIdOf = (group) => String(group?.createdBy?._id ?? group?.createdBy ?? '');
 
 // Matches the "You Owe" tile on the Expenses tab.
 
@@ -59,6 +72,11 @@ const MyGroupsScreen = ({ navigation, route }) => {
   const [groups, setGroups] = useState([]);
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
+  const { user } = useAuth();
+  const myId = String(user?._id ?? user?.id ?? '');
+  // 'all' | 'created' | 'admin', and whether its menu is open.
+  const [owner, setOwner] = useState('all');
+  const [ownerMenu, setOwnerMenu] = useState(false);
   const header = useCollapsingHeader();
   const [refreshing, setRefreshing] = useState(false);
   const [itineraryFor, setItineraryFor] = useState(null);
@@ -145,25 +163,37 @@ const MyGroupsScreen = ({ navigation, route }) => {
 
   // Tabs: All, Trips (always, it has its own screen), then every other type
   // the person actually has groups in.
+  const shown = useMemo(() => {
+    if (owner === 'created') return groups.filter((g) => ownerIdOf(g) === myId);
+    if (owner === 'admin') return groups.filter((g) => isGroupAdmin(g, myId));
+    return groups;
+  }, [groups, owner, myId]);
+
+  // The Trips tab has its own screen; it shows only these trips while filtered.
+  const tripIds = useMemo(
+    () => (owner === 'all' ? null : shown.map((g) => String(g._id))),
+    [owner, shown]
+  );
+
   const tabs = useMemo(() => {
     const counts = {};
-    for (const g of groups) {
+    for (const g of shown) {
       const key = groupTypeMeta(g.groupType).key;
       counts[key] = (counts[key] ?? 0) + 1;
     }
     return [
-      { key: 'all', label: 'All', icon: 'apps', color: theme.accentGreen, count: groups.length },
+      { key: 'all', label: 'All', icon: 'apps', color: theme.accentGreen, count: shown.length },
       ...GROUP_TYPES_META.filter((t) => t.key === 'trip' || counts[t.key]).map((t) => ({
         ...t,
         count: counts[t.key] ?? 0,
       })),
     ];
-  }, [groups, theme.accentGreen]);
+  }, [shown, theme.accentGreen]);
 
   // "All" groups the groups under a heading per type; a type tab is one list.
   const sections = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const matching = q ? groups.filter((g) => g.name.toLowerCase().includes(q)) : groups;
+    const matching = q ? shown.filter((g) => g.name.toLowerCase().includes(q)) : shown;
     if (category !== 'all') {
       const data = matching.filter((g) => groupTypeMeta(g.groupType).key === category);
       return data.length ? [{ key: category, data }] : [];
@@ -173,7 +203,7 @@ const MyGroupsScreen = ({ navigation, route }) => {
       meta: t,
       data: matching.filter((g) => groupTypeMeta(g.groupType).key === t.key),
     })).filter((section) => section.data.length);
-  }, [groups, query, category]);
+  }, [shown, query, category]);
 
   const renderGroup = ({ item }) => {
     const memberCount = item.members?.length ?? 0;
@@ -231,9 +261,20 @@ const MyGroupsScreen = ({ navigation, route }) => {
   const titleBlock = (
     <View style={styles.titleBlock}>
       <Text style={styles.title}>My Groups</Text>
-      <Text style={styles.subtitle}>
-        You have {groups.length} active group{groups.length === 1 ? '' : 's'} this month
-      </Text>
+      {owner === 'all' ? (
+        <Text style={styles.subtitle}>
+          You have {groups.length} active group{groups.length === 1 ? '' : 's'} this month
+        </Text>
+      ) : (
+        <View style={styles.filterLine}>
+          <Text style={styles.subtitle}>
+            {shown.length} group{shown.length === 1 ? '' : 's'} {owner === 'created' ? 'you created' : "you're an admin of"}
+          </Text>
+          <TouchableOpacity onPress={() => setOwner('all')} hitSlop={8} activeOpacity={0.7}>
+            <Text style={styles.filterClear}>Show all</Text>
+          </TouchableOpacity>
+        </View>
+      )}
     </View>
   );
 
@@ -301,6 +342,16 @@ const MyGroupsScreen = ({ navigation, route }) => {
               <Ionicons name={searching ? 'close' : 'search'} size={17} color={theme.text} />
             </TouchableOpacity>
           )}
+          {/* Same size and look as search; a small dot says a filter is on. */}
+          <TouchableOpacity
+            style={styles.circleButton}
+            onPress={() => setOwnerMenu(true)}
+            activeOpacity={0.7}
+            accessibilityLabel={owner !== 'all' ? 'Filter groups, on' : 'Filter groups'}
+          >
+            <Ionicons name="options-outline" size={17} color={theme.text} />
+            {owner !== 'all' && <View style={styles.filterDot} />}
+          </TouchableOpacity>
         </View>
       </View>
 
@@ -310,6 +361,7 @@ const MyGroupsScreen = ({ navigation, route }) => {
           <TripsScreen
             navigation={navigation}
             embedded
+            onlyIds={tripIds}
             onScroll={header.onScroll}
             padTop={header.padTop}
           />
@@ -347,7 +399,13 @@ const MyGroupsScreen = ({ navigation, route }) => {
               <View style={styles.empty}>
                 <Text style={styles.emptyTitle}>No groups here</Text>
                 <Text style={styles.emptyBody}>
-                  {query.trim() ? 'No group matches that name.' : 'Tap + to create one.'}
+                  {query.trim()
+                    ? 'No group matches that name.'
+                    : owner === 'created'
+                      ? "You haven't created a group here yet."
+                      : owner === 'admin'
+                        ? "You're not an admin of any group here."
+                        : 'Tap + to create one.'}
                 </Text>
               </View>
             ) : (
@@ -384,6 +442,38 @@ const MyGroupsScreen = ({ navigation, route }) => {
         </LinearGradient>
       </TouchableOpacity>
 
+      <Modal visible={ownerMenu} transparent animationType="fade" onRequestClose={() => setOwnerMenu(false)}>
+        <Pressable style={styles.menuBackdrop} onPress={() => setOwnerMenu(false)}>
+          <View style={styles.menu}>
+            <Text style={styles.menuTitle}>Show</Text>
+            {OWNER_FILTERS.map((f, i) => {
+              const on = owner === f.key;
+              return (
+                <TouchableOpacity
+                  key={f.key}
+                  style={[styles.menuRow, i > 0 && styles.menuRowLine]}
+                  activeOpacity={0.7}
+                  onPress={() => {
+                    setOwnerMenu(false);
+                    header.reset();
+                    setOwner(f.key);
+                  }}
+                >
+                  <View style={[styles.menuIcon, on && styles.menuIconOn]}>
+                    <Ionicons name={f.icon} size={17} color={on ? '#04121C' : theme.accentGreen} />
+                  </View>
+                  <View style={styles.menuText}>
+                    <Text style={styles.menuLabel}>{f.label}</Text>
+                    <Text style={styles.menuHint}>{f.hint}</Text>
+                  </View>
+                  {on ? <Ionicons name="checkmark" size={18} color={theme.accentGreen} /> : null}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </Pressable>
+      </Modal>
+
       <AiItineraryModal
         visible={!!itineraryFor}
         groupName={itineraryFor?.name}
@@ -413,6 +503,36 @@ const makeStyles = (theme) => StyleSheet.create({
   },
   headerActions: { flexDirection: 'row', gap: spacing.sm },
   circleButtonActive: { borderColor: theme.accentGreen },
+  filterDot: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: theme.accentGreen,
+    borderWidth: 1.5,
+    borderColor: theme.background,
+  },
+  filterLine: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm },
+  filterClear: { color: theme.accentGreen, fontSize: 14, fontWeight: '700', marginTop: spacing.xs },
+  menuBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'flex-end', paddingTop: 110, paddingHorizontal: spacing.lg },
+  menu: {
+    width: 270,
+    backgroundColor: theme.raised,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: theme.border,
+    paddingVertical: spacing.xs,
+  },
+  menuTitle: { color: theme.textMuted, fontSize: 11, fontWeight: '700', letterSpacing: 1, textTransform: 'uppercase', paddingHorizontal: spacing.md, paddingTop: spacing.sm, paddingBottom: spacing.xs },
+  menuRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm + 2 },
+  menuRowLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border },
+  menuIcon: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: `${theme.accentGreen}22` },
+  menuIconOn: { backgroundColor: theme.accentGreen },
+  menuText: { flex: 1 },
+  menuLabel: { color: theme.text, fontSize: 15, fontWeight: '600' },
+  menuHint: { color: theme.textMuted, fontSize: 12, marginTop: 1 },
   titleBlock: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xs },
   stickyBlock: { paddingHorizontal: spacing.lg },
   circleButton: {

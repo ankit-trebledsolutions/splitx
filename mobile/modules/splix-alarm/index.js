@@ -66,6 +66,14 @@ import { requireOptionalNativeModule } from 'expo';
  *   takeChatOpen()         the chat whose notification was tapped; once
  *                          { type: 'chat', groupId } | { type: 'dm', conversationId } | null
  *   addListener('onChatEvent', ({ type, chat }) => {})   type: 'open'
+ *
+ * The caller's ring-back tone, Android only (missing on a build from before
+ * it: check for the function). The "ring ring" while the group is being rung,
+ * made on the phone and played as an in-call tone (Ringback.kt). iOS plays a
+ * sound file instead (src/utils/ringback.js).
+ *
+ *   startRingback()        start it; nothing happens if it is already on
+ *   stopRingback()
  */
 const native = requireOptionalNativeModule('SplixAlarm');
 
@@ -80,3 +88,7 @@ export const SplixCalls = native && typeof native.showIncomingCall === 'function
 // ordinary way and have none of this.
 export const SplixChats =
   Platform.OS === 'android' && native && typeof native.clearChat === 'function' ? native : null;
+
+// The caller's ring-back tone (Android). Older builds have none.
+export const SplixRingback =
+  Platform.OS === 'android' && native && typeof native.startRingback === 'function' ? native : null;

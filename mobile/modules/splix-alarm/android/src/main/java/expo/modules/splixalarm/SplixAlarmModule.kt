@@ -281,6 +281,22 @@ class SplixAlarmModule : Module() {
       CallCenter.setInCall(context, groupId)
     }
 
+    // ---- The caller's ring-back tone ------------------------------------------
+
+    /** "Ring ring" while the group is being rung, until stopRingback (Ringback.kt). */
+    Function("startRingback") {
+      try {
+        Ringback.start()
+      } catch (_: Exception) {
+        // No sound is better than a failed call: the call goes on without it.
+        Ringback.stop()
+      }
+    }
+
+    Function("stopRingback") {
+      Ringback.stop()
+    }
+
     // ---- Chat notifications -------------------------------------------------
 
     /** The API's address (".../api/v1"): where the buttons on a chat's notification go. */

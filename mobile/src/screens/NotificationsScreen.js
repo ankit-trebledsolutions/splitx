@@ -25,6 +25,8 @@ import {
 import { radius, spacing, useStyles, useTheme } from '../theme';
 import { timeAgo } from '../utils/format';
 import AppAlert from '../components/AppAlert';
+import { currencySymbol } from '../utils/currency';
+import { groupDigits } from '../utils/format';
 
 // Icon tile + accent per notification type.
 const TYPE_STYLE = {
@@ -61,7 +63,7 @@ const SWEEP_STAGGER_MS = 55;
 const SWEEP_ROWS = 10;
 
 const signedAmount = (amount) =>
-  `${amount < 0 ? '-' : '+'}₹${Math.round(Math.abs(amount)).toLocaleString('en-IN')}`;
+  `${amount < 0 ? '-' : '+'}${currencySymbol()}${groupDigits(amount)}`;
 
 const NotificationsScreen = ({ navigation }) => {
   const theme = useTheme();

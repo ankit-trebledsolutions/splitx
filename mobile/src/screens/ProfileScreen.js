@@ -4,6 +4,8 @@ import { Ionicons } from '@expo/vector-icons';
 import DarkScreen, { TOP_ONLY } from '../components/DarkScreen';
 import ProfilePhotoPicker from '../components/ProfilePhotoPicker';
 import AppearanceSheet from '../components/AppearanceSheet';
+import CurrencySheet from '../components/CurrencySheet';
+import { useCurrency } from '../utils/currency';
 import { useAuth } from '../context/AuthContext';
 import { profileDefaults, accountSettings, helpSupport, NOT_ADDED } from '../data/profile';
 import { creditsLabel } from '../data/wallet';
@@ -19,6 +21,8 @@ const ProfileScreen = ({ navigation }) => {
   const { wallet } = useWallet();
   const { mode } = useThemeMode();
   const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const [currencyOpen, setCurrencyOpen] = useState(false);
+  const currency = useCurrency();
 
   // App tour: forget both chapters and go to Home, where the welcome starts
   // again. The tabs chapter follows on the next group opened.
@@ -36,6 +40,9 @@ const ProfileScreen = ({ navigation }) => {
   // current choice.
   const settingValue = (item) => {
     if (item.key === 'wallet' && wallet) return creditsLabel(wallet.balance);
+    if (item.key === 'currency') {
+      return `${currency.name} (${currency.symbol})${currency.auto ? ' · set from your region' : ''}`;
+    }
     if (item.key === 'appearance') {
       return THEME_MODES.find((option) => option.key === mode)?.label ?? item.value;
     }
@@ -80,7 +87,9 @@ const ProfileScreen = ({ navigation }) => {
               onPress={() =>
                 item.key === 'appearance'
                   ? setAppearanceOpen(true)
-                  : navigation.navigate(item.screen ?? 'EditProfile')
+                  : item.key === 'currency'
+                    ? setCurrencyOpen(true)
+                    : navigation.navigate(item.screen ?? 'EditProfile')
               }
             >
               <View style={styles.settingIcon}>
@@ -132,6 +141,7 @@ const ProfileScreen = ({ navigation }) => {
       </ScrollView>
 
       <AppearanceSheet visible={appearanceOpen} onClose={() => setAppearanceOpen(false)} />
+      <CurrencySheet visible={currencyOpen} onClose={() => setCurrencyOpen(false)} />
     </DarkScreen>
   );
 };

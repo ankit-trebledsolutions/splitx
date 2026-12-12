@@ -18,6 +18,7 @@ import { AppAlertHost } from './src/components/AppAlert';
 import { AlarmPermissionHost } from './src/components/AlarmPermissionSheet';
 import { NoCreditsHost } from './src/components/NoCreditsSheet';
 import { UpdateWallHost } from './src/components/UpdateWall';
+import CurrencyGate from './src/components/CurrencyGate';
 
 // Everything below the theme provider. The navigator's own colours follow the
 // palette too, so the frame behind a screen during a transition is never the
@@ -48,6 +49,7 @@ const AppShell = () => {
       <BrandingProvider>
         <InviteLinkProvider>
           <AuthProvider>
+            <CurrencyGate>
             <TourProvider>
               <SocketProvider>
                 <StreamVideoProvider>
@@ -66,6 +68,7 @@ const AppShell = () => {
                   and stay above it. */}
               <TourOverlay />
             </TourProvider>
+            </CurrencyGate>
           </AuthProvider>
         </InviteLinkProvider>
       </BrandingProvider>

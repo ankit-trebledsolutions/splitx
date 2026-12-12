@@ -30,6 +30,7 @@ import { radius, spacing, useStyles, useTheme } from '../theme';
 import { usd } from '../utils/format';
 import AppAlert from '../components/AppAlert';
 import { ensureCamera, PICK_COMPATIBLE } from '../utils/mediaAccess';
+import { currencySymbol } from '../utils/currency';
 
 const CATEGORIES = [
   { label: 'General', value: 'general' },
@@ -274,7 +275,7 @@ const AddExpenseScreen = ({ route, navigation }) => {
           <View style={styles.amountCard}>
             <Text style={styles.amountLabel}>AMOUNT SPENT</Text>
             <View style={styles.amountRow}>
-              <Text style={styles.currency}>₹</Text>
+              <Text style={styles.currency}>{currencySymbol()}</Text>
               <TextInput
                 style={styles.amountInput}
                 value={amountText}

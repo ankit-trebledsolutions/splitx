@@ -39,6 +39,7 @@ import {
   minutesLabel,
 } from '../utils/taskLists';
 import AppSwitch from './AppSwitch';
+import { currencySymbol } from '../utils/currency';
 
 // "Make sure it gets done": nothing, a reminder that rings at the due time,
 // or a timer started later from the task.
@@ -86,10 +87,10 @@ const fieldsFor = (list) => {
   return { assignees: true, dueByDefault: true };
 };
 
-// Rounds to the next half hour so the default due time is never in the past.
+// Today, at the next half hour, so the default due time is never in the past
+// (10:54 becomes 11:00 AM). Late at night that rolls over to tomorrow on its own.
 const defaultDueAt = () => {
   const date = new Date();
-  date.setDate(date.getDate() + 1);
   date.setMinutes(date.getMinutes() > 30 ? 60 : 30, 0, 0);
   return date;
 };
@@ -677,7 +678,7 @@ const NewTaskSheet = ({
               {fields.amount ? (
                 <View style={styles.field}>
                   <TextField
-                    label={'Amount (₹)'}
+                    label={`Amount (${currencySymbol()})`}
                     value={amount}
                     onChangeText={setAmount}
                     placeholder="e.g. 18000"

@@ -2,6 +2,7 @@ import axios from 'axios';
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import { getToken } from './sessionToken';
+import { getCurrency } from '../utils/currency';
 
 // Production builds (the APK) talk to the deployed API: the Hostinger VPS under
 // its own Hostinger name until there is a domain, then https://api.<domain>.
@@ -49,6 +50,9 @@ const client = axios.create({
 client.interceptors.request.use(async (config) => {
   const token = await getToken();
   if (token) config.headers.Authorization = `Bearer ${token}`;
+  // The person's currency (Profile > Currency), for any text the server writes
+  // with an amount in it: INR, USD, EUR or GBP.
+  config.headers['X-Currency'] = getCurrency().code;
   // Who is asking, build-wise, so a build that is too old can be turned away
   // (backend middleware/appVersion.js). Left off when the number is unknown:
   // the server then has nothing to compare and lets the request through.

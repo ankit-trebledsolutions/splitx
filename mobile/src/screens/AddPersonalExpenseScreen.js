@@ -36,6 +36,8 @@ import {
 import { useStyles, useTheme } from '../theme';
 import { ensureCamera, PICK_COMPATIBLE } from '../utils/mediaAccess';
 import AppSwitch from '../components/AppSwitch';
+import { currencySymbol } from '../utils/currency';
+import { groupDigits } from '../utils/format';
 
 const MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
 
@@ -189,7 +191,7 @@ const AddPersonalExpenseScreen = ({ navigation, route }) => {
   const save = async () => {
     const amount = Number(typed);
     if (!(amount > 0)) {
-      setError('Tap ₹0.00 and type the amount');
+      setError(`Tap ${currencySymbol()}0.00 and type the amount`);
       return;
     }
     if (!description.trim()) {
@@ -291,7 +293,7 @@ const AddPersonalExpenseScreen = ({ navigation, route }) => {
 
           {/* Tapping anywhere on "₹0.00" opens the phone's number keyboard. */}
           <Pressable style={styles.amountRow} onPress={() => amountRef.current?.focus()}>
-            <Text style={[styles.currency, !typed && styles.amountEmpty]}>{'₹'}</Text>
+            <Text style={[styles.currency, !typed && styles.amountEmpty]}>{currencySymbol()}</Text>
             <TextInput
               ref={amountRef}
               style={styles.amountInput}
@@ -380,7 +382,7 @@ const AddPersonalExpenseScreen = ({ navigation, route }) => {
               <View style={styles.scanBody}>
                 <Text style={styles.scanLabel}>Found on the bill</Text>
                 <Text style={styles.scanValue} numberOfLines={1}>
-                  {[scan.amount ? `₹${Number(scan.amount).toLocaleString('en-IN')}` : null, scan.title || null]
+                  {[scan.amount ? `${currencySymbol()}${groupDigits(scan.amount)}` : null, scan.title || null]
                     .filter(Boolean)
                     .join(' · ')}
                 </Text>

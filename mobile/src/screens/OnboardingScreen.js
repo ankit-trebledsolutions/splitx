@@ -12,6 +12,7 @@ import { codeFromText } from '../components/PasteInviteCard';
 import GradientButton from '../components/GradientButton';
 import { useInviteLinks } from '../invites/InviteLinkProvider';
 import { spacing, useStyles, useTheme } from '../theme';
+import { rupees } from '../utils/format';
 
 /**
  * Five slides about what the app is for, then a "How are you starting?" step, shown once per install to someone
@@ -141,7 +142,7 @@ const HEROES = {
         <Label>YOUR GROUPS</Label>
         <GroupRow icon="home" color={GREEN} name="Flat 302" meta="Rent due Friday" />
         <GroupRow icon="heart" color="#F97362" name="Family" meta="Mom's birthday plan" />
-        <GroupRow icon="briefcase" color={BLUE} name="Office Lunch Fund" meta="₹2,400 collected" />
+        <GroupRow icon="briefcase" color={BLUE} name="Office Lunch Fund" meta={`${rupees(2400)} collected`} />
         <GroupRow icon="airplane" color={OWE} name="Goa Trip" meta="3 days to go" />
       </>
     ),
@@ -205,7 +206,7 @@ const HEROES = {
     back: (styles) => (
       <>
         <Label>EXPENSE</Label>
-        <Text style={[styles.name, styles.gapTop]}>Dinner · ₹2,400</Text>
+        <Text style={[styles.name, styles.gapTop]}>Dinner · {rupees(2400)}</Text>
         <Text style={styles.meta}>Split 4 ways</Text>
       </>
     ),
@@ -215,8 +216,8 @@ const HEROES = {
           <Label>BALANCES</Label>
           <Label color={GREEN}>SIMPLIFIED</Label>
         </View>
-        <Debt letter="R" color={BLUE} text="You owe Rohan" amount="₹600" amountColor={OWE} action="Settle up" solid />
-        <Debt letter="M" color={GREEN} text="Meera owes you" amount="₹450" amountColor={GREEN} action="Received" />
+        <Debt letter="R" color={BLUE} text="You owe Rohan" amount={rupees(600)} amountColor={OWE} action="Settle up" solid />
+        <Debt letter="M" color={GREEN} text="Meera owes you" amount={rupees(450)} amountColor={GREEN} action="Received" />
       </>
     ),
   },

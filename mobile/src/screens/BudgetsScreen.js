@@ -28,6 +28,7 @@ import { rupees } from '../utils/format';
 import { useStyles, useTheme } from '../theme';
 import useSheetDrag from '../hooks/useSheetDrag';
 import AppSwitch from '../components/AppSwitch';
+import { currencySymbol } from '../utils/currency';
 
 const RING_AT = [50, 80, 100];
 // Shown with "+ Set budget" when nothing has a budget or a spend yet.
@@ -251,7 +252,7 @@ const BudgetsScreen = ({ navigation }) => {
                 </View>
                 <Text style={styles.sheetMeta}>The most you want to spend on it in a month, your share of groups included.</Text>
                 <View style={styles.input}>
-                  <Text style={styles.inputSign}>{'₹'}</Text>
+                  <Text style={styles.inputSign}>{currencySymbol()}</Text>
                   <TextInput
                     style={styles.inputText}
                     value={editing.value}

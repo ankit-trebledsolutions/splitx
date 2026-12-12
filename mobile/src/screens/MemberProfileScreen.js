@@ -81,6 +81,9 @@ const MemberProfileScreen = ({ route, navigation }) => {
     try {
       await setMemberAdmin(groupId, member._id, makeAdmin);
       setIsAdmin(makeAdmin);
+      // Done here: back to the group info this profile was opened from, which
+      // shows the new admin badge.
+      if (navigation.canGoBack()) navigation.goBack();
     } catch (err) {
       AppAlert.alert(
         makeAdmin ? 'Could not make admin' : 'Could not dismiss as admin',

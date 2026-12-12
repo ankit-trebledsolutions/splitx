@@ -42,8 +42,8 @@ const explainSimplify = () =>
     'Simplify debts',
     'Settles the group in fewer payments. Nobody owes more or less overall, ' +
       'but you may be asked to pay someone other than the person who paid for you.\n\n' +
-      'Example: Rahul lends Priya ₹500 and Aman lends Rahul ₹500. With Simplify debts on, ' +
-      'Priya pays Aman ₹500 and Rahul does nothing: one payment instead of two.\n\n' +
+      `Example: Rahul lends Priya ${rupees(500)} and Aman lends Rahul ${rupees(500)}. With Simplify debts on, ` +
+      `Priya pays Aman ${rupees(500)} and Rahul does nothing: one payment instead of two.\n\n` +
       'This changes it for everyone in the group.'
   );
 

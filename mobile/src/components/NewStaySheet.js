@@ -6,6 +6,7 @@ import TextField from './TextField';
 import DateChip from './DateChip';
 import CalendarPanel from './CalendarPanel';
 import { useStyles, useTheme } from '../theme';
+import { currencySymbol } from '../utils/currency';
 
 const dateLabel = (date) =>
   date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
@@ -174,7 +175,7 @@ const NewStaySheet = ({ visible, initial = null, onClose, onSubmit }) => {
         </View>
       </View>
 
-      <Text style={sheetStyles.label}>Price / Night (₹)</Text>
+      <Text style={sheetStyles.label}>Price / Night ({currencySymbol()})</Text>
       <TextField
         value={pricePerNight}
         onChangeText={(text) => {

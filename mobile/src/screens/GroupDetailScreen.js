@@ -37,6 +37,7 @@ import { syncReminderAlarms } from '../utils/reminderAlarms';
 import { useGroupPresence } from '../hooks/useGroupPresence';
 import AppAlert from '../components/AppAlert';
 import AppSwitch from '../components/AppSwitch';
+import { rupees } from '../utils/format';
 
 // "Group Info" screen, opened by tapping the group name in the chat header.
 const GroupDetailScreen = ({ route, navigation }) => {
@@ -248,8 +249,8 @@ const GroupDetailScreen = ({ route, navigation }) => {
       'Simplify debts',
       'Settles the group in fewer payments. Nobody owes more or less overall, ' +
         'but you may be asked to pay someone other than the person who paid for you.\n\n' +
-        'Example: Rahul lends Priya ₹500 and Aman lends Rahul ₹500. With Simplify debts on, ' +
-        'Priya pays Aman ₹500 and Rahul does nothing: one payment instead of two.\n\n' +
+        `Example: Rahul lends Priya ${rupees(500)} and Aman lends Rahul ${rupees(500)}. With Simplify debts on, ` +
+        `Priya pays Aman ${rupees(500)} and Rahul does nothing: one payment instead of two.\n\n` +
         'This changes it for everyone in the group.'
     );
 

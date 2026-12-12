@@ -6,6 +6,7 @@ import { SectionLabel, TaskRow, firstNameOf, sameUser, tasksLook } from '../../.
 import { GROCERY_SECTIONS } from '../../../utils/taskLists';
 import { formatTime } from '../../../utils/format';
 import { useStyles, useTheme } from '../../../theme';
+import { currencySymbol } from '../../../utils/currency';
 
 // A first guess at the aisle from the name, so a quick add lands in the right
 // group without a second tap. Anything else goes under "Other".
@@ -160,7 +161,7 @@ const GroceryList = ({ tasks, currentUserId, onToggle, onOpenTask, onQuickAdd, o
         <TouchableOpacity style={styles.split} activeOpacity={0.9} onPress={onSplitBill} accessibilityRole="button">
           <LinearGradient colors={theme.gradient} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={styles.splitInner}>
             <Text style={styles.splitText} numberOfLines={1}>
-              {'₹'} Split the bill
+              {currencySymbol()} Split the bill
             </Text>
           </LinearGradient>
         </TouchableOpacity>
