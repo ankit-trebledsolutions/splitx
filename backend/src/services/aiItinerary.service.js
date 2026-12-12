@@ -18,6 +18,7 @@ const notificationService = require('./notification.service');
 const walletService = require('./wallet.service');
 const { buildFacts, MAX_DAYS } = require('./aiItinerary.prompt');
 const { sanitizeItinerary } = require('./aiItinerary.sanitizer');
+const planner = require('./itineraryPlanner.service');
 const { isGroupAdmin } = require('../utils/groupAdmins');
 
 /**
@@ -633,16 +634,32 @@ const run = async (jobId) => {
 
     let days;
     try {
-      const result = await ai.generateItinerary({
-        facts,
-        dayCount: job.resolved.days,
-        userId: job.requestedBy,
-      });
-      billing = { billed: true, usage: result.usage, aiModel: result.aiModel };
-      days = sanitizeItinerary(result.data, {
-        dayCount: job.resolved.days,
-        startDate: job.resolved.startDate,
-      });
+      // The smart planner (brief, 12 Dec): researched places, real drive
+      // times, sensible hours, the notes first. Should it break in a way that
+      // is not OpenAI's, the plain planner below still makes the plan.
+      let smart = null;
+      try {
+        const groupDoc = await Group.findById(job.group).select('name description location destination members').lean();
+        if (groupDoc) smart = await planner.planForJob({ job, group: groupDoc, stays, attractions });
+      } catch (err) {
+        if (err instanceof AiError) throw err;
+        console.error(`[ai] job ${jobId}: the smart planner failed, using the plain one:`, err.message);
+      }
+      if (smart) {
+        billing = { billed: true, usage: smart.usage, aiModel: smart.model };
+        days = smart.days;
+      } else {
+        const result = await ai.generateItinerary({
+          facts,
+          dayCount: job.resolved.days,
+          userId: job.requestedBy,
+        });
+        billing = { billed: true, usage: result.usage, aiModel: result.aiModel };
+        days = sanitizeItinerary(result.data, {
+          dayCount: job.resolved.days,
+          startDate: job.resolved.startDate,
+        });
+      }
     } catch (err) {
       if (!(err instanceof AiError)) throw err;
       // A sanitizer error knows nothing about tokens; what the call reported still stands.

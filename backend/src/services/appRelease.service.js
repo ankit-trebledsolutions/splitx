@@ -1,4 +1,5 @@
 const AppRelease = require('../models/AppRelease');
+const integrations = require('../integrations/store');
 
 const { DEFAULTS, PLATFORMS } = AppRelease;
 
@@ -90,7 +91,21 @@ const updateRelease = async (values, actor) => {
 const FEATURES = Object.freeze({
   // Reminders for people picked by hand (scope 'people'), Dec 2026.
   reminderPeople: true,
+  // POST /assistant/transcribe, the mic on the Plan with AI notes box (12 Dec).
+  transcribe: true,
 });
+
+// The features as they are now: the fixed ones, and the smart planner, which
+// an admin switches on in the panel (OpenAI card) once it has been tested live.
+const featuresNow = () => {
+  let planner = false;
+  try {
+    planner = String(integrations.openai().smartPlanner ?? '').trim().toLowerCase() === 'on';
+  } catch {
+    planner = false;
+  }
+  return { ...FEATURES, itineraryPlanner: planner };
+};
 
 // What one build on one platform is told. `build` may be null (unknown), in
 // which case nothing is required or offered: there is nothing to compare.
@@ -106,13 +121,14 @@ const verdictFor = (release, platform, build) => {
     notes: target.notes,
     updateRequired: build !== null && build < target.minBuild,
     updateAvailable: build !== null && build < target.latestBuild,
-    features: { ...FEATURES },
+    features: featuresNow(),
   };
 };
 
 module.exports = {
   CACHE_MS,
   FEATURES,
+  featuresNow,
   platformOf,
   buildOf,
   getRelease,

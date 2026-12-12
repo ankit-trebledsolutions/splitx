@@ -379,5 +379,5 @@ withDb('GET /app/release tells the app the server can do "Pick"', async () => {
   const { rishi } = await team();
   const res = await call('GET', '/api/v1/app/release', rishi._id);
   assert.equal(res.status, 200);
-  assert.deepEqual(res.body.data.release.features, { reminderPeople: true });
+  assert.equal(res.body.data.release.features.reminderPeople, true);
 });

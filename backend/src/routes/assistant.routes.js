@@ -12,7 +12,23 @@ const assistantService = require('../services/assistant.service');
  *   POST /assistant/text    { text, groupId?, tz?, source? }        -> drafts
  *   POST /assistant/voice   multipart audio + groupId, tz, source  -> drafts
  *   POST /assistant/commit  { draftId, edits?, source? }           -> { created }
+ *   POST /assistant/transcribe  multipart audio (+ tz)             -> { text }
+ *   GET  /assistant/jobs/:jobId                                    -> { status, result, message }
  */
+
+const { buildAiLimiter } = require('../middleware/aiLimiter');
+const appRelease = require('../services/appRelease.service');
+
+// The first builds that wait for a 202 job (Rishi's build 43: Android
+// versionCode 14, iPhone build 43). Older ones get every answer directly, as
+// before; a caller that names no build (curl, tests) gets jobs.
+const JOB_MIN_BUILD = { android: 14, ios: 43 };
+const takesJobs = (req) => {
+  const build = appRelease.buildOf(req.get('X-App-Build'));
+  const platform = appRelease.platformOf(req.get('X-App-Platform'));
+  if (build === null || !platform) return true;
+  return build >= (JOB_MIN_BUILD[platform] ?? Infinity);
+};
 
 const router = Router();
 
@@ -85,14 +101,30 @@ const audioUpload = multer({
   },
 });
 
+// Voice notes for the Plan with AI form: up to 2 minutes, at most 5 MB (brief, 12 Dec).
+const MAX_NOTE_BYTES = 5 * 1024 * 1024;
+const noteUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_NOTE_BYTES, files: 1 },
+  fileFilter: (_req, file, cb) => {
+    if (file.fieldname !== 'audio') cb(ApiError.badRequest('Send the recording as "audio"'));
+    else if (AUDIO_TYPES.test(file.mimetype)) cb(null, true);
+    else cb(ApiError.badRequest('The recording must be an audio file (m4a or webm)'));
+  },
+});
+const transcribeSchema = { body: z.object({ tz: z.string().trim().max(64).optional() }) };
+// Free, so a brake of its own: 30 notes in 15 minutes is far more than anyone speaks.
+const transcribeLimiter = buildAiLimiter({ limit: 30 });
+
 router.use(protect);
 
 router.post(
   '/text',
   validate(textSchema),
   asyncHandler(async (req, res) => {
-    const data = await assistantService.ask({ user: req.user, ...req.body });
-    res.json({ success: true, data });
+    const answer = await assistantService.askOrJob({ user: req.user, ...req.body, jobs: takesJobs(req) });
+    if (answer.jobId) res.status(202).json({ success: true, data: { jobId: answer.jobId } });
+    else res.json({ success: true, data: answer.data });
   })
 );
 
@@ -103,11 +135,47 @@ router.post(
   asyncHandler(async (req, res) => {
     if (!req.file?.buffer?.length) throw ApiError.badRequest('Send the recording as "audio"');
     const audio = req.file;
+    let pending = null;
     try {
-      const data = await assistantService.ask({ user: req.user, audio, ...req.body });
+      const answer = await assistantService.askOrJob({ user: req.user, audio, ...req.body, jobs: takesJobs(req) });
+      if (answer.jobId) {
+        pending = answer.work;
+        res.status(202).json({ success: true, data: { jobId: answer.jobId } });
+      } else res.json({ success: true, data: answer.data });
+    } finally {
+      // Nothing of the recording is kept once it has been read (spec rule 3);
+      // a job still working lets go of it when it is done.
+      const drop = () => {
+        audio.buffer = null;
+      };
+      if (pending) pending.then(drop, drop);
+      else drop();
+      req.file = null;
+    }
+  })
+);
+
+router.get(
+  '/jobs/:jobId',
+  validate({ params: z.object({ jobId: z.string().trim().min(3).max(40) }) }),
+  asyncHandler(async (req, res) => {
+    res.json({ success: true, data: assistantService.jobStatus(req.user, req.params.jobId) });
+  })
+);
+
+router.post(
+  '/transcribe',
+  transcribeLimiter,
+  noteUpload.single('audio'),
+  validate(transcribeSchema),
+  asyncHandler(async (req, res) => {
+    if (!req.file?.buffer?.length) throw ApiError.badRequest('Send the recording as "audio"');
+    const audio = req.file;
+    try {
+      const data = await assistantService.transcribeNote({ user: req.user, audio });
       res.json({ success: true, data });
     } finally {
-      // Nothing of the recording is kept once it has been read (spec rule 3).
+      // Nothing of the recording is kept once it has been read.
       audio.buffer = null;
       req.file = null;
     }

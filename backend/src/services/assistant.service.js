@@ -447,8 +447,8 @@ const itineraryEntryFor = (followUpId, user, group) => {
 };
 
 // One itinerary request, answered as one draft of kind "itinerary".
-const itineraryAnswer = async ({ user, scope, transcript, language, zone, via, log, followUp, followUpId }) => {
-  const result = await itineraryVoice.ask({ user, group: scope.group, text: transcript, zone, followUp });
+const itineraryAnswer = async ({ user, scope, transcript, language, zone, via, log, followUp, followUpId, onSlow }) => {
+  const result = await itineraryVoice.ask({ user, group: scope.group, text: transcript, zone, followUp, onSlow });
   Object.assign(log, {
     inputTokens: result.usage?.inputTokens ?? log.inputTokens,
     outputTokens: result.usage?.outputTokens ?? log.outputTokens,
@@ -473,13 +473,23 @@ const itineraryAnswer = async ({ user, scope, transcript, language, zone, via, l
   return {
     transcript,
     language,
-    drafts: [{ draftId, kind: 'itinerary', reply: result.reply, changes: result.changes, suggestions: result.suggestions }],
+    drafts: [
+      {
+        draftId,
+        kind: 'itinerary',
+        reply: result.reply,
+        changes: result.changes,
+        suggestions: result.suggestions,
+        // Whole days (smart planner, 12 Dec): the days after the change.
+        ...(result.days ? { scope: result.scope, ...(result.trip ? { trip: result.trip } : {}), days: result.days, removedDays: result.removedDays ?? [] } : {}),
+      },
+    ],
     question: result.question,
     spoken: result.reply,
   };
 };
 
-const ask = async ({ user, text, audio, groupId, tz, source, focus, followUpId }) => {
+const ask = async ({ user, text, audio, groupId, tz, source, focus, followUpId, onSlow = null }) => {
   const started = Date.now();
   const zone = zoneOf(tz);
   const via = source === 'watch' ? 'watch' : 'phone';
@@ -544,7 +554,7 @@ const ask = async ({ user, text, audio, groupId, tz, source, focus, followUpId }
         await giveBack(log);
         await itineraryVoice.assertMayAsk(user._id);
       }
-      return await itineraryAnswer({ user, scope, transcript, language: heardLanguage || 'en', zone, via, log, followUp, followUpId });
+      return await itineraryAnswer({ user, scope, transcript, language: heardLanguage || 'en', zone, via, log, followUp, followUpId, onSlow });
     }
 
     const openTasks = await openTasksLoading;
@@ -579,7 +589,7 @@ const ask = async ({ user, text, audio, groupId, tz, source, focus, followUpId }
     if (trip && kinds.includes('itinerary')) {
       await giveBack(log);
       await itineraryVoice.assertMayAsk(user._id);
-      return await itineraryAnswer({ user, scope, transcript, language, zone, via, log, followUp: null, followUpId: null });
+      return await itineraryAnswer({ user, scope, transcript, language, zone, via, log, followUp: null, followUpId: null, onSlow });
     }
     const shaped = (answer.drafts ?? []).map((raw) => shapeDraft(raw, ctx)).filter(Boolean);
 
@@ -812,7 +822,132 @@ const commit = async ({ user, draftId, edits, source }) => {
   return { created };
 };
 
+// ---- Long requests: answered as a job -------------------------------------------------
+
+// A request that will take longer than this is answered 202 { jobId }, and the
+// app asks GET /assistant/jobs/:jobId every 2 seconds (brief, section 8).
+const JOB_AFTER_MS = 7000;
+const JOB_TTL_MS = 30 * 60 * 1000;
+const jobs = new Map();
+
+const sweepJobs = () => {
+  const now = Date.now();
+  for (const [id, job] of jobs) if (job.expiresAt <= now) jobs.delete(id);
+};
+
+const startJob = (user, work) => {
+  sweepJobs();
+  const jobId = `j_${crypto.randomBytes(9).toString('base64url')}`;
+  const job = { userId: idOf(user), status: 'working', result: null, message: null, expiresAt: Date.now() + JOB_TTL_MS };
+  jobs.set(jobId, job);
+  job.done = work.then(
+    (data) => {
+      job.status = 'done';
+      job.result = data;
+    },
+    (err) => {
+      job.status = 'failed';
+      job.message = err instanceof ApiError || err?.statusCode ? err.message : 'Daizo could not make that plan. Try again.';
+      job.code = err?.code ?? null;
+      if (!(err instanceof ApiError)) console.error('[assistant] job failed:', err?.message);
+    }
+  );
+  return jobId;
+};
+
+/**
+ * POST /text and /voice: the answer, or { jobId } when it will take longer
+ * than a request should wait (a whole trip being planned says so as soon as
+ * the planning starts; anything else after 7 seconds).
+ */
+const askOrJob = async ({ jobs = true, ...args }) => {
+  // A build that cannot wait for a job gets the answer the old way.
+  if (!jobs) return { data: await ask(args) };
+  let markSlow = () => {};
+  const slow = new Promise((resolve) => {
+    markSlow = resolve;
+  });
+  const work = ask({ ...args, onSlow: () => markSlow() });
+  let timer;
+  const late = new Promise((resolve) => {
+    timer = setTimeout(resolve, JOB_AFTER_MS);
+  });
+  const first = await Promise.race([
+    work.then(
+      (data) => ({ data }),
+      (err) => ({ err })
+    ),
+    slow.then(() => ({ slow: true })),
+    late.then(() => ({ slow: true })),
+  ]);
+  clearTimeout(timer);
+  if (first.err) throw first.err;
+  if (first.data) return { data: first.data };
+  return { jobId: startJob(args.user, work), work };
+};
+
+/** GET /assistant/jobs/:jobId: { status, result, message }, for the person who asked only. */
+const jobStatus = (user, jobId) => {
+  const job = jobs.get(jobId);
+  if (!job || job.expiresAt <= Date.now() || job.userId !== idOf(user)) {
+    throw new ApiError(404, 'That request is no longer there. Please ask again.', { code: 'JOB_NOT_FOUND' });
+  }
+  return {
+    status: job.status,
+    result: job.status === 'done' ? job.result : null,
+    message: job.status === 'failed' ? job.message : null,
+    ...(job.status === 'failed' && job.code ? { code: job.code } : {}),
+  };
+};
+
+// ---- /transcribe -----------------------------------------------------------------
+
+/**
+ * POST /assistant/transcribe (brief, 12 Dec): a voice note of up to 2 minutes
+ * for the "Anything else?" box on Plan with AI, as English text. The same
+ * speech step as /voice, and nothing else: no drafts, no AI action, no log
+ * row, no credits. Hindi and Hinglish come back in English. Nothing heard:
+ * an empty text. Resolves to { text }.
+ */
+const transcribeNote = async ({ user, audio }) => {
+  if (!speech.isConfigured()) throw unavailable('Speech to text is not set up yet.');
+  let heard;
+  try {
+    heard = await speech.transcribe({
+      buffer: audio.buffer,
+      mimetype: audio.mimetype,
+      filename: audio.originalname,
+      names: [user.name],
+      maxSeconds: speech.NOTE_MAX_SECONDS,
+    });
+  } catch (err) {
+    if (!(err instanceof speech.SpeechError)) throw err;
+    if (err.kind === 'EMPTY') return { text: '' };
+    if (err.kind === 'TOO_LONG') throw new ApiError(413, err.message, { code: 'AUDIO_TOO_LONG' });
+    if (err.kind === 'BAD_AUDIO') throw new ApiError(400, err.message, { code: 'BAD_AUDIO' });
+    throw unavailable('Speech to text is not available right now. Please type instead.');
+  }
+  const { text } = await speech.toEnglish(heard.transcript, { language: heard.language, userId: user._id });
+  return { text: text.slice(0, 2000) };
+};
+
 // Tests only.
 const _drafts = drafts;
+const _jobs = jobs;
 
-module.exports = { ask, commit, shapeDraft, reminderTime, taskDue, localNow, whenText, todaySpoken, _drafts, _settled };
+module.exports = {
+  ask,
+  askOrJob,
+  jobStatus,
+  commit,
+  transcribeNote,
+  shapeDraft,
+  reminderTime,
+  taskDue,
+  localNow,
+  whenText,
+  todaySpoken,
+  _drafts,
+  _jobs,
+  _settled,
+};

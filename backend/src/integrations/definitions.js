@@ -205,6 +205,16 @@ const INTEGRATIONS = [
         max: 1000,
         fromEnv: () => env.openai.itineraryChatsPerDay,
       },
+      {
+        key: 'smartPlanner',
+        label: 'Smart itinerary planner in the app',
+        type: 'text',
+        placeholder: 'off',
+        pattern: /^(on|off)$/,
+        patternHint: 'Write on or off',
+        help: 'on: the apps show the smart planner (Replan with AI opens Tell Daizo, which can add, remove and replan days). Turn it on only after testing it live. off hides it again within a minute.',
+        fromEnv: () => env.openai.smartPlanner,
+      },
     ],
   },
   {

@@ -90,7 +90,11 @@ No auth, and never refused. What the calling build is told, from its headers (`?
 
 `build` is `null`, and both flags `false`, when no build was named.
 
-`features` lists what this server can do that the app should only offer once it is there (Dec 2026): `{ "reminderPeople": true }` (reminders for picked people, `scope: "people"`). The app hides "Pick" until it sees it.
+`features` lists what this server can do that the app should only offer once it is there (Dec 2026): `{ "reminderPeople": true, "transcribe": true, "itineraryPlanner": false }`.
+
+- `reminderPeople`: reminders for picked people (`scope: "people"`). The app hides "Pick" until it sees it.
+- `transcribe`: `POST /assistant/transcribe` is there (the mic on Plan with AI's "Anything else?").
+- `itineraryPlanner`: the smart planner (whole days through Tell Daizo). Off until an owner turns it on in the admin panel: Integrations, OpenAI, "Smart itinerary planner in the app" = `on` (or `SMART_PLANNER=on`). The server plans whole days either way; the switch only tells the app to offer it.
 
 ### Admin panel
 
@@ -1290,7 +1294,7 @@ The group's own `location`, `startDate` and `totalDays` always win. `destination
 | `transport` | enum | required: `own_car` \| `cab` \| `public_transport` \| `walking` |
 | `arrivalTime`, `departureTime` | string \| null | optional, exactly `h:mm AM` or `h:mm PM` (e.g. `9:30 AM`) |
 | `food` | enum \| null | optional: `vegetarian` \| `non_veg` \| `vegan` \| `jain` |
-| `notes` | string | optional, ≤300: must-do and avoid wishes |
+| `notes` | string | optional, ≤1000: must-do and avoid wishes. The most important input: every place named in it is looked up on Google and put in the plan |
 | `dayStart` | enum | `early` \| `normal` (default) \| `late` |
 | `accessibility` | enum | `none` (default) \| `limited_walking` \| `wheelchair` |
 | `replace` | boolean | default `false`. Needed to plan over existing days. They are deleted only once a valid plan is ready, and they come back if saving it fails |
@@ -1965,6 +1969,52 @@ The answer is the usual Tell Daizo answer with one draft:
 **Undo.** `POST /groups/:groupId/itinerary/undo/:draftId` puts every day the change touched back exactly as it was (the same activities with the same ids). Within 24 hours, once; the member who applied it or any group admin (`403 ITINERARY_ADMIN_ONLY` otherwise). Gone or already undone: `404 { "code": "UNDO_EXPIRED" }`. Chat line "Rishi undid an itinerary change", `itinerary:updated`. Answer `200`: `{ "data": { "days": [ItineraryDay] } }`. The credits are not given back.
 
 Activities added this way carry `placeId` (the Google place; Google allows keeping only the id). Their `location` is the short area ("Panaji, Goa").
+
+### Whole days: the smart planner (12 Dec 2026)
+
+Tell Daizo also adds, removes and plans whole days ("Add a day 3 with Candolim beach until sunset, then Deltin casino and Tito's Lane", "Add 2 more days", "Remove day 2", "Change day 1 completely", "Plan my whole trip, 4 days, bachelor party"). Same endpoints, same credits, same admins-only apply and undo as above.
+
+- A day number after the last day means adding days up to it; Daizo never asks "day 1 or day 2". "Remove day N" moves the later days up and makes the trip shorter, with no AI planning.
+- With no trip start date the days are planned as "Day N" with `date: null`, and `reply` says so.
+- Every planned day passes the server's checks before it is shown: no overlaps (time + length + the real drive, from Google Routes, rounded up to 5 minutes, in `travelMins`), one area a day (no North Goa and South Goa on one day), sensible times (breakfast 8–10, lunch 12:30–2:30, dinner 7:30–10 PM, beaches in the morning or until sunset, clubs from 10 PM, casinos in the evening), "until sunset" ends at that day's real sunset, Google opening hours, at most 6 stops, the places named first. A day that fails goes back to the model once with the list of problems; what still fails is fixed in code.
+- Places come from a web search over at least 5 sites (kept 7 days per city and trip style), ranked by how many sites recommend them and each checked on Google (open, rating, hours, position; under 4.0 stars dropped unless named). "Famous" food: 4.3 stars and 500 reviews or more. Events on the trip dates (kept 6 hours).
+
+**Slow requests: a job.** A request that plans whole days (or anything taking more than about 7 seconds) answers `202 { "data": { "jobId": "j_..." } }` straight away. Ask `GET /assistant/jobs/:jobId` every 2 seconds:
+
+`{ "data": { "status": "working" | "done" | "failed", "result": <exactly what /assistant/text returns, when done>, "message": <when failed> } }`
+
+Only the person who asked can read it; kept 30 minutes; unknown: `404 JOB_NOT_FOUND`. Jobs are only used for builds that wait for them (`X-App-Build` 14 or more on Android, 43 or more on iPhone, or no build named); older builds get every answer directly, as before. A full trip usually takes 20–30 seconds, the first one for a city longer (the research).
+
+**The draft** for whole days has these fields on top of the ones above (`changes` is still sent, for older builds):
+
+```json
+{
+  "draftId": "d_...", "kind": "itinerary", "scope": "days",
+  "reply": "Added day 3 with Candolim beach until sunset, Deltin Royale and Tito's Lane.",
+  "trip": { "days": 3, "startDate": "2026-12-18", "endDate": "2026-12-20" },
+  "days": [
+    {
+      "dayNumber": 3, "date": "2026-12-20", "title": "Beach and casino night", "status": "new",
+      "activities": [
+        { "activityId": "", "title": "Candolim Beach", "time": "10:30", "durationMins": 458, "travelMins": 15,
+          "status": "new", "place": { "placeId": "ChIJ...", "name": "Candolim Beach", "address": "Candolim", "lat": 15.518, "lng": 73.762 },
+          "why": "Calm sand and a great sunset" }
+      ]
+    }
+  ],
+  "removedDays": []
+}
+```
+
+- `scope`: `"trip"` when the whole trip is planned again, else `"days"`. `trip` is left out when the trip's length does not change.
+- `days`: only the days that change, as they will be. Day `status`: `new`, `replaced` (planned again) or `changed` (a later day moved up after a removal). Activity `status`: `new`, `same`, `moved` (with `from: { dayNumber, time }`) or `changed`; `activityId` is `""` for new ones.
+- `removedDays`: the day numbers that go.
+
+**Applying** it (`POST /assistant/commit` with the `draftId`) writes the stored plan in one go: the removed days go, later days move up, planned days replace theirs or are added, and the trip's length (`totalDays`, so the end date and the day count in the header) follows. `edits.changes` is not read for these drafts. If the itinerary changed since the plan was made: `409 ITINERARY_OUT_OF_DATE`, nothing charged. One charge (one AI replan), even for a whole trip. Chat line "Rishi added day 3 to the itinerary", "Rishi changed day 2", "Rishi removed day 2 from the itinerary" or "Rishi planned the whole trip again"; socket events `itinerary:updated` and, when the length changed, `group:changed`. The answer also has `trip`. **Undo** puts every day, the day count and the dates back.
+
+### `POST /assistant/transcribe` (multipart, 12 Dec 2026)
+
+Words from a voice note, for typing boxes (Plan with AI's "Anything else?"). Fields: `audio` (m4a and the other /voice types, up to 2 minutes and 5 MB) and `tz`. Answer `200 { "data": { "text": "..." } }`, always in English (Hindi or Hinglish is translated); `""` when nothing was heard. Nothing is saved, no AI action is run and no credits are used; at most 30 every 15 minutes per person (`429`). Too long: `413 AUDIO_TOO_LONG`; not audio: `400`; no OpenAI key: `503 ASSISTANT_UNAVAILABLE`.
 
 ## Quick-start example
 

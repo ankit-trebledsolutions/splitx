@@ -302,7 +302,8 @@ const generateItinerarySchema = {
     arrivalTime: z.string().regex(TIME_12H, 'Arrival time must look like 9:30 AM').nullish(),
     departureTime: z.string().regex(TIME_12H, 'Departure time must look like 9:30 AM').nullish(),
     food: z.enum(['vegetarian', 'non_veg', 'vegan', 'jain']).nullish(),
-    notes: z.string().trim().max(300).optional().default(''),
+    // "Anything else?": the most important input (smart planner brief, 12 Dec).
+    notes: z.string().trim().max(1000, 'Keep it to 1000 characters').optional().default(''),
     dayStart: z.enum(['early', 'normal', 'late']).optional().default('normal'),
     accessibility: z.enum(['none', 'limited_walking', 'wheelchair']).optional().default('none'),
     replace: z.boolean().optional().default(false),

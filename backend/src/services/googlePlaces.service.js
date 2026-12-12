@@ -296,14 +296,18 @@ const details = async (placeId, sessionToken) => {
  * "nightclub in Goa"), leaning towards the destination. Tell Daizo uses it to
  * find a real place with its position in one call. `withRating` adds the
  * rating and number of reviews (a dearer Google SKU), for ranking venues.
- * Resolves to [{ placeId, name, address, lat, lng, rating, ratings, types }].
+ * `withDetails` adds whether it is open for business, its opening hours and
+ * its clock's offset from UTC (the smart planner's checks). Resolves to
+ * [{ placeId, name, address, lat, lng, rating, ratings, types, status, hours,
+ * offset }].
  */
-const textSearch = async ({ query, resolved, max = 5, withRating = false }) => {
+const textSearch = async ({ query, resolved, max = 5, withRating = false, withDetails = false }) => {
   const body = { textQuery: String(query).slice(0, 200), languageCode: 'en', pageSize: Math.min(Math.max(max, 1), 20) };
   const bias = biasOf(resolved);
   if (bias) body.locationBias = bias;
   const fields = ['places.id', 'places.displayName', 'places.formattedAddress', 'places.location', 'places.types'];
-  if (withRating) fields.push('places.rating', 'places.userRatingCount');
+  if (withRating || withDetails) fields.push('places.rating', 'places.userRatingCount');
+  if (withDetails) fields.push('places.businessStatus', 'places.regularOpeningHours', 'places.utcOffsetMinutes');
   const json = await request('POST', '/v1/places:searchText', { body, fieldMask: fields.join(',') });
   return (Array.isArray(json?.places) ? json.places : [])
     .map((place) => ({
@@ -315,8 +319,29 @@ const textSearch = async ({ query, resolved, max = 5, withRating = false }) => {
       rating: typeof place?.rating === 'number' ? place.rating : null,
       ratings: Number.isInteger(place?.userRatingCount) ? place.userRatingCount : 0,
       types: Array.isArray(place?.types) ? place.types : [],
+      ...(withDetails ? detailsOf(place) : {}),
     }))
     .filter((place) => place.placeId && place.name);
+};
+
+// Open for business, opening hours (Google's periods) and offset from UTC.
+const detailsOf = (place) => ({
+  status: typeof place?.businessStatus === 'string' ? place.businessStatus : null,
+  hours: Array.isArray(place?.regularOpeningHours?.periods) ? place.regularOpeningHours.periods : null,
+  offset: Number.isInteger(place?.utcOffsetMinutes) ? place.utcOffsetMinutes : null,
+});
+
+/**
+ * Whether a known place is open for business, its opening hours and its
+ * offset from UTC, by its place ID (the planner's places are found once a
+ * week, their hours asked for each plan). Resolves to { status, hours, offset }.
+ */
+const hoursOf = async (placeId) => {
+  const json = await request('GET', `/v1/places/${encodeURIComponent(placeId)}`, {
+    query: { languageCode: 'en' },
+    fieldMask: 'id,businessStatus,regularOpeningHours,utcOffsetMinutes',
+  });
+  return detailsOf(json);
 };
 
 module.exports = {
@@ -328,6 +353,7 @@ module.exports = {
   autocomplete,
   details,
   textSearch,
+  hoursOf,
   sessionFor,
   currentSession,
   endSession,

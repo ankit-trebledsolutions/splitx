@@ -13,6 +13,10 @@ const itineraryUndoSchema = new mongoose.Schema(
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     // Each day as a plain copy of its document: _id, dayNumber, title, date, activities.
     days: { type: [mongoose.Schema.Types.Mixed], default: [] },
+    // A whole-day change (smart planner, 12 Dec): `days` is every day of the
+    // trip, whole documents, and `trip` its { totalDays, startDate } before.
+    full: { type: Boolean, default: false },
+    trip: { type: mongoose.Schema.Types.Mixed, default: null },
     expiresAt: { type: Date, required: true },
   },
   { timestamps: true }

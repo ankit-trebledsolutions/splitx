@@ -129,8 +129,9 @@ withDb('a photo is cropped square, shrunk, stripped of camera data and shown to 
   const [file] = [...stored.values()];
   assert.equal(file.mimetype, 'image/jpeg');
   const meta = await sharp(file.buffer).metadata();
-  assert.equal(meta.width, 640);
-  assert.equal(meta.height, 640);
+  // 1200 x 800 becomes the 800 x 800 middle: cropped, never blown up.
+  assert.equal(meta.width, 800);
+  assert.equal(meta.height, 800);
   assert.equal(meta.exif, undefined);
 
   // Ben sees it with Asha's name, and nothing else of hers.
@@ -139,6 +140,22 @@ withDb('a photo is cropped square, shrunk, stripped of camera data and shown to 
   assert.equal(member.avatar, user.avatar);
   assert.equal(member.email, undefined);
   assert.equal(member.avatarFile, undefined);
+});
+
+withDb('a big photo is kept at 1080 pixels and a small one is never enlarged', async () => {
+  const asha = await makeUser('Asha');
+  const sizeOf = async (width, height) => {
+    stored.clear();
+    const buffer = await sharp({ create: { width, height, channels: 3, background: { r: 20, g: 120, b: 200 } } }).jpeg().toBuffer();
+    const res = await upload(asha._id, buffer);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const [file] = [...stored.values()];
+    const meta = await sharp(file.buffer).metadata();
+    return [meta.width, meta.height];
+  };
+  assert.deepEqual(await sizeOf(3000, 2000), [1080, 1080]);
+  assert.deepEqual(await sizeOf(1080, 1500), [1080, 1080]);
+  assert.deepEqual(await sizeOf(300, 200), [200, 200]);
 });
 
 withDb('a new photo replaces the old one, and removing it deletes the file', async () => {

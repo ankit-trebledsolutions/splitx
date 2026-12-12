@@ -16,6 +16,7 @@ const walletService = require('./wallet.service');
 const aiItineraryService = require('./aiItinerary.service');
 const placeSuggestion = require('./placeSuggestion.service');
 const tripEvents = require('./tripEvents.service');
+const dayPlans = require('./itineraryDayPlan.service');
 const { buildFacts, buildRequest, ACTIONS, SUGGEST_KINDS, MAX_CHANGES } = require('./itineraryVoice.prompt');
 
 /**
@@ -86,6 +87,14 @@ const to12 = (hhmm) => {
   return `${((h + 11) % 12) + 1}:${pad(minutes % 60)} ${h >= 12 ? 'PM' : 'AM'}`;
 };
 const roundUp = (minutes, step = 15) => Math.ceil(minutes / step) * step;
+
+const addUsage = (a, b) => {
+  if (!b) return a ?? null;
+  if (!a) return { ...b };
+  const out = { ...a };
+  for (const [key, value] of Object.entries(b)) if (typeof value === 'number') out[key] = (out[key] ?? 0) + value;
+  return out;
+};
 
 // "2026-12-18" for a day, from the day itself or the trip's start date.
 const isoOf = (date) => (date ? new Date(date).toISOString().slice(0, 10) : null);
@@ -615,11 +624,10 @@ const suggestionToClient = ({ ops, ...rest }) => ({ ...rest, changes: ops.map(op
  * changes, suggestions, plan, history, usage } where `plan` is the server's
  * own copy for commit.
  */
-const ask = async ({ user, group, text, zone, followUp = null }) => {
+const ask = async ({ user, group, text, zone, followUp = null, onSlow = null }) => {
   if (group.groupType !== 'trip') throw tripOnly();
   const { days, tripDates } = await loadTrip(group);
   const empty = { changes: [], suggestions: [], plan: { ops: [], suggestions: [] }, usage: null };
-  if (!days.length) return { ...empty, reply: NO_DAYS_REPLY, question: null, history: [] };
 
   const { facts, refs } = buildFacts({ group, days, tripDates, today: todayIn(zone), to24 });
   const openai = integrations.openai();
@@ -637,6 +645,48 @@ const ask = async ({ user, group, text, zone, followUp = null }) => {
   }
   const data = result.data ?? {};
   const question = clip(data.question, 300) || null;
+
+  // Whole days (smart planner brief, 12 Dec): add, remove, plan again, plan the trip.
+  const dayPlan = question ? null : dayPlans.readDayPlan(data.dayPlan, { days, group });
+  if (dayPlan && (days.length || dayPlan.kind === 'plan_trip' || dayPlan.kind === 'add_days')) {
+    let planned;
+    try {
+      planned = await dayPlans.answer({ user, group, days, plan: dayPlan, text, zone, history, onSlow, today: todayIn(zone) });
+    } catch (err) {
+      if (!(err instanceof ai.AiError)) throw err;
+      if (UNREADABLE.has(err.kind)) return { ...empty, reply: UNCLEAR_REPLY, question: null, history, usage: result.usage, model };
+      console.error(`[itinerary-voice] planning failed (${err.kind})`);
+      throw new ApiError(503, 'Daizo could not plan that right now. Please try again.', { code: 'ASSISTANT_UNAVAILABLE' });
+    }
+    const usage = addUsage(result.usage, planned.usage);
+    const turn = [
+      { role: 'user', content: String(text ?? '').slice(0, 1000) },
+      {
+        role: 'assistant',
+        content: [planned.reply, planned.days?.length ? `Proposed: ${planned.days.map((d) => `day ${d.dayNumber} (${d.status}): ${d.activities.map((a) => a.title).join(', ')}`).join('; ')}` : '', planned.removedDays?.length ? `Removing days ${planned.removedDays.join(', ')}` : '']
+          .filter(Boolean)
+          .join('\n'),
+      },
+    ];
+    if (planned.nothing) {
+      return { ...empty, reply: planned.reply, question: planned.question ?? null, history: [...history, ...turn].slice(-8), usage, model: planned.model ?? result.aiModel ?? model };
+    }
+    return {
+      reply: planned.reply,
+      question: null,
+      changes: planned.changes,
+      suggestions: [],
+      scope: planned.scope,
+      ...(planned.trip ? { trip: planned.trip } : {}),
+      days: planned.days,
+      removedDays: planned.removedDays,
+      plan: { ops: [], suggestions: [], dayPlan: planned.stored },
+      history: [...history, ...turn].slice(-8),
+      usage,
+      model: planned.model ?? result.aiModel ?? model,
+    };
+  }
+  if (!days.length) return { ...empty, reply: NO_DAYS_REPLY, question: null, history: [], usage: result.usage, model: result.aiModel ?? model };
 
   let ops = [];
   let suggestions = [];
@@ -718,6 +768,11 @@ const commit = async ({ user, groupId, draftId, plan, edits = {} }) => {
   if (group.groupType !== 'trip') throw tripOnly();
   if (!isGroupAdmin(group, user._id)) throw adminOnly();
   await aiItineraryService.assertNotGenerating(groupId);
+
+  // A whole-day plan: applied from the server's own copy; edits.changes is not read (brief, section 6).
+  if (plan.dayPlan) {
+    return dayPlans.commit({ user, group, draftId, stored: plan.dayPlan, memberName: memberName(group, user._id) });
+  }
 
   const wantChanges = !Array.isArray(edits.changes) || edits.changes.length > 0;
   const picked = new Set(Array.isArray(edits.suggestionIds) ? edits.suggestionIds : []);
@@ -831,7 +886,9 @@ const undo = async (userId, groupId, draftId) => {
   const claimed = await ItineraryUndo.deleteOne({ _id: row._id });
   if (!claimed.deletedCount) throw new ApiError(404, 'This change can no longer be undone.', { code: 'UNDO_EXPIRED' });
 
-  for (const snap of row.days) {
+  // A whole-day change: every day, the day count and the dates as they were.
+  if (row.full) await dayPlans.undo(groupId, row);
+  for (const snap of row.full ? [] : row.days) {
     // eslint-disable-next-line no-await-in-loop
     const result = await ItineraryDay.updateOne(
       { _id: snap._id, group: groupId },

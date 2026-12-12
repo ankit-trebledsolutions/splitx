@@ -8,15 +8,16 @@ const storage = require('../storage');
  * they like) or later from their profile. Every member who shares a group or
  * a chat with them sees it, and so does the admin panel.
  *
- * The photo is put the right way up, cropped to a square and shrunk to
- * AVATAR_SIDE, then saved as a JPEG: a known size, and no camera metadata
+ * The photo is put the right way up, cropped to a square and shrunk to at
+ * most AVATAR_MAX_SIDE (Rishi, 12 Dec: up to 1080 pixels, and a small photo
+ * is never blown up), then saved as a JPEG: no camera metadata
  * (where the photo was taken stays on the phone). `avatar` is its address;
  * `avatarFile` is where it is stored, so the old one can be deleted when it is
  * replaced or the account goes. A picture from Google sign-in has no
  * `avatarFile`: nothing of ours to delete.
  */
 
-const AVATAR_SIDE = 640;
+const AVATAR_MAX_SIDE = 1080;
 const AVATAR_FOLDER = 'avatars';
 
 const removeFile = (file) => (file?.key ? storage.remove(file.key, file.provider) : Promise.resolve());
@@ -28,9 +29,14 @@ const setAvatar = async (userId, file) => {
   if (!file?.buffer) throw ApiError.badRequest('Choose a photo to upload');
   let jpeg;
   try {
-    jpeg = await sharp(file.buffer, { failOn: 'none', limitInputPixels: 80 * 1000 * 1000 })
+    const input = { failOn: 'none', limitInputPixels: 80 * 1000 * 1000 };
+    // The square's side: the photo's shorter side, at most 1080. Turning the
+    // photo upright swaps width and height, which does not change the shorter one.
+    const { width, height } = await sharp(file.buffer, input).metadata();
+    const side = Math.min(width || AVATAR_MAX_SIDE, height || AVATAR_MAX_SIDE, AVATAR_MAX_SIDE);
+    jpeg = await sharp(file.buffer, input)
       .rotate()
-      .resize(AVATAR_SIDE, AVATAR_SIDE, { fit: 'cover', position: 'attention', withoutEnlargement: false })
+      .resize(side, side, { fit: 'cover', position: 'attention', withoutEnlargement: true })
       .jpeg({ quality: 82, mozjpeg: true })
       .toBuffer();
   } catch {
@@ -70,4 +76,4 @@ const removeAvatar = async (userId) => {
   return user;
 };
 
-module.exports = { setAvatar, removeAvatar, removeFile, currentFile, AVATAR_SIDE };
+module.exports = { setAvatar, removeAvatar, removeFile, currentFile, AVATAR_MAX_SIDE };

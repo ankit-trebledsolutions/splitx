@@ -150,7 +150,7 @@ test('an old build can still ask where the new one is, and is told what it needs
       updateRequired: true,
       updateAvailable: true,
       // What the server can do, so the app shows only what it supports.
-      features: { reminderPeople: true },
+      features: { reminderPeople: true, transcribe: true, itineraryPlanner: false },
     });
 
     // Allowed in, but not the newest: an update is on offer, not required.

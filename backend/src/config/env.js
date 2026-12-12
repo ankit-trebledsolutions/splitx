@@ -87,6 +87,9 @@ const openai = {
   receiptScansPerDay: intEnv('RECEIPT_SCANS_PER_DAY', 30),
   // Messages to the AI planner chat per person per day (free; Apply is paid).
   itineraryChatsPerDay: intEnv('ITINERARY_CHATS_PER_DAY', 30),
+  // "on" tells the apps the smart itinerary planner is live (features.itineraryPlanner):
+  // Replan with AI then opens Tell Daizo. Off until it has been tested live.
+  smartPlanner: (process.env.SMART_PLANNER || 'off').trim().toLowerCase(),
 };
 if (!openai.apiKey && isProduction) {
   console.warn('[ai] OPENAI_API_KEY is not set: AI itinerary planning answers "not configured"');

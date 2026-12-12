@@ -428,7 +428,7 @@ const placeDetails = async ({ groupId, userId, placeId, session }) => {
  * Resolves to { places, available }: available is false when Google cannot be
  * used right now (no key, refused key, cap reached, Google failed).
  */
-const findPlaces = async ({ group, userId, query, max = 5, withRating = false }) => {
+const findPlaces = async ({ group, userId, query, max = 5, withRating = false, withDetails = false }) => {
   const text = String(query ?? '').trim();
   if (!text) return { places: [], available: true };
   if (!googlePlaces.isConfigured() || googlePlaces.isBreakerOpen()) return { places: [], available: false };
@@ -453,7 +453,7 @@ const findPlaces = async ({ group, userId, query, max = 5, withRating = false })
   try {
     // Unknown on the map: the destination goes into the words instead.
     const words = resolved || !scope || text.toLowerCase().includes(scope.text.toLowerCase()) ? text : `${text}, ${scope.text}`;
-    const found = await googlePlaces.textSearch({ query: words, resolved, max, withRating });
+    const found = await googlePlaces.textSearch({ query: words, resolved, max, withRating, withDetails });
     const expiresAt = new Date(Date.now() + LOCATION_TTL_MS);
     await Promise.all(
       found
@@ -474,6 +474,48 @@ const findPlaces = async ({ group, userId, query, max = 5, withRating = false })
 };
 
 // Where some Google places are, from the coordinates kept for them (29 days).
+/**
+ * Whether each place is open for business, with its opening hours and offset
+ * from UTC, for the smart planner's checks: one Google call per place, in
+ * parallel, on the same key, breaker and daily cap. Nothing of it is kept.
+ * Resolves to Map placeId -> { status, hours, offset }; a place Google could
+ * not answer for is left out.
+ */
+const placeHours = async ({ group, userId, placeIds }) => {
+  const ids = [...new Set((placeIds ?? []).filter(Boolean))];
+  const out = new Map();
+  if (!ids.length || !googlePlaces.isConfigured() || googlePlaces.isBreakerOpen()) return out;
+  if (!(await googleWithinCap())) return out;
+  await PlaceLookup.insertMany(
+    ids.map((id) => ({ user: userId, group: group._id, type: 'assistant', provider: 'google', key: `hours|${id}`.slice(0, 300) }))
+  ).catch(() => {});
+  await Promise.all(
+    ids.map(async (id) => {
+      try {
+        out.set(id, await googlePlaces.hoursOf(id));
+      } catch (err) {
+        if (!(err instanceof googlePlaces.GooglePlacesError)) throw err;
+      }
+    })
+  );
+  return out;
+};
+
+/**
+ * Where a group's destination is on the map ({ lat, lon, bbox }), or null:
+ * the same lookup, cached the same way, as the suggestions use.
+ */
+const destinationOf = async (group) => {
+  const scope = scopeOf(group);
+  if (!scope || !places.isConfigured()) return null;
+  try {
+    return await resolveScope(scope);
+  } catch (err) {
+    if (!(err instanceof places.PlacesError)) throw err;
+    return null;
+  }
+};
+
 const locationsOf = async (placeIds) => {
   const ids = [...new Set((placeIds ?? []).filter(Boolean))];
   if (!ids.length) return new Map();
@@ -483,6 +525,9 @@ const locationsOf = async (placeIds) => {
 
 module.exports = {
   findPlaces,
+  placeHours,
+  destinationOf,
+  googleWithinCap,
   locationsOf,
   suggest,
   search,

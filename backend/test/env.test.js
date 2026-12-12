@@ -58,6 +58,7 @@ test('no OpenAI variables at all: the config loads, with the documented defaults
     assistantFreePerDay: 0,
     receiptScansPerDay: 30,
     itineraryChatsPerDay: 30,
+    smartPlanner: 'off',
   });
 });
 
