@@ -24,8 +24,8 @@ import {
   setAudioModeAsync,
 } from 'expo-audio';
 import { File } from 'expo-file-system';
-import AppAlert from './AppAlert';
-import { askByVoice, askByText, commitDraft } from '../api/assistant.api';
+import AppAlert, { AppAlertHost } from './AppAlert';
+import { askByVoice, askByText, commitDraft, waitForAssistantJob } from '../api/assistant.api';
 import { undoItineraryChange } from '../api/itinerary.api';
 import ItineraryDraftCard from './ItineraryDraftCard';
 import { syncReminderAlarms } from '../utils/reminderAlarms';
@@ -69,11 +69,12 @@ const EXAMPLES = [
 ];
 
 const ITINERARY_EXAMPLES = [
-  '"Swap Panaji market for Burger Factory on day 1"',
+  '"Add a day 3, a beach day and a casino at night"',
   '"Make day 2 lighter, we land late"',
-  '"Add a late night party on day 2"',
+  '"Change day 1 completely, a chill beach day"',
+  '"Plan the whole trip again as a bachelor party"',
+  '"Swap Panaji market for Burger Factory on day 1"',
   '"Any concert while we are there?"',
-  '"Move dinner to 9 PM on day 1"',
 ];
 
 const KIND_ICON = {
@@ -114,12 +115,12 @@ const detailsOf = (draft) => {
   return lines;
 };
 
-const TellDaizoSheet = ({ visible, onClose, group = null, onDone, focus = null }) => {
+const TellDaizoSheet = ({ visible, onClose, group = null, onDone, focus = null, isAdmin = null }) => {
   if (!visible) return null;
-  return <Body onClose={onClose} group={group} onDone={onDone} focus={focus} />;
+  return <Body onClose={onClose} group={group} onDone={onDone} focus={focus} isAdmin={isAdmin} />;
 };
 
-const Body = ({ onClose, group, onDone, focus }) => {
+const Body = ({ onClose, group, onDone, focus, isAdmin }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const recorder = useAudioRecorder(RECORDING_OPTIONS);
@@ -131,6 +132,12 @@ const Body = ({ onClose, group, onDone, focus }) => {
   const [error, setError] = useState(null);
   const [text, setText] = useState('');
   const [saving, setSaving] = useState(null);
+  // A whole trip plan being researched: say it takes a moment.
+  const [planning, setPlanning] = useState(false);
+  // Only group admins can change a trip's itinerary. isAdmin false: say so
+  // instead of offering Apply. adminRefused: the server said no anyway.
+  const [adminRefused, setAdminRefused] = useState(false);
+  const cannotEditItinerary = isAdmin === false || adminRefused;
   const [example, setExample] = useState(0);
   const pulse = useRef(new Animated.Value(1)).current;
   const alive = useRef(true);
@@ -232,10 +239,17 @@ const Body = ({ onClose, group, onDone, focus }) => {
   };
 
   const ask = async (send) => {
+    setPlanning(false);
     setPhase('thinking');
     try {
-      const result = await send();
+      let result = await send();
       if (!alive.current) return;
+      // A whole trip plan may come back as a job to wait for.
+      if (result?.jobId && !result.drafts) {
+        setPlanning(true);
+        result = await waitForAssistantJob(result.jobId, { isAlive: () => alive.current });
+        if (!alive.current || !result) return;
+      }
       // Keep talking about the same plan: the next request refines this one.
       const plan = (result?.drafts ?? []).find((d) => d.kind === 'itinerary');
       followUpId.current = plan?.draftId ?? null;
@@ -304,7 +318,10 @@ const Body = ({ onClose, group, onDone, focus }) => {
         followUpId.current = null;
         onDone?.(created, draft);
         onClose();
-        confirmItinerary(draft);
+        // Wait for the sheet to finish sliding away: iOS cannot present the
+        // alert while this Modal is still dismissing, and the half-presented
+        // alert froze the whole screen.
+        setTimeout(() => confirmItinerary(draft), 700);
         return;
       }
       if (created?.reminder) syncReminderAlarms();
@@ -321,6 +338,10 @@ const Body = ({ onClose, group, onDone, focus }) => {
         setAnswer(null);
         setError(explain(err));
         setPhase('error');
+        return;
+      }
+      if (draft.kind === 'itinerary' && (err.status === 403 || /admin/i.test(explain(err)))) {
+        setAdminRefused(true);
         return;
       }
       AppAlert.alert('Could not save', explain(err));
@@ -373,7 +394,8 @@ const Body = ({ onClose, group, onDone, focus }) => {
             {phase === 'thinking' && (
               <View style={styles.center}>
                 <ActivityIndicator color={theme.accentGreen} size="large" />
-                <Text style={styles.listening}>Understanding…</Text>
+                <Text style={styles.listening}>{planning ? 'Planning your trip…' : 'Understanding…'}</Text>
+                {planning ? <Text style={styles.hint}>Daizo is checking the best places. This can take up to 30 seconds.</Text> : null}
               </View>
             )}
 
@@ -417,7 +439,14 @@ const Body = ({ onClose, group, onDone, focus }) => {
                   <Text style={styles.spoken}>{answer.question || answer.spoken}</Text>
                 ) : null}
                 {drafts.map((draft) =>
-                  draft.kind === 'itinerary' ? (
+                  draft.kind === 'itinerary' && cannotEditItinerary ? (
+                    <View key={draft.draftId} style={[styles.draft, styles.notAdmin]}>
+                      <Ionicons name="lock-closed-outline" size={26} color={theme.textMuted} />
+                      <Text style={styles.notAdminText}>
+                        Sorry, you're not an admin of this group, so you can't change the itinerary. Ask an admin to make you an admin, then try again.
+                      </Text>
+                    </View>
+                  ) : draft.kind === 'itinerary' ? (
                     <ItineraryDraftCard
                       key={draft.draftId}
                       draft={{ ...draft, reply: draft.reply ?? answer?.question ?? answer?.spoken }}
@@ -457,6 +486,7 @@ const Body = ({ onClose, group, onDone, focus }) => {
           </Animated.View>
         </KeyboardAvoidingView>
       </View>
+      <AppAlertHost />
     </Modal>
   );
 };
@@ -517,6 +547,8 @@ const makeStyles = (theme) =>
     transcript: { color: theme.textMuted, fontSize: 14, fontStyle: 'italic', marginBottom: spacing.sm },
     spoken: { color: theme.text, fontSize: 15, lineHeight: 21, marginBottom: spacing.sm },
     draft: { backgroundColor: theme.card2, borderRadius: 18, padding: 14, marginTop: spacing.sm },
+    notAdmin: { alignItems: 'center', paddingVertical: 20 },
+    notAdminText: { color: theme.text, fontSize: 15, lineHeight: 21, textAlign: 'center', marginTop: spacing.sm },
     draftHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 6 },
     draftTitle: { color: theme.text, fontSize: 16.5, fontWeight: '800', flex: 1 },
     draftLine: { color: theme.textSoft, fontSize: 13.5, marginTop: 3, marginLeft: 30 },

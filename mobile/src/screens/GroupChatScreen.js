@@ -12,6 +12,7 @@ import AiItineraryBanner, { aiRunningText } from '../components/AiItineraryBanne
 import AiWorkingView from '../components/AiWorkingView';
 import SwipePager from '../components/SwipePager';
 import NewTaskSheet from '../components/NewTaskSheet';
+import { checkServerFeature } from '../api/app.api';
 import TellDaizoSheet from '../components/TellDaizoSheet';
 import TaskEditSheet from '../components/TaskEditSheet';
 import TaskSavedModal from '../components/TaskSavedModal';
@@ -168,6 +169,16 @@ const GroupChatScreen = ({ route, navigation }) => {
   const [tellOpen, setTellOpen] = useState(false);
   // 'itinerary' when Tell Daizo was opened to change the trip plan.
   const [tellFocus, setTellFocus] = useState(null);
+  // Once the server's smarter planner is live (add days, replan the whole
+  // trip by voice), "Replan with AI" opens Tell Daizo instead of the form.
+  const [voiceReplan, setVoiceReplan] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    checkServerFeature('itineraryPlanner').then((on) => alive && setVoiceReplan(on)).catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [callMenuOpen, setCallMenuOpen] = useState(false);
   // The chat's emoji picker takes the keyboard's place, so the + button hides for it too.
   const [chatEmojiOpen, setChatEmojiOpen] = useState(false);
@@ -1131,6 +1142,10 @@ const GroupChatScreen = ({ route, navigation }) => {
       open(false);
       return;
     }
+    if (voiceReplan) {
+      openVoicePlanner();
+      return;
+    }
     // The server's rule (an admin, or whoever created every day), checked here
     // first so the form isn't filled in for nothing. Any admin counts.
     const canReplace =
@@ -1861,6 +1876,7 @@ const GroupChatScreen = ({ route, navigation }) => {
         onClose={() => setTellOpen(false)}
         group={group ?? { _id: groupId, name: route.params.name }}
         focus={tellFocus}
+        isAdmin={group ? isAdmin : null}
         onDone={(created, draft) => {
           if (draft?.kind === 'itinerary') refreshItinerary();
         }}

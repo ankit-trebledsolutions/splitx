@@ -36,8 +36,8 @@ import gestureHandler from '../utils/gestureHandler';
  * Pages are drawn lazily: the one showing, the ones beside it (so they are
  * there to be pulled in), and every one shown since, unless `keepVisited` is
  * false (a screen that redraws often keeps only the three). A change of `index`
- * from outside (a tab tapped) slides to a page beside it and jumps to one
- * further away, so no page that was never drawn flashes past on the way.
+ * from outside (a tab tapped) slides; a page further away slides in from its
+ * own neighbour, so no page that was never drawn flashes past on the way.
  *
  * The pages move from JS, as the sheets' drag does (useSheetDrag), so a drag
  * that starts during a slide picks up from where the page is.
@@ -104,15 +104,20 @@ const SwipePager = ({
   const isDrawn = (i) => Math.abs(i - index) <= 1 || (keepVisited && visited.current.has(i));
 
   // `index` moved without a swipe (a tab tapped, a card that opens a tab):
-  // slide to a neighbour, jump further. A swipe has already put it there.
+  // slide to a neighbour. A page further away slides in from the page beside
+  // it on the side it came from, so every tab change moves the same way and
+  // no far page flashes past. A swipe has already put it there.
   const shownIndex = useRef(index);
   useEffect(() => {
     if (shownIndex.current === index) return;
     const from = shownIndex.current;
     shownIndex.current = index;
     offset.stopAnimation();
-    if (Math.abs(index - from) === 1) slideTo(index);
-    else offset.setValue(-index * widthRef.current);
+    if (Math.abs(index - from) > 1) {
+      const side = index > from ? index - 1 : index + 1;
+      offset.setValue(-side * widthRef.current);
+    }
+    slideTo(index);
   }, [index, offset, slideTo]);
 
   // A new width (rotation, split screen): stay on the same page.

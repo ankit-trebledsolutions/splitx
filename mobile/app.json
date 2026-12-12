@@ -13,7 +13,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.daizo.app",
-      "buildNumber": "40",
+      "buildNumber": "44",
       "config": {
         "usesNonExemptEncryption": false
       },
@@ -41,7 +41,7 @@
     },
     "android": {
       "package": "com.daizo.app",
-      "versionCode": 13,
+      "versionCode": 14,
       "allowBackup": false,
       "permissions": [
         "android.permission.FOREGROUND_SERVICE",

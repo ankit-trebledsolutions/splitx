@@ -51,3 +51,38 @@ export const commitDraft = async (draftId, edits = {}, source = 'phone') => {
   const { data } = await client.post('/assistant/commit', { draftId, edits, source });
   return data.data.created;
 };
+
+/**
+ * Speech to text only, for the "Anything else?" box on Plan with AI: no
+ * drafts, nothing saved, no credits. Hindi or Hinglish comes back as English.
+ * The app shows the mic only when /app/release lists features.transcribe.
+ */
+export const transcribe = async (recording) => {
+  const form = new FormData();
+  form.append('audio', { uri: recording.uri, name: recording.name, type: recording.type });
+  const tz = tzOf();
+  if (tz) form.append('tz', tz);
+  const { data } = await client.post('/assistant/transcribe', form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 60000,
+  });
+  return data.data?.text ?? '';
+};
+
+/**
+ * A full trip plan can take longer than a request should wait: the server
+ * answers 202 with { jobId }, and this asks every 2 seconds until it is done.
+ * Job: { status: 'working' | 'done' | 'failed', result, message }.
+ */
+export const waitForAssistantJob = async (jobId, { isAlive = () => true, limitMs = 90000 } = {}) => {
+  const started = Date.now();
+  while (Date.now() - started < limitMs) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    if (!isAlive()) return null;
+    const { data } = await client.get(`/assistant/jobs/${jobId}`);
+    const job = data.data;
+    if (job?.status === 'done') return job.result;
+    if (job?.status === 'failed') throw new Error(job.message || 'Daizo could not make that plan. Try again.');
+  }
+  throw new Error('That is taking too long. Try again in a minute.');
+};

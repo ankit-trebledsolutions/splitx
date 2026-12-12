@@ -15,6 +15,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import DarkScreen, { TOP_ONLY } from '../components/DarkScreen';
 import GradientButton from '../components/GradientButton';
 import TextField from '../components/TextField';
+import VoiceNoteButton, { recordingLabel } from '../components/VoiceNoteButton';
+import { checkServerFeature } from '../api/app.api';
 import DateField from '../components/DateField';
 import StepperField from '../components/StepperField';
 import ChoiceChips from '../components/ChoiceChips';
@@ -95,6 +97,9 @@ const seedChoices = (last) => {
  *
  * Route params: { groupId, groupName, replace = false, from: 'groups' | 'group' }
  */
+// What the member types or says in "Anything else?". The server takes 1000.
+const NOTES_MAX = 1000;
+
 const AiItineraryPrefsScreen = ({ route, navigation }) => {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
@@ -131,6 +136,26 @@ const AiItineraryPrefsScreen = ({ route, navigation }) => {
   }, []);
 
   const setChoice = (key) => (value) => setChoices((prev) => ({ ...prev, [key]: value }));
+
+  // "Anything else?": typed, or spoken through the mic once the server can
+  // turn speech into text (features.transcribe). Spoken text adds to what is
+  // already there, so the member can speak more than once.
+  const notesFocused = useRef(false);
+  const [micReady, setMicReady] = useState(false);
+  const [micState, setMicState] = useState('idle');
+  const [micMs, setMicMs] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    checkServerFeature('transcribe').then((on) => alive && setMicReady(on)).catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const addSpoken = (text) =>
+    setChoices((prev) => ({
+      ...prev,
+      notes: [prev.notes.trim(), text].filter(Boolean).join(' ').slice(0, NOTES_MAX),
+    }));
 
   // Where the user belongs once a job is running. From My Groups that is the
   // group itself, opened on its Itinerary tab and handed the job so the
@@ -450,6 +475,46 @@ const AiItineraryPrefsScreen = ({ route, navigation }) => {
 
       <Text style={styles.label}>GETTING AROUND</Text>
       <ChoiceChips options={TRANSPORT} value={choices.transport} onChange={setChoice('transport')} />
+
+      <Text style={styles.label}>ANYTHING ELSE?</Text>
+      <View>
+        <TextField
+          value={micState === 'recording' ? recordingLabel(micMs) : choices.notes}
+          onChangeText={setChoice('notes')}
+          editable={micState === 'idle'}
+          onFocus={() => {
+            notesFocused.current = true;
+          }}
+          onBlur={() => {
+            notesFocused.current = false;
+          }}
+          placeholder="Tell Daizo what you have in mind. A bachelor party, a beach every day, famous lunches, go karting..."
+          maxLength={NOTES_MAX}
+          multiline
+          numberOfLines={4}
+          textAlignVertical="top"
+          inputStyle={[styles.notesInput, micReady && styles.notesWithMic]}
+          style={styles.notes}
+        />
+        {micReady ? (
+          <View style={styles.notesMic}>
+            <VoiceNoteButton
+              onText={addSpoken}
+              onState={(state, ms) => {
+                setMicState(state);
+                setMicMs(ms);
+              }}
+            />
+          </View>
+        ) : null}
+      </View>
+      <Text style={styles.notesHint}>
+        {micState === 'recording'
+          ? "Tap stop when you're done. Up to 2 minutes."
+          : micReady
+            ? 'Type or tap the mic and speak. You can edit the text after.'
+            : 'The more you tell Daizo, the better the plan.'}
+      </Text>
     </>
   );
 
@@ -492,18 +557,6 @@ const AiItineraryPrefsScreen = ({ route, navigation }) => {
         onChange={setChoice('accessibility')}
       />
 
-      <Text style={styles.label}>MUST-DO OR AVOID</Text>
-      <TextField
-        value={choices.notes}
-        onChangeText={setChoice('notes')}
-        placeholder="e.g. Sunset at the fort is a must. Skip museums."
-        maxLength={300}
-        multiline
-        numberOfLines={4}
-        textAlignVertical="top"
-        inputStyle={styles.notesInput}
-        style={styles.notes}
-      />
     </>
   );
 
@@ -534,10 +587,10 @@ const AiItineraryPrefsScreen = ({ route, navigation }) => {
               contentContainerStyle={styles.content}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
-              // The notes box is the last thing on step 2: once the keyboard has
+              // The notes box is the last thing on step 1: once the keyboard has
               // taken its share of the screen, bring the box back into view.
               onLayout={() => {
-                if (keyboardVisible && step === 2) scrollRef.current?.scrollToEnd({ animated: true });
+                if (keyboardVisible && notesFocused.current) scrollRef.current?.scrollToEnd({ animated: true });
               }}
             >
               {step === 1 ? stepOne() : stepTwo()}
@@ -656,7 +709,10 @@ const makeStyles = (theme) => StyleSheet.create({
   addTimeText: { color: theme.accentGreen, fontSize: 13, fontWeight: '700' },
 
   notes: { marginBottom: 0 },
-  notesInput: { minHeight: 96, paddingTop: spacing.md - 2 },
+  notesInput: { minHeight: 110, paddingTop: spacing.md - 2 },
+  notesWithMic: { paddingBottom: 52 },
+  notesMic: { position: 'absolute', right: 10, bottom: 10 },
+  notesHint: { color: theme.textMuted, fontSize: 12.5, marginTop: 6 },
 
   footer: {
     paddingHorizontal: spacing.lg,

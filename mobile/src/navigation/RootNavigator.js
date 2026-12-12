@@ -194,7 +194,10 @@ const RootNavigator = () => {
           <Stack.Screen
             name="AddExpense"
             component={AddExpenseScreen}
-            options={{ headerShown: false, presentation: 'fullScreenModal' }}
+            // Slides up like a modal but stays in the same stack: as a real
+            // fullScreenModal the alert, the camera and the photo picker opened
+            // behind it, so Scan a bill did nothing on iPhone (Dec 2026).
+            options={{ headerShown: false, animation: 'slide_from_bottom', gestureEnabled: false }}
           />
           <Stack.Screen
             name="ExpenseDetail"

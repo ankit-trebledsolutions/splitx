@@ -1,5 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, Modal, Pressable, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, Modal, Pressable, Platform, StyleSheet } from 'react-native';
+
+// The fade out of the alert Modal on iOS, plus a little margin.
+const CLOSE_DELAY_IOS = 450;
 import { Ionicons } from '@expo/vector-icons';
 import { radius, spacing, useStyles, useTheme } from '../theme';
 
@@ -82,14 +85,17 @@ export const AppAlertHost = () => {
   }, [showNext]);
 
   // Close first, then run the handler, so a handler that raises another alert
-  // (or navigates) never fights with this one still being on screen.
+  // (or navigates) never fights with this one still being on screen. On iOS
+  // wait for the fade out to finish: the camera, the photo picker or another
+  // sheet opened while this Modal is still closing is silently refused, so
+  // "Take a photo" / "Choose from gallery" did nothing (Dec 2026).
   const close = (handler) => {
     showing.current = false;
     setCurrent(null);
     setTimeout(() => {
       handler?.();
       showNext();
-    }, 0);
+    }, Platform.OS === 'ios' ? CLOSE_DELAY_IOS : 0);
   };
 
   if (!current) return null;
